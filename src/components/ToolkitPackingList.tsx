@@ -6,6 +6,8 @@ import { API_CONFIG } from '../constants';
 
 interface ToolkitPackingListProps {
   showToast?: (message: string, type?: 'success' | 'error') => void;
+  activeWarehouseId?: string | null;
+  user?: any;
 }
 
 interface ProcessedFile {
@@ -16,7 +18,7 @@ interface ProcessedFile {
   errorMessage?: string;
 }
 
-const ToolkitPackingList: React.FC<ToolkitPackingListProps> = ({ showToast }) => {
+const ToolkitPackingList: React.FC<ToolkitPackingListProps> = ({ showToast, activeWarehouseId, user }) => {
   const [pdfFiles, setPdfFiles] = useState<FileList | null>(null);
   const [excelFiles, setExcelFiles] = useState<FileList | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -61,6 +63,10 @@ const ToolkitPackingList: React.FC<ToolkitPackingListProps> = ({ showToast }) =>
       const formData = new FormData();
       formData.append('pdf_files', currentFile.file);
       formData.append('excel_file', excelFile);
+      const effectiveGid = activeWarehouseId || (typeof window !== 'undefined' ? localStorage.getItem('active_gudang_id') : null);
+      if (effectiveGid) formData.append('gudang_id', effectiveGid);
+      if (user?.username) formData.append('username', user.username);
+      if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
       try {
         const response = await axios.post(`${API_CONFIG.BASE_URL}/toolkit/generate-packing-list`, formData, {

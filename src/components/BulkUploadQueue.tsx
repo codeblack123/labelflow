@@ -179,6 +179,8 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 if (includeGlobalMsku) formData.append('include_global_msku', 'true');
                 if (includeSummary) formData.append('include_summary', 'true');
                 if (activeWarehouseId) formData.append('gudang_id', activeWarehouseId);
+                if (user?.username) formData.append('username', user.username);
+                if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
                 const response = await axios.post(
                     `${API_CONFIG.BASE_URL}/process-labels-with-stats`,

@@ -297,9 +297,9 @@ const AdminUserManager: React.FC<AdminUserManagerProps> = ({ showToast }) => {
             for (const userId of selectedUsers) {
                 updates.push(supabase.from('auth_users').update({ assigned_warehouses: selectedWarehouses }).eq('id', userId));
                 
-                // For main accounts, automatically apply same warehouse access to all their sub-staff
+                // For main/admin accounts, automatically apply same warehouse access to all their sub-staff
                 const userObj = users.find(u => u.id === userId);
-                if (userObj && userObj.role === 'main') {
+                if (userObj && (userObj.role === 'main' || userObj.role === 'admin')) {
                     updates.push(
                         supabase.from('auth_users')
                         .update({ assigned_warehouses: selectedWarehouses })

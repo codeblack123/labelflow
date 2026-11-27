@@ -17,9 +17,11 @@ interface SkuOption {
 
 interface AdminSkuPriorityProps {
     showToast?: (message: string) => void;
+    activeWarehouseId?: string | null;
+    user?: any;
 }
 
-const AdminSkuPriority: React.FC<AdminSkuPriorityProps> = ({ showToast }) => {
+const AdminSkuPriority: React.FC<AdminSkuPriorityProps> = ({ showToast, activeWarehouseId, user }) => {
     const [priorityList, setPriorityList] = useState<PriorityItem[]>([]);
     const [isLoading, setIsLoading] = useState(false);
 
@@ -88,8 +90,11 @@ const AdminSkuPriority: React.FC<AdminSkuPriorityProps> = ({ showToast }) => {
 
     const fetchAllSkuOptions = async () => {
         try {
-            // Fetch Database SKUs
-            const resDb = await axios.get(`${API_CONFIG.BASE_URL}/settings/sku-mappings`);
+            // Fetch Database SKUs (isolated per warehouse)
+            const effectiveGid = activeWarehouseId || user?.assigned_warehouses?.[0] || (typeof window !== 'undefined' ? localStorage.getItem('active_gudang_id') : null);
+            const resDb = await axios.get(`${API_CONFIG.BASE_URL}/settings/sku-mappings`, {
+                params: effectiveGid ? { gudang_id: effectiveGid } : undefined
+            });
             const dbOptions: SkuOption[] = resDb.data.map((item: any) => ({
                 id: item.id,
                 sku: item.sku,

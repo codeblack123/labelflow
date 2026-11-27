@@ -31,13 +31,14 @@ import AdminSkuBundling from './AdminSkuBundling';
 import AdminPdfHistoryExtractor from './AdminPdfHistoryExtractor';
 interface AdminProps {
     showToast?: (message: string) => void;
-    user?: { role: string; username: string; assigned_warehouses?: string[] } | null;
+    user?: { role: string; username: string; tenant_id?: string; parent_account?: string; assigned_warehouses?: string[] } | null;
+    activeWarehouseId?: string | null;
     onMenuSettingsChanged?: (menuOrder: string[], hiddenMenus: string[], skipPinMenus?: string[]) => void;
 }
 
 type AdminView = 'database' | 'grouping' | 'priority' | 'labelPriority' | 'bulky' | 'formatting' | 'labelSettings' | 'dataManager' | 'toolkitAccess' | 'menuSettings' | 'notifications' | 'userManager' | 'barangKhusus' | 'runningText' | 'sqlEditor' | 'networkDiagnostics' | 'skuVip' | 'skuVip10k' | 'skuVip20k' | 'skuVip50k' | 'tableCleaner' | 'featureAudit' | 'systemUpdate' | 'staffManager' | 'skuBundling' | 'pdfHistoryExtractor';
 
-const Admin: React.FC<AdminProps> = ({ showToast, user, onMenuSettingsChanged }) => {
+const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMenuSettingsChanged }) => {
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [pin, setPin] = useState('');
     const [error, setError] = useState('');
@@ -333,13 +334,13 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, onMenuSettingsChanged })
                 {/* Main Content Area */}
                 <div className="flex-1 min-w-0 w-full bg-white border-2 border-slate-200/90 rounded-3xl shadow-lg p-4 md:p-6 min-h-[600px]">
                     <div className={activeView === 'database' ? 'block' : 'hidden'}>
-                        <AdminSkuDatabase showToast={showToast} user={user} />
+                        <AdminSkuDatabase showToast={showToast} user={user} externalWarehouseId={activeWarehouseId} />
                     </div>
                     <div className={activeView === 'grouping' ? 'block' : 'hidden'}>
                         <AdminSkuGrouping showToast={showToast} />
                     </div>
                     <div className={activeView === 'priority' ? 'block' : 'hidden'}>
-                        <AdminSkuPriority showToast={showToast} />
+                        <AdminSkuPriority showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
                     </div>
                     <div className={activeView === 'labelPriority' ? 'block' : 'hidden'}>
                         <AdminLabelPriority showToast={showToast} />
@@ -372,19 +373,19 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, onMenuSettingsChanged })
                         <AdminNetworkDiagnostics showToast={showToast} />
                     </div>
                     <div className={activeView === 'barangKhusus' ? 'block' : 'hidden'}>
-                        <AdminBarangKhusus showToast={showToast} />
+                        <AdminBarangKhusus showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
                     </div>
                     <div className={activeView === 'skuVip' ? 'block' : 'hidden'}>
-                        <AdminSkuVip showToast={showToast} />
+                        <AdminSkuVip showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
                     </div>
                     <div className={activeView === 'skuVip10k' ? 'block' : 'hidden'}>
-                        <AdminSkuVip10k showToast={showToast} />
+                        <AdminSkuVip10k showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
                     </div>
                     <div className={activeView === 'skuVip20k' ? 'block' : 'hidden'}>
-                        <AdminSkuVip20k showToast={showToast} />
+                        <AdminSkuVip20k showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
                     </div>
                     <div className={activeView === 'skuVip50k' ? 'block' : 'hidden'}>
-                        <AdminSkuVip50k showToast={showToast} />
+                        <AdminSkuVip50k showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
                     </div>
                     <div className={activeView === 'staffManager' ? 'block' : 'hidden'}>
                         <AdminStaffManager showToast={showToast} user={user} />

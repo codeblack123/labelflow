@@ -249,6 +249,7 @@ class SkuMappingItem(BaseModel):
     sku: str
     rak: str = ""
     gudang_id: str = None
+    row_id: Optional[str] = None
 
 async def supabase_fetch(method: str, endpoint: str, data=None, params=None, headers=None):
     async with httpx.AsyncClient(timeout=60.0) as client:
@@ -304,6 +305,52 @@ def sanitize_gudang_id(gid: Optional[str]) -> Optional[str]:
         return None
     return s
 
+async def resolve_gudang_id_for_user(
+    gudang_id: Optional[str],
+    username: Optional[str] = None,
+    tenant_id: Optional[str] = None
+) -> Optional[str]:
+    """Pastikan gudang_id valid; jika kosong, coba resolve dari auth_users (tidak pernah fallback ke Jakarta untuk user Surabaya)."""
+    clean_gid = sanitize_gudang_id(gudang_id)
+    if clean_gid:
+        return clean_gid
+
+    for candidate in (username, tenant_id):
+        if not candidate:
+            continue
+        uname = str(candidate).strip().lower()
+        if not uname or uname == "unknown":
+            continue
+        try:
+            users = await supabase_fetch(
+                "GET",
+                f"auth_users?username=eq.{urllib.parse.quote(uname)}&select=username,role,parent_account,assigned_warehouses"
+            )
+            if isinstance(users, list) and len(users) > 0:
+                u = users[0]
+                assigned = u.get("assigned_warehouses") or []
+                if isinstance(assigned, list) and len(assigned) > 0:
+                    resolved = sanitize_gudang_id(assigned[0])
+                    if resolved:
+                        print(f"[SKU ISOLATION] Resolved gudang_id={resolved} from auth_users({uname})")
+                        return resolved
+                parent = (u.get("parent_account") or "").strip().lower()
+                if parent:
+                    parents = await supabase_fetch(
+                        "GET",
+                        f"auth_users?username=eq.{urllib.parse.quote(parent)}&select=assigned_warehouses"
+                    )
+                    if isinstance(parents, list) and len(parents) > 0:
+                        p_assigned = parents[0].get("assigned_warehouses") or []
+                        if isinstance(p_assigned, list) and len(p_assigned) > 0:
+                            resolved = sanitize_gudang_id(p_assigned[0])
+                            if resolved:
+                                print(f"[SKU ISOLATION] Resolved gudang_id={resolved} from parent_account({parent})")
+                                return resolved
+        except Exception as e:
+            print(f"[SKU ISOLATION] Failed resolving warehouse for {uname}: {e}")
+    return None
+
 async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = None, order_by: str = "custom_id", order_dir: str = "asc", is_multi_search: bool = False, gudang_id: str = None):
     # Helper to fetch SKU mappings (Internal Use)
     # If limit is None, fetches ALL data (handling 1000 row limit of Supabase)
@@ -334,7 +381,7 @@ async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = N
             current_offset = 0
             while True:
                 params = {
-                    "select": "custom_id,sku,rak,gudang_id",
+                    "select": "id,custom_id,sku,rak,gudang_id",
                     "limit": chunk_size,
                     "offset": current_offset,
                     "order": f"{order_by}.{order_dir}"
@@ -349,12 +396,21 @@ async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = N
                 if len(chunk) < chunk_size:
                     break
                 current_offset += chunk_size
-            return [{"id": item["custom_id"], "sku": item["sku"], "rak": item.get("rak", ""), "gudang_id": item.get("gudang_id")} for item in all_data]
+            return [
+                {
+                    "row_id": str(item["id"]) if item.get("id") is not None else None,
+                    "id": item["custom_id"],
+                    "sku": item["sku"],
+                    "rak": item.get("rak", ""),
+                    "gudang_id": item.get("gudang_id"),
+                }
+                for item in all_data
+            ]
             
         else:
             # Fetch Paginated
             params = {
-                "select": "custom_id,sku,rak,gudang_id",
+                "select": "id,custom_id,sku,rak,gudang_id",
                 "limit": limit,
                 "offset": offset,
                 "order": f"{order_by}.{order_dir}"
@@ -365,7 +421,16 @@ async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = N
             data = await supabase_fetch("GET", "sku_mappings", params=params)
             if not isinstance(data, list):
                 return []
-            return [{"id": item["custom_id"], "sku": item["sku"], "rak": item.get("rak", ""), "gudang_id": item.get("gudang_id")} for item in data]
+            return [
+                {
+                    "row_id": str(item["id"]) if item.get("id") is not None else None,
+                    "id": item["custom_id"],
+                    "sku": item["sku"],
+                    "rak": item.get("rak", ""),
+                    "gudang_id": item.get("gudang_id"),
+                }
+                for item in data
+            ]
             
     except Exception as e:
         print(f"Fetch SKU Error: {e}")
@@ -446,17 +511,21 @@ async def add_sku_mapping(item: SkuMappingItem):
 async def update_sku_mapping(id: str, item: SkuMappingItem):
     try:
         decoded_id = urllib.parse.unquote(id)
-        
-        # Update record matching old custom_id and SKU or gudang_id
-        gid_filter = f"&gudang_id=eq.{item.gudang_id}" if item.gudang_id else ""
-        
-        # 1. Update data
-        await supabase_fetch("PATCH", f"sku_mappings?sku=eq.{urllib.parse.quote(item.sku)}{gid_filter}", data={
+        if not item.gudang_id:
+            raise HTTPException(status_code=400, detail="gudang_id wajib disertakan saat mengubah data")
+
+        gid_filter = f"&gudang_id=eq.{item.gudang_id}"
+        payload = {
             "custom_id": item.id,
             "sku": item.sku,
             "rak": item.rak if item.rak else "",
             "gudang_id": item.gudang_id
-        })
+        }
+
+        if item.row_id:
+            await supabase_fetch("PATCH", f"sku_mappings?id=eq.{urllib.parse.quote(item.row_id)}{gid_filter}", data=payload)
+        else:
+            await supabase_fetch("PATCH", f"sku_mappings?sku=eq.{urllib.parse.quote(item.sku)}{gid_filter}", data=payload)
         return {"success": True}
     except HTTPException:
         raise
@@ -484,24 +553,32 @@ async def delete_all_sku_mappings(gudang_id: str):
         raise HTTPException(status_code=500, detail=f"Gagal mengosongkan database: {str(e)}")
 
 @app.delete("/settings/sku-mappings/{id}")
-async def delete_sku_mapping(id: str, gudang_id: str):
+async def delete_sku_mapping(id: str, gudang_id: str, row_id: Optional[str] = Query(None)):
     if not gudang_id:
         raise HTTPException(status_code=400, detail="gudang_id wajib disertakan saat menghapus data")
-    # Try deleting by custom_id first
-    id = urllib.parse.unquote(id)
-    await supabase_fetch("DELETE", f"sku_mappings?custom_id=eq.{urllib.parse.quote(id)}&gudang_id=eq.{gudang_id}")
+    if row_id:
+        await supabase_fetch("DELETE", f"sku_mappings?id=eq.{urllib.parse.quote(row_id)}&gudang_id=eq.{gudang_id}")
+    else:
+        id = urllib.parse.unquote(id)
+        await supabase_fetch("DELETE", f"sku_mappings?custom_id=eq.{urllib.parse.quote(id)}&gudang_id=eq.{gudang_id}")
     return {"success": True}
 
 class BulkDeleteSKUs(BaseModel):
-    ids: list[str]
+    ids: list[str] = []
     gudang_id: str
+    row_ids: Optional[list[str]] = None
 
 @app.post("/settings/sku-mappings/bulk-delete")
 async def bulk_delete_sku_mappings(data: BulkDeleteSKUs):
-    if not data.ids:
-        return {"success": True, "count": 0}
     if not data.gudang_id:
         raise HTTPException(status_code=400, detail="gudang_id wajib disertakan saat menghapus data massal")
+    if data.row_ids and len(data.row_ids) > 0:
+        rids_str = ",".join([f'"{val}"' for val in data.row_ids])
+        endpoint = f"sku_mappings?id=in.({urllib.parse.quote(rids_str)})&gudang_id=eq.{data.gudang_id}"
+        await supabase_fetch("DELETE", endpoint)
+        return {"success": True, "count": len(data.row_ids)}
+    if not data.ids:
+        return {"success": True, "count": 0}
     
     # Supabase allows 'in' filter: column=in.(val1,val2,...)
     # Using quote and comma separation
@@ -3841,7 +3918,14 @@ async def download_backup(type: str, date: str, excel: str):
 
 
 @app.get("/generate-packing-list")
-async def generate_packing_list(date: str, excel: str, pdf_name: str = None, gudang_id: Optional[str] = Query(None)):
+async def generate_packing_list(
+    date: str,
+    excel: str,
+    pdf_name: str = None,
+    gudang_id: Optional[str] = Query(None),
+    username: Optional[str] = Query(None),
+    tenant_id: Optional[str] = Query(None),
+):
     """
     Generate Packing List Excel from original backup Excel.
     Columns: A: ID (Empty), B: SKU (MSKU), C: QTY (Sum), D: NO. PESANAN (Join).
@@ -4093,7 +4177,7 @@ async def generate_packing_list(date: str, excel: str, pdf_name: str = None, gud
 
         sku_map = {}
         try:
-             clean_gid = sanitize_gudang_id(gudang_id)
+             clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
              mappings = await get_sku_mappings(gudang_id=clean_gid)
              # Create lookup: Normalized SKU -> CustomID
              # Mappings in DB is {id, sku} where 'id' is actually the custom_id due to get_sku_mappings transformation
@@ -6626,7 +6710,9 @@ async def process_labels(
     sort_by_sku_count: bool = Form(False),
     include_global_msku: bool = Form(False),
     picker_name: Optional[str] = Form(None),
-    gudang_id: Optional[str] = Form(None)
+    gudang_id: Optional[str] = Form(None),
+    username: Optional[str] = Form(None),
+    tenant_id: Optional[str] = Form(None)
 ):
     """
     Process labels and return match statistics along with the PDF.
@@ -6870,7 +6956,7 @@ async def process_labels(
                     print(f"[PROCESS] Failed to load bundling 2 config: {e}")
 
         rak_map = {}
-        clean_gid = sanitize_gudang_id(gudang_id)
+        clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
         if is_extended or is_bundling or is_bundling_2 or sort_by_sku_count or is_sort_rak_msku:
             try:
                 mappings = await get_sku_mappings(gudang_id=clean_gid)
@@ -8004,7 +8090,9 @@ async def process_labels_with_stats(
     sort_by_sku_count: bool = Form(False),
     include_global_msku: bool = Form(False),
     picker_name: Optional[str] = Form(None),
-    gudang_id: Optional[str] = Form(None)
+    gudang_id: Optional[str] = Form(None),
+    username: Optional[str] = Form(None),
+    tenant_id: Optional[str] = Form(None)
 ):
     """
     Process labels and return match statistics along with the PDF.
@@ -8248,7 +8336,7 @@ async def process_labels_with_stats(
                     print(f"[PROCESS STATS] Failed to load bundling 2 config: {e}")
 
         rak_map = {}
-        clean_gid = sanitize_gudang_id(gudang_id)
+        clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
         if is_extended or is_bundling or is_bundling_2 or sort_by_sku_count or is_sort_rak_msku:
             try:
                 mappings = await get_sku_mappings(gudang_id=clean_gid)
@@ -9579,7 +9667,9 @@ async def health_check():
 async def toolkit_generate_packing_list(
     excel_file: UploadFile = File(...),
     pdf_files: list[UploadFile] = File(...),
-    gudang_id: Optional[str] = Form(None)
+    gudang_id: Optional[str] = Form(None),
+    username: Optional[str] = Form(None),
+    tenant_id: Optional[str] = Form(None)
 ):
     try:
         content = await excel_file.read()
@@ -9663,7 +9753,7 @@ async def toolkit_generate_packing_list(
         # 1. Fetch Mapping ID & Rak
         rak_map = {}
         try:
-            clean_gid = sanitize_gudang_id(gudang_id)
+            clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
             mappings = await get_sku_mappings(gudang_id=clean_gid)
             rak_map = {m['sku'].strip().upper(): {"rak": m.get('rak', ''), "id": m.get('id', '')} for m in mappings}
         except Exception as e:

@@ -23,6 +23,8 @@ import ToolkitPackingList from './ToolkitPackingList';
 interface ToolkitProps {
     showToast?: (message: string) => void;
     skipPin?: boolean;
+    activeWarehouseId?: string | null;
+    user?: any;
 }
 
 
@@ -57,7 +59,7 @@ const getColorClasses = (color) => {
     }
 };
 
-const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin }) => {
+const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId, user }) => {
 
     const [isAuthenticated, setIsAuthenticated] = useState(() => {
         if (skipPin) return true;
@@ -516,7 +518,7 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin }) => {
             ) : activeTool === 'pdf-merger' ? (
                 <ToolkitPdfMerger showToast={showToast} />
             ) : activeTool === 'packing-list' ? (
-                <ToolkitPackingList />
+                <ToolkitPackingList showToast={showToast as any} activeWarehouseId={activeWarehouseId} user={user} />
             ) : (
                 /* Dashboard View */
                 <>

@@ -7,6 +7,7 @@ import DeleteConfirmationModal from './DeleteConfirmationModal';
 import { supabase } from '../supabaseClient';
 
 interface SkuMapping {
+    row_id?: string;
     id: string;
     sku: string;
     rak?: string;
@@ -21,9 +22,10 @@ interface Warehouse {
 interface AdminSkuDatabaseProps {
     showToast?: (message: string) => void;
     user?: any;
+    externalWarehouseId?: string | null;
 }
 
-const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) => {
+const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user, externalWarehouseId }) => {
     // SKU Manager State
     const [mappings, setMappings] = useState<SkuMapping[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -42,6 +44,7 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
 
     // New states
     const [editingMapping, setEditingMapping] = useState<string | null>(null);
+    const [editingRowId, setEditingRowId] = useState<string | null>(null);
     const [editId, setEditId] = useState('');
     const [editSku, setEditSku] = useState('');
     const [editRak, setEditRak] = useState('');
@@ -53,11 +56,14 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
         isOpen: boolean;
         type: 'single' | 'bulk' | 'all';
         id?: string;
+        rowId?: string;
         name?: string;
     }>({
         isOpen: false,
         type: 'single'
     });
+
+    const getRowKey = (item: SkuMapping) => item.row_id || `${item.id}::${item.sku}`;
 
     // Pagination State
     const [page, setPage] = useState(1);
@@ -78,21 +84,84 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
     const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
     const [activeWarehouseId, setActiveWarehouseId] = useState<string | null>(null);
 
-    // Fetch Warehouses
+    // Fetch Warehouses & Strictly Enforce User Warehouse Isolation
     useEffect(() => {
+        let cancelled = false;
         const fetchWarehouses = async () => {
             const { data, error } = await supabase.from('warehouses').select('*').order('name');
-            if (!error && data) {
-                // Filter based on user access
-                let accessibleWarehouses = data;
-                if (user?.role !== 'developer' && user?.assigned_warehouses) {
-                    accessibleWarehouses = data.filter(w => user.assigned_warehouses.includes(w.id));
+            if (cancelled || error || !data) return;
+
+            const isDev = user?.role === 'developer' || user?.username?.toLowerCase() === 'developer';
+            let accessibleWarehouses = data;
+
+            if (!isDev && user) {
+                let allowedIds: string[] = Array.isArray(user.assigned_warehouses) ? user.assigned_warehouses : [];
+
+                // Refresh directly from auth_users so stale localStorage sessions cannot leak another warehouse
+                if (user.username) {
+                    try {
+                        const { data: freshUser } = await supabase
+                            .from('auth_users')
+                            .select('parent_account, assigned_warehouses')
+                            .eq('username', user.username.toLowerCase())
+                            .maybeSingle();
+
+                        if (freshUser) {
+                            if (Array.isArray(freshUser.assigned_warehouses) && freshUser.assigned_warehouses.length > 0) {
+                                allowedIds = freshUser.assigned_warehouses;
+                            } else if (freshUser.parent_account || user.parent_account) {
+                                const pName = String(freshUser.parent_account || user.parent_account).toLowerCase();
+                                const { data: parentRow } = await supabase
+                                    .from('auth_users')
+                                    .select('assigned_warehouses')
+                                    .eq('username', pName)
+                                    .maybeSingle();
+                                if (parentRow && Array.isArray(parentRow.assigned_warehouses)) {
+                                    allowedIds = parentRow.assigned_warehouses;
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.warn('[AdminSkuDatabase] Failed refreshing auth_users:', e);
+                    }
                 }
-                
-                setWarehouses(accessibleWarehouses);
-                if (accessibleWarehouses.length > 0 && !activeWarehouseId) {
-                    setActiveWarehouseId(accessibleWarehouses[0].id);
+
+                if (allowedIds.length > 0) {
+                    accessibleWarehouses = data.filter(w => allowedIds.includes(w.id));
+                } else {
+                    // Fallback aman berbasis nama akun (tidak pernah default ke Jakarta untuk user Surabaya)
+                    const hints = [user.username, user.parent_account, user.tenant_id]
+                        .filter(Boolean)
+                        .map(s => String(s).toLowerCase())
+                        .join(' ');
+                    if (hints.includes('sby') || hints.includes('surabaya')) {
+                        accessibleWarehouses = data.filter(w => w.name.toLowerCase().includes('surabaya'));
+                    } else if (hints.includes('jkt') || hints.includes('jakarta')) {
+                        accessibleWarehouses = data.filter(w => w.name.toLowerCase().includes('jakarta'));
+                    } else {
+                        accessibleWarehouses = [];
+                    }
                 }
+            }
+
+            if (cancelled) return;
+            setWarehouses(accessibleWarehouses);
+
+            if (accessibleWarehouses.length === 0) {
+                setActiveWarehouseId(null);
+                setMappings([]);
+                return;
+            }
+
+            // Sinkronkan dengan externalWarehouseId jika valid, atau validasi activeWarehouseId saat ini
+            const preferred = externalWarehouseId && accessibleWarehouses.some(w => w.id === externalWarehouseId)
+                ? externalWarehouseId
+                : (activeWarehouseId && accessibleWarehouses.some(w => w.id === activeWarehouseId)
+                    ? activeWarehouseId
+                    : accessibleWarehouses[0].id);
+
+            if (preferred !== activeWarehouseId) {
+                setActiveWarehouseId(preferred);
             }
         };
         fetchWarehouses();
@@ -104,9 +173,10 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
             .subscribe();
 
         return () => {
+            cancelled = true;
             supabase.removeChannel(channel);
         };
-    }, [user]);
+    }, [user?.username, user?.role, user?.parent_account, JSON.stringify(user?.assigned_warehouses || []), externalWarehouseId]);
 
     // Initial Load
     useEffect(() => {
@@ -117,12 +187,13 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
 
     // Search Debounce
     useEffect(() => {
+        if (!activeWarehouseId) return;
         const timer = setTimeout(() => {
             if (page === 1) fetchMappings();
             else setPage(1); // will trigger fetch via page dependency
         }, 600);
         return () => clearTimeout(timer);
-    }, [searchTerm, isMultiSearch]);
+    }, [searchTerm, isMultiSearch, activeWarehouseId]);
 
     const fetchMappings = async () => {
         setIsLoading(true);
@@ -173,13 +244,22 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
     };
 
     const handleConfirmDelete = async () => {
+        if (!activeWarehouseId) return;
         setIsLoading(true);
         try {
             if (deleteConfig.type === 'single' && deleteConfig.id) {
-                await axios.delete(`${API_CONFIG.BASE_URL}/settings/sku-mappings/${encodeURIComponent(deleteConfig.id)}?gudang_id=${activeWarehouseId}`);
+                const rowParam = deleteConfig.rowId ? `&row_id=${encodeURIComponent(deleteConfig.rowId)}` : '';
+                await axios.delete(`${API_CONFIG.BASE_URL}/settings/sku-mappings/${encodeURIComponent(deleteConfig.id)}?gudang_id=${activeWarehouseId}${rowParam}`);
                 if (showToast) showToast('✓ Data berhasil dihapus');
             } else if (deleteConfig.type === 'bulk') {
-                await axios.post(`${API_CONFIG.BASE_URL}/settings/sku-mappings/bulk-delete`, { ids: selectedIds, gudang_id: activeWarehouseId });
+                const selectedRows = mappings.filter(m => selectedIds.includes(getRowKey(m)));
+                const rowIds = selectedRows.map(m => m.row_id).filter(Boolean) as string[];
+                const customIds = selectedRows.map(m => m.id);
+                await axios.post(`${API_CONFIG.BASE_URL}/settings/sku-mappings/bulk-delete`, {
+                    ids: customIds,
+                    row_ids: rowIds.length > 0 ? rowIds : undefined,
+                    gudang_id: activeWarehouseId
+                });
                 if (showToast) showToast(`✓ ${selectedIds.length} data berhasil dihapus`);
                 setSelectedIds([]);
             } else if (deleteConfig.type === 'all') {
@@ -200,17 +280,19 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
     };
 
     const handleEdit = (item: SkuMapping) => {
-        setEditingMapping(item.id);
+        setEditingMapping(getRowKey(item));
+        setEditingRowId(item.row_id || null);
         setEditId(item.id);
         setEditSku(item.sku);
         setEditRak(item.rak || '');
     };
 
     const handleSaveEdit = async () => {
-        if (!editingMapping) return;
+        if (!editingMapping || !activeWarehouseId) return;
         setIsLoading(true);
         try {
-            await axios.put(`${API_CONFIG.BASE_URL}/settings/sku-mappings/${encodeURIComponent(editingMapping)}`, {
+            await axios.put(`${API_CONFIG.BASE_URL}/settings/sku-mappings/${encodeURIComponent(editId)}`, {
+                row_id: editingRowId || undefined,
                 id: editId,
                 sku: editSku,
                 rak: editRak,
@@ -218,6 +300,7 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
             });
             if (showToast) showToast('✓ Data berhasil diubah');
             setEditingMapping(null);
+            setEditingRowId(null);
             fetchMappings();
         } catch (err: any) {
             alert(err.response?.data?.detail || 'Gagal mengubah data');
@@ -227,10 +310,17 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
     };
 
     const handleBulkDelete = async () => {
-        if (selectedIds.length === 0) return;
+        if (selectedIds.length === 0 || !activeWarehouseId) return;
         setIsBulkDeleting(true);
         try {
-            await axios.post(`${API_CONFIG.BASE_URL}/settings/sku-mappings/bulk-delete`, { ids: selectedIds, gudang_id: activeWarehouseId });
+            const selectedRows = mappings.filter(m => selectedIds.includes(getRowKey(m)));
+            const rowIds = selectedRows.map(m => m.row_id).filter(Boolean) as string[];
+            const customIds = selectedRows.map(m => m.id);
+            await axios.post(`${API_CONFIG.BASE_URL}/settings/sku-mappings/bulk-delete`, {
+                ids: customIds,
+                row_ids: rowIds.length > 0 ? rowIds : undefined,
+                gudang_id: activeWarehouseId
+            });
             if (showToast) showToast(`✓ ${selectedIds.length} data berhasil dihapus`);
             setSelectedIds([]);
             fetchMappings();
@@ -245,8 +335,8 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
     const handleBulkExport = () => {
         if (selectedIds.length === 0) return;
 
-        // Filter mappings to get full data for selected IDs
-        const selectedData = mappings.filter(m => selectedIds.includes(m.id));
+        // Filter mappings to get full data for selected rows
+        const selectedData = mappings.filter(m => selectedIds.includes(getRowKey(m)));
 
         // Prepare Excel data
         const dataToExcel = selectedData.map(item => ({
@@ -273,13 +363,13 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
         if (selectedIds.length === mappings.length) {
             setSelectedIds([]);
         } else {
-            setSelectedIds(mappings.map(m => m.id));
+            setSelectedIds(mappings.map(m => getRowKey(m)));
         }
     };
 
-    const handleToggleSelection = (id: string) => {
+    const handleToggleSelection = (rowKey: string) => {
         setSelectedIds(prev =>
-            prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+            prev.includes(rowKey) ? prev.filter(i => i !== rowKey) : [...prev, rowKey]
         );
     };
 
@@ -399,20 +489,27 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
             {/* Warehouse Tabs */}
             <div className="flex flex-col sm:flex-row gap-4 justify-between items-end sm:items-center mb-6">
                 <div className="flex items-center gap-2 overflow-x-auto w-full pb-2 scrollbar-hide">
-                    {warehouses.map(w => (
-                        <button
-                            key={w.id}
-                            onClick={() => { setActiveWarehouseId(w.id); setPage(1); }}
-                            className={`px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap shadow-sm border ${
-                                activeWarehouseId === w.id 
-                                ? 'bg-blue-600 text-white border-blue-700' 
-                                : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
-                            }`}
-                        >
-                            {w.name}
-                        </button>
-                    ))}
-                    {(user?.role === 'developer' || user?.role === 'admin') && (
+                    {warehouses.length === 0 ? (
+                        <div className="w-full px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-2">
+                            <FiAlertCircle className="w-4 h-4 flex-shrink-0" />
+                            <span>Akun Anda belum terhubung ke gudang manapun. Hubungi Developer untuk mengatur akses Gudang Jakarta / Surabaya.</span>
+                        </div>
+                    ) : (
+                        warehouses.map(w => (
+                            <button
+                                key={w.id}
+                                onClick={() => { setActiveWarehouseId(w.id); setPage(1); }}
+                                className={`px-5 py-2.5 rounded-xl font-bold text-sm transition-all whitespace-nowrap shadow-sm border ${
+                                    activeWarehouseId === w.id 
+                                    ? 'bg-blue-600 text-white border-blue-700' 
+                                    : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
+                                }`}
+                            >
+                                {w.name}
+                            </button>
+                        ))
+                    )}
+                    {user?.role === 'developer' && (
                         <button
                             onClick={handleCreateWarehouse}
                             className="px-4 py-2.5 bg-green-50 text-green-600 border border-green-200 hover:bg-green-100 rounded-xl font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap ml-2 shadow-sm"
@@ -586,7 +683,14 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
                                 <FiDatabase className="w-5 h-5 text-white" />
                             </div>
                             <div>
-                                <h3 className="font-bold text-gray-900 text-sm uppercase tracking-wider">Database SKU</h3>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <h3 className="font-bold text-gray-900 text-sm uppercase tracking-wider">Database SKU</h3>
+                                    {activeWarehouseId && (
+                                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
+                                            {warehouses.find(w => w.id === activeWarehouseId)?.name || 'Gudang Aktif'}
+                                        </span>
+                                    )}
+                                </div>
                                 <p className="text-[10px] text-gray-500 font-medium">KELOLA MAPPING ID & LOKASI RAK</p>
                             </div>
                         </div>
@@ -772,20 +876,22 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
                                     </td>
                                 </tr>
                             ) : (
-                                mappings.map((item, idx) => (
+                                mappings.map((item, idx) => {
+                                    const rowKey = getRowKey(item);
+                                    return (
                                     <tr
-                                        key={idx}
-                                        className={`hover:bg-blue-50/30 transition-all group ${selectedIds.includes(item.id) ? 'bg-blue-50/50' : ''}`}
+                                        key={rowKey || idx}
+                                        className={`hover:bg-blue-50/30 transition-all group ${selectedIds.includes(rowKey) ? 'bg-blue-50/50' : ''}`}
                                     >
                                         <td className="px-6 py-3">
                                             <input
                                                 type="checkbox"
-                                                checked={selectedIds.includes(item.id)}
-                                                onChange={() => handleToggleSelection(item.id)}
+                                                checked={selectedIds.includes(rowKey)}
+                                                onChange={() => handleToggleSelection(rowKey)}
                                                 className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                                             />
                                         </td>
-                                        {editingMapping === item.id ? (
+                                        {editingMapping === rowKey ? (
                                             <>
                                                 <td className="px-6 py-3">
                                                     <input 
@@ -820,7 +926,7 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
                                                             <FiCheck className="w-4 h-4" />
                                                         </button>
                                                         <button
-                                                            onClick={() => setEditingMapping(null)}
+                                                            onClick={() => { setEditingMapping(null); setEditingRowId(null); }}
                                                             className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
                                                             title="Batal"
                                                         >
@@ -852,7 +958,7 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
                                                             <FiEdit2 className="w-4 h-4" />
                                                         </button>
                                                         <button
-                                                            onClick={() => setDeleteConfig({ isOpen: true, type: 'single', id: item.id, name: item.sku })}
+                                                            onClick={() => setDeleteConfig({ isOpen: true, type: 'single', id: item.id, rowId: item.row_id, name: `${item.id} (${item.sku})` })}
                                                             className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
                                                             title="Hapus"
                                                         >
@@ -863,7 +969,8 @@ const AdminSkuDatabase: React.FC<AdminSkuDatabaseProps> = ({ showToast, user }) 
                                             </>
                                         )}
                                     </tr>
-                                ))
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>

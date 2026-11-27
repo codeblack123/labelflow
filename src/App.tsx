@@ -281,16 +281,87 @@ const App: React.FC = () => {
         };
     }, []);
 
+    // Helper: tentukan gudang yang boleh diakses berdasarkan assigned_warehouses user (atau fallback nama akun, TIDAK pernah default ke Jakarta untuk akun Surabaya)
+    const resolveUserAllowedWarehouseIds = React.useCallback((targetUser: typeof user, allWh: { id: string; name: string }[]): string[] => {
+        if (!targetUser || !allWh || allWh.length === 0) return [];
+        if (targetUser.role === 'developer' || targetUser.username?.toLowerCase() === 'developer') {
+            return allWh.map(w => w.id);
+        }
+        const assigned = Array.isArray(targetUser.assigned_warehouses) ? targetUser.assigned_warehouses : [];
+        if (assigned.length > 0) {
+            const validIds = allWh.filter(w => assigned.includes(w.id)).map(w => w.id);
+            if (validIds.length > 0) return validIds;
+        }
+        // Fallback aman berdasarkan identitas akun (mencegah user Surabaya jatuh ke Gudang Jakarta)
+        const hints = [targetUser.username, targetUser.parent_account, targetUser.tenant_id]
+            .filter(Boolean)
+            .map(s => String(s).toLowerCase())
+            .join(' ');
+        if (hints.includes('sby') || hints.includes('surabaya')) {
+            const sby = allWh.filter(w => w.name.toLowerCase().includes('surabaya'));
+            if (sby.length > 0) return sby.map(w => w.id);
+        }
+        if (hints.includes('jkt') || hints.includes('jakarta')) {
+            const jkt = allWh.filter(w => w.name.toLowerCase().includes('jakarta'));
+            if (jkt.length > 0) return jkt.map(w => w.id);
+        }
+        return [];
+    }, []);
+
+    // Sinkronkan ulang assigned_warehouses user dari Supabase saat mount/reload agar session lama tidak pakai data basi
+    useEffect(() => {
+        if (!user?.username || viewState !== 'app') return;
+        let cancelled = false;
+        const syncUserWarehouseSession = async () => {
+            try {
+                const { data: freshUser } = await supabase
+                    .from('auth_users')
+                    .select('username, role, parent_account, assigned_warehouses')
+                    .eq('username', user.username.toLowerCase())
+                    .maybeSingle();
+
+                if (cancelled || !freshUser) return;
+
+                let assigned: string[] = Array.isArray(freshUser.assigned_warehouses) ? freshUser.assigned_warehouses : [];
+                const parentAcc = freshUser.parent_account || user.parent_account;
+
+                if (assigned.length === 0 && parentAcc) {
+                    const { data: parentRow } = await supabase
+                        .from('auth_users')
+                        .select('assigned_warehouses')
+                        .eq('username', String(parentAcc).toLowerCase())
+                        .maybeSingle();
+                    if (parentRow && Array.isArray(parentRow.assigned_warehouses)) {
+                        assigned = parentRow.assigned_warehouses;
+                    }
+                }
+
+                const prevAssigned = JSON.stringify(user.assigned_warehouses || []);
+                const nextAssigned = JSON.stringify(assigned);
+                if (!cancelled && (prevAssigned !== nextAssigned || freshUser.parent_account !== user.parent_account)) {
+                    const updatedSession = {
+                        ...user,
+                        parent_account: freshUser.parent_account ?? user.parent_account,
+                        assigned_warehouses: assigned,
+                    };
+                    setUser(updatedSession);
+                    localStorage.setItem('user_session', JSON.stringify(updatedSession));
+                }
+            } catch (e) {
+                console.warn('[SESSION] Failed refreshing user warehouses:', e);
+            }
+        };
+        syncUserWarehouseSession();
+        return () => { cancelled = true; };
+    }, [user?.username, viewState]);
+
     // Filter accessible warehouses for current user
     const accessibleWarehouses = React.useMemo(() => {
         if (!warehouses || warehouses.length === 0) return [];
-        if (!user || user.role === 'developer') return warehouses;
-        if (user.assigned_warehouses && user.assigned_warehouses.length > 0) {
-            const filtered = warehouses.filter(w => user.assigned_warehouses!.includes(w.id));
-            return filtered.length > 0 ? filtered : warehouses;
-        }
-        return warehouses;
-    }, [warehouses, user]);
+        if (!user || user.role === 'developer' || user.username?.toLowerCase() === 'developer') return warehouses;
+        const allowedIds = resolveUserAllowedWarehouseIds(user, warehouses);
+        return warehouses.filter(w => allowedIds.includes(w.id));
+    }, [warehouses, user, resolveUserAllowedWarehouseIds]);
 
     // Keep activeWarehouseId in sync with user's accessible warehouses
     useEffect(() => {
@@ -301,8 +372,13 @@ const App: React.FC = () => {
                 setActiveWarehouseId(defaultId);
                 localStorage.setItem('active_gudang_id', defaultId);
             }
+        } else if (warehouses.length > 0 && user && user.role !== 'developer') {
+            if (activeWarehouseId !== null) {
+                setActiveWarehouseId(null);
+            }
+            localStorage.removeItem('active_gudang_id');
         }
-    }, [accessibleWarehouses, activeWarehouseId]);
+    }, [accessibleWarehouses, activeWarehouseId, warehouses.length, user]);
 
     const handleSelectWarehouse = (wId: string) => {
         setActiveWarehouseId(wId);
@@ -314,23 +390,27 @@ const App: React.FC = () => {
     const handleLogin = async (userData: any) => {
         const today = new Date().toLocaleDateString('sv-SE');
         const tenant_id = userData.role === 'staff' ? userData.parent_account : userData.username;
-        let assigned_warehouses = userData.assigned_warehouses || [];
+        let assigned_warehouses = Array.isArray(userData.assigned_warehouses) ? userData.assigned_warehouses : [];
 
-        // If staff has no assigned_warehouses, inherit from parent_account
-        if (userData.role === 'staff' && (!assigned_warehouses || assigned_warehouses.length === 0) && userData.parent_account) {
+        // Inherit assigned_warehouses from parent_account if user (staff or sub-admin) has none explicitly set
+        if (assigned_warehouses.length === 0 && userData.parent_account) {
             try {
                 const { data: parentUser } = await supabase
                     .from('auth_users')
                     .select('assigned_warehouses')
                     .eq('username', userData.parent_account.toLowerCase())
                     .maybeSingle();
-                if (parentUser && parentUser.assigned_warehouses) {
+                if (parentUser && Array.isArray(parentUser.assigned_warehouses)) {
                     assigned_warehouses = parentUser.assigned_warehouses;
                 }
             } catch (err) {
                 console.error('Failed to inherit parent assigned_warehouses', err);
             }
         }
+
+        // Clear any leftover active_gudang_id from a previous user on this browser
+        localStorage.removeItem('active_gudang_id');
+        setActiveWarehouseId(null);
 
         const sessionData = { 
             ...userData, 
@@ -346,7 +426,9 @@ const App: React.FC = () => {
 
     const handleLogout = () => {
         setUser(null);
+        setActiveWarehouseId(null);
         localStorage.removeItem('user_session');
+        localStorage.removeItem('active_gudang_id');
         applyTheme('Biru Tua'); // Reset theme on logout
         setViewState('landing');
     };
@@ -1601,7 +1683,15 @@ const App: React.FC = () => {
 
     const handleDownloadPackingList = (excelName: string, date: string, pdfName?: string) => {
         try {
-            const url = `${API_CONFIG.BASE_URL}/generate-packing-list?date=${date}&excel=${encodeURIComponent(excelName)}&pdf_name=${encodeURIComponent(pdfName || '')}${activeWarehouseId ? `&gudang_id=${encodeURIComponent(activeWarehouseId)}` : ''}`;
+            const params = new URLSearchParams({
+                date,
+                excel: excelName,
+                pdf_name: pdfName || '',
+            });
+            if (activeWarehouseId) params.set('gudang_id', activeWarehouseId);
+            if (user?.username) params.set('username', user.username);
+            if (user?.tenant_id) params.set('tenant_id', user.tenant_id);
+            const url = `${API_CONFIG.BASE_URL}/generate-packing-list?${params.toString()}`;
             window.open(url, '_blank');
         } catch (error) {
             console.error('Download error:', error);
@@ -1924,6 +2014,8 @@ const App: React.FC = () => {
         if (activeWarehouseId) {
             formData.append('gudang_id', activeWarehouseId);
         }
+        if (user?.username) formData.append('username', user.username);
+        if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
         try {
             let currentProgress = 10;
@@ -2156,6 +2248,8 @@ const App: React.FC = () => {
         if (activeWarehouseId) {
             formData.append('gudang_id', activeWarehouseId);
         }
+        if (user?.username) formData.append('username', user.username);
+        if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
         try {
             let currentProgress = 10;
@@ -2470,6 +2564,8 @@ const App: React.FC = () => {
                 if (activeWarehouseId) {
                     formData.append('gudang_id', activeWarehouseId);
                 }
+                if (user?.username) formData.append('username', user.username);
+                if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
                 const response = await axios.post(
                     `${API_CONFIG.BASE_URL}/process-labels-with-stats`,
@@ -2760,6 +2856,8 @@ const App: React.FC = () => {
             if (activeWarehouseId) {
                 formData.append('gudang_id', activeWarehouseId);
             }
+            if (user?.username) formData.append('username', user.username);
+            if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
             const response = await axios.post(
                 `${API_CONFIG.BASE_URL}/process-labels-with-stats`,
@@ -2980,6 +3078,8 @@ const App: React.FC = () => {
             if (activeWarehouseId) {
                 formData.append('gudang_id', activeWarehouseId);
             }
+            if (user?.username) formData.append('username', user.username);
+            if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
             const response = await axios.post(
                 `${API_CONFIG.BASE_URL}/process-labels-with-stats`,
@@ -3354,6 +3454,8 @@ const App: React.FC = () => {
         if (activeWarehouseId) {
             formData.append('gudang_id', activeWarehouseId);
         }
+        if (user?.username) formData.append('username', user.username);
+        if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
         try {
             let currentProgress = 10;
@@ -3679,6 +3781,8 @@ const App: React.FC = () => {
             if (activeWarehouseId) {
                 formData.append('gudang_id', activeWarehouseId);
             }
+            if (user?.username) formData.append('username', user.username);
+            if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
             const response = await axios.post(
                 `${API_CONFIG.BASE_URL}/process-labels-with-stats`,
@@ -8271,7 +8375,7 @@ const App: React.FC = () => {
                         </p>
 
                         {/* Order History Component */}
-                        <OrderHistory key={historyKey} user={user} />
+                        <OrderHistory key={historyKey} user={user} activeWarehouseId={activeWarehouseId} />
 
                         {/* Feature Highlights */}
                         <div className="grid grid-cols-3 gap-4">
@@ -8295,6 +8399,7 @@ const App: React.FC = () => {
                 ) : activeMenu === 'admin' ? (
                     <Admin 
                         user={user as any} 
+                        activeWarehouseId={activeWarehouseId}
                         showToast={showToast} 
                         onMenuSettingsChanged={(newOrder, newHidden, newSkip) => { 
                             setMenuOrder(newOrder); 
@@ -8306,7 +8411,7 @@ const App: React.FC = () => {
                         }} 
                     />
                 ) : activeMenu === 'toolkit' ? (
-                    <Toolkit showToast={showToast} skipPin={skipPinMenus.includes('toolkit')} />
+                    <Toolkit showToast={showToast} skipPin={skipPinMenus.includes('toolkit')} activeWarehouseId={activeWarehouseId} user={user} />
                 ) : activeMenu === 'profil' ? (
                     <Profil user={user as any} showToast={showToast} onLogout={handleLogout} />
                 ) : activeMenu === 'settings' ? (

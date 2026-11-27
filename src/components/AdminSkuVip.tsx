@@ -18,9 +18,11 @@ interface SkuOption {
 
 interface AdminSkuVipProps {
     showToast?: (message: string) => void;
+    activeWarehouseId?: string | null;
+    user?: any;
 }
 
-const AdminSkuVip: React.FC<AdminSkuVipProps> = ({ showToast }) => {
+const AdminSkuVip: React.FC<AdminSkuVipProps> = ({ showToast, activeWarehouseId, user }) => {
     const [SkuVipList, setSkuVipList] = useState<SkuVipItem[]>([]);
     const [isLoading, setIsLoading] = useState(false);
 
@@ -101,8 +103,11 @@ const AdminSkuVip: React.FC<AdminSkuVipProps> = ({ showToast }) => {
 
     const fetchAllSkuOptions = async () => {
         try {
-            // Fetch Database SKUs
-            const resDb = await axios.get(`${API_CONFIG.BASE_URL}/settings/sku-mappings`);
+            // Fetch Database SKUs (isolated per warehouse)
+            const effectiveGid = activeWarehouseId || user?.assigned_warehouses?.[0] || (typeof window !== 'undefined' ? localStorage.getItem('active_gudang_id') : null);
+            const resDb = await axios.get(`${API_CONFIG.BASE_URL}/settings/sku-mappings`, {
+                params: effectiveGid ? { gudang_id: effectiveGid } : undefined
+            });
             const dbOptions: SkuOption[] = resDb.data.map((item: any) => ({
                 id: item.id,
                 sku: item.sku,

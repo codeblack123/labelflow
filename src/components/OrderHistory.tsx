@@ -25,10 +25,11 @@ interface HistoryRecord {
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
 interface OrderHistoryProps {
-    user: { username: string; role: string; tenant_id?: string; parent_account?: string } | null;
+    user: { username: string; role: string; tenant_id?: string; parent_account?: string; assigned_warehouses?: string[] } | null;
+    activeWarehouseId?: string | null;
 }
 
-const OrderHistory: React.FC<OrderHistoryProps> = ({ user }) => {
+const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) => {
     const [history, setHistory] = useState<HistoryRecord[]>([]);
     const [loading, setLoading] = useState(false); // false on init; effect sets true immediately
     const [refreshing, setRefreshing] = useState(false);
@@ -602,7 +603,16 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user }) => {
                 const pdfName = record.pdf_filenames && record.pdf_filenames.length > 0
                     ? record.pdf_filenames[0].replace(/\.pdf$/i, '')
                     : record.excel_filename.replace(/\.xlsx?$/i, '');
-                url = `${API_CONFIG.BASE_URL}/generate-packing-list?date=${record.created_at}&excel=${encodeURIComponent(record.excel_filename)}&pdf_name=${encodeURIComponent(pdfName)}`;
+                const params = new URLSearchParams({
+                    date: record.created_at,
+                    excel: record.excel_filename,
+                    pdf_name: pdfName,
+                });
+                const effectiveGid = activeWarehouseId || (typeof window !== 'undefined' ? localStorage.getItem('active_gudang_id') : null);
+                if (effectiveGid) params.set('gudang_id', effectiveGid);
+                if (record.username || user?.username) params.set('username', record.username || user?.username || '');
+                if ((record as any).tenant_id || user?.tenant_id) params.set('tenant_id', (record as any).tenant_id || user?.tenant_id || '');
+                url = `${API_CONFIG.BASE_URL}/generate-packing-list?${params.toString()}`;
             }
 
             window.open(url, '_blank');
