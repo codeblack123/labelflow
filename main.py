@@ -53,7 +53,7 @@ def register_fonts():
 
 register_fonts()
 
-BACKEND_VERSION = "v1.0.7"
+BACKEND_VERSION = "v1.0.8"
 
 def get_main_file_info():
     try:
@@ -102,6 +102,7 @@ async def root():
         "status": "ok", 
         "message": "Local backend is running",
         "version_code": BACKEND_VERSION,
+        "supports_warehouse_isolation": True,
         "file_mtime": finfo["mtime"],
         "file_size": finfo["size"]
     }
@@ -113,6 +114,7 @@ async def get_backend_version():
     return {
         "status": "ok",
         "version_code": BACKEND_VERSION,
+        "supports_warehouse_isolation": True,
         "file_mtime": finfo["mtime"],
         "file_size": finfo["size"],
         "file_path": finfo["path"],
@@ -310,10 +312,16 @@ async def resolve_gudang_id_for_user(
     username: Optional[str] = None,
     tenant_id: Optional[str] = None
 ) -> Optional[str]:
-    """Pastikan gudang_id valid; jika kosong, coba resolve dari auth_users (tidak pernah fallback ke Jakarta untuk user Surabaya)."""
+    """
+    Pastikan gudang_id valid & terisolasi ketat per akun gudang:
+    - Akun developer bebas memilih gudang mana pun yang valid.
+    - Akun non-developer dikunci/divalidasi terhadap assigned_warehouses (atau parent_account / pola nama akun),
+      sehingga tidak bisa pernah memakai gudang lain akibat cache browser lama.
+    """
     clean_gid = sanitize_gudang_id(gudang_id)
-    if clean_gid:
-        return clean_gid
+    user_role = None
+    allowed_warehouses: list[str] = []
+    resolved_uname = None
 
     for candidate in (username, tenant_id):
         if not candidate:
@@ -328,42 +336,87 @@ async def resolve_gudang_id_for_user(
             )
             if isinstance(users, list) and len(users) > 0:
                 u = users[0]
-                assigned = u.get("assigned_warehouses") or []
-                if isinstance(assigned, list) and len(assigned) > 0:
-                    resolved = sanitize_gudang_id(assigned[0])
-                    if resolved:
-                        print(f"[SKU ISOLATION] Resolved gudang_id={resolved} from auth_users({uname})")
-                        return resolved
+                resolved_uname = u.get("username") or uname
+                user_role = str(u.get("role") or "").strip().lower()
+                raw_assigned = u.get("assigned_warehouses") or []
+                if isinstance(raw_assigned, list):
+                    allowed_warehouses = [s for s in (sanitize_gudang_id(x) for x in raw_assigned) if s]
+
                 parent = (u.get("parent_account") or "").strip().lower()
-                if parent:
+                if not allowed_warehouses and parent:
                     parents = await supabase_fetch(
                         "GET",
                         f"auth_users?username=eq.{urllib.parse.quote(parent)}&select=assigned_warehouses"
                     )
                     if isinstance(parents, list) and len(parents) > 0:
                         p_assigned = parents[0].get("assigned_warehouses") or []
-                        if isinstance(p_assigned, list) and len(p_assigned) > 0:
-                            resolved = sanitize_gudang_id(p_assigned[0])
-                            if resolved:
-                                print(f"[SKU ISOLATION] Resolved gudang_id={resolved} from parent_account({parent})")
-                                return resolved
+                        if isinstance(p_assigned, list):
+                            allowed_warehouses = [s for s in (sanitize_gudang_id(x) for x in p_assigned) if s]
+                break
         except Exception as e:
             print(f"[SKU ISOLATION] Failed resolving warehouse for {uname}: {e}")
-    return None
+
+    # Developer boleh memakai gudang_id pilihan apa saja
+    if user_role == "developer" or (resolved_uname and resolved_uname.lower() == "developer"):
+        return clean_gid
+
+    # Fallback aman berbasis nama akun jika assigned_warehouses di DB belum terisi
+    if not allowed_warehouses:
+        hints = " ".join(str(x).lower() for x in (username, tenant_id, resolved_uname) if x)
+        target_kw = "surabaya" if ("sby" in hints or "surabaya" in hints) else ("jakarta" if ("jkt" in hints or "jakarta" in hints) else None)
+        if target_kw:
+            try:
+                whs = await supabase_fetch("GET", "warehouses?select=id,name")
+                if isinstance(whs, list):
+                    allowed_warehouses = [
+                        str(w["id"]) for w in whs
+                        if w.get("id") and target_kw in str(w.get("name", "")).lower()
+                    ]
+            except Exception as e:
+                print(f"[SKU ISOLATION] Failed fetching warehouses fallback: {e}")
+
+    # Kunci & validasi silang untuk akun non-developer
+    if allowed_warehouses:
+        allowed_lower = {w.lower(): w for w in allowed_warehouses}
+        if clean_gid and clean_gid.lower() in allowed_lower:
+            return allowed_lower[clean_gid.lower()]
+        enforced = allowed_warehouses[0]
+        if clean_gid and clean_gid.lower() != enforced.lower():
+            print(f"[SKU ISOLATION] OVERRIDE mismatched gudang_id={clean_gid} -> {enforced} for user={resolved_uname or username or tenant_id}")
+        else:
+            print(f"[SKU ISOLATION] Resolved gudang_id={enforced} for user={resolved_uname or username or tenant_id}")
+        return enforced
+
+    return clean_gid
+
+async def require_gudang_id_or_400(
+    gudang_id: Optional[str],
+    username: Optional[str] = None,
+    tenant_id: Optional[str] = None,
+    context: str = "PROCESS"
+) -> str:
+    clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
+    if not clean_gid:
+        raise HTTPException(
+            status_code=400,
+            detail=f"[{context}] Gudang aktif tidak valid atau belum terdeteksi. Pastikan gudang sudah terpilih lalu refresh halaman."
+        )
+    return clean_gid
 
 async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = None, order_by: str = "custom_id", order_dir: str = "asc", is_multi_search: bool = False, gudang_id: str = None):
-    # Helper to fetch SKU mappings (Internal Use)
-    # If limit is None, fetches ALL data (handling 1000 row limit of Supabase)
+    # Helper to fetch SKU mappings (strictly isolated per warehouse)
     try:
         clean_gid = sanitize_gudang_id(gudang_id)
+        if not clean_gid:
+            print("[SKU ISOLATION] Blocked fetch_sku_mappings call without valid gudang_id")
+            return []
         # Validasi order_by untuk keamanan (menghindari SQL injection via URL)
         safe_cols = ["custom_id", "sku", "rak"]
         if order_by not in safe_cols:
             order_by = "custom_id"
             
         def apply_search(p: dict):
-            if clean_gid:
-                p["gudang_id"] = f"eq.{clean_gid}"
+            p["gudang_id"] = f"eq.{clean_gid}"
             if not search: return
             if is_multi_search:
                 import re
@@ -384,7 +437,7 @@ async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = N
                     "select": "id,custom_id,sku,rak,gudang_id",
                     "limit": chunk_size,
                     "offset": current_offset,
-                    "order": f"{order_by}.{order_dir}"
+                    "order": f"{order_by}.{order_dir},id.asc"
                 }
                 
                 apply_search(params)
@@ -413,7 +466,7 @@ async def fetch_sku_mappings(limit: int = None, offset: int = 0, search: str = N
                 "select": "id,custom_id,sku,rak,gudang_id",
                 "limit": limit,
                 "offset": offset,
-                "order": f"{order_by}.{order_dir}"
+                "order": f"{order_by}.{order_dir},id.asc"
             }
             
             apply_search(params)
@@ -459,7 +512,8 @@ async def get_sku_mappings_paginated(
     is_multi_search: str = "false",
     gudang_id: str = None
 ):
-    if not gudang_id:
+    clean_gid = sanitize_gudang_id(gudang_id)
+    if not clean_gid:
         return {"data": [], "page": page, "limit": limit}
     offset = (page - 1) * limit
     data = await fetch_sku_mappings(
@@ -469,7 +523,7 @@ async def get_sku_mappings_paginated(
         order_by=order_by,
         order_dir=order_dir,
         is_multi_search=(is_multi_search.lower() == 'true'),
-        gudang_id=gudang_id
+        gudang_id=clean_gid
     )
     
     print(f"[DEBUG] Paginated SKU: Page {page}, Limit {limit}, Search {search}, Order {order_by} {order_dir} -> Found {len(data)} rows")
@@ -4176,8 +4230,8 @@ async def generate_packing_list(
              return str(s).strip().upper()
 
         sku_map = {}
+        clean_gid = await require_gudang_id_or_400(gudang_id, username=username, tenant_id=tenant_id, context="PACKING LIST")
         try:
-             clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
              mappings = await get_sku_mappings(gudang_id=clean_gid)
              # Create lookup: Normalized SKU -> CustomID
              # Mappings in DB is {id, sku} where 'id' is actually the custom_id due to get_sku_mappings transformation
@@ -5111,6 +5165,72 @@ def format_msku_for_wrapping(msku: str, font_name: str, font_size: float, max_wi
     return "<br/>".join(html.escape(line) for line in lines)
 
 
+def format_rak_for_wrapping(rak_text: str, font_name: str, font_size: float, max_width: float) -> str:
+    """Wrap teks Rak & ID ke baris berikutnya pada '-', '/', spasi, atau karakter jika token terlalu panjang agar tidak keluar garis/timpa kolom lain."""
+    import re
+    import html
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    text = str(rak_text or "-").strip() or "-"
+    safe_max = max(20.0, float(max_width))
+    if stringWidth(text, font_name, font_size) <= safe_max:
+        return html.escape(text)
+
+    tokens = [t for t in re.split(r'([-/]|\s+)', text) if t]
+    lines = []
+    current_line = ""
+
+    def append_hard_wrapped(chunk: str):
+        nonlocal current_line
+        for ch in chunk:
+            if current_line and stringWidth(current_line + ch, font_name, font_size) > safe_max:
+                lines.append(current_line.rstrip())
+                current_line = ch
+            else:
+                current_line += ch
+
+    for token in tokens:
+        if token in ('-', '/'):
+            if current_line and stringWidth(current_line + token, font_name, font_size) > safe_max:
+                lines.append(current_line.rstrip())
+                current_line = token
+            else:
+                current_line += token
+        elif token.isspace():
+            # Jangan awali baris baru dengan spasi; sisipkan spasi hanya jika kata berikutnya nanti muat
+            if current_line and not current_line.endswith(' '):
+                if stringWidth(current_line + ' ', font_name, font_size) <= safe_max:
+                    current_line += ' '
+        else:
+            candidate = current_line + token
+            if stringWidth(candidate, font_name, font_size) <= safe_max:
+                current_line = candidate
+            else:
+                if current_line.strip():
+                    lines.append(current_line.rstrip())
+                    current_line = ""
+                if stringWidth(token, font_name, font_size) <= safe_max:
+                    current_line = token
+                else:
+                    append_hard_wrapped(token)
+
+    if current_line.strip():
+        lines.append(current_line.rstrip())
+
+    if not lines:
+        lines = [text]
+    return "<br/>".join(html.escape(line) for line in lines)
+
+
+def build_rak_cell_paragraph(loc_str: str, rak_style, font_name: str, font_size: float, usable_w: float):
+    """Bangun ReportLab Paragraph untuk kolom Rak & ID dan kembalikan (paragraph, height)."""
+    from reportlab.platypus import Paragraph
+    formatted_rak = format_rak_for_wrapping(loc_str, font_name, font_size, usable_w)
+    rak_para = Paragraph(formatted_rak, rak_style)
+    _, rak_h = rak_para.wrap(usable_w, 9999)
+    return rak_para, rak_h
+
+
 def get_pdf_font_name(family: str, is_bold: bool) -> str:
     """Helper untuk mendapatkan nama font ReportLab (standard/bold)."""
     if family == "Helvetica":
@@ -5374,6 +5494,20 @@ def generate_table_data_bundling_pro(chunk, rak_map, label_cfg=None, picker_name
     hdr_w, hdr_h = msku_header_para.wrap(col_msku_w - 8, 9999)
     row_heights = [max(ext_row_h, hdr_h + 8)]
 
+    # Style Rak & ID Paragraph (center, responsif wrap ke bawah)
+    rak_leading = max(12, round(ext_f_rak * 1.35))
+    rak_para_style = ParagraphStyle(
+        'rak_para_b2',
+        fontSize=ext_f_rak,
+        leading=rak_leading,
+        fontName=ext_f_rak_font,
+        alignment=1,
+        leftIndent=0,
+        rightIndent=0,
+        spaceAfter=0,
+        spaceBefore=0,
+    )
+
     # Style MSKU Paragraph
     msku_para_style = ParagraphStyle(
         'msku_para_b2',
@@ -5394,11 +5528,12 @@ def generate_table_data_bundling_pro(chunk, rak_map, label_cfg=None, picker_name
         sku_upper = sku_raw.upper()
         qty_num   = int(item.get('jumlah', 1))
 
-        # 1. Rak & ID
+        # 1. Rak & ID Paragraph (word-wrap responsif agar tidak keluar garis / timpa MSKU)
         r_info   = rak_map.get(sku_upper, {"rak": "", "id": ""})
         id_val   = r_info.get('id', '')
         rak_val  = r_info.get('rak', '')
         loc_str  = id_val if id_val else (rak_val or "-")
+        rak_para, rak_h = build_rak_cell_paragraph(loc_str, rak_para_style, ext_f_rak_font, ext_f_rak, col_rak_w - 8)
 
         # Cek apakah SKU cocok di kolom SKU Bundle pada Database SKU Bundling
         is_in_bundling_db = (sku_upper in bundle_skus_check) if bundle_skus_check else False
@@ -5407,9 +5542,9 @@ def generate_table_data_bundling_pro(chunk, rak_map, label_cfg=None, picker_name
         formatted_sku = format_bundling_pro_sku(sku_raw, ext_f_msku_font, ext_f_msku, col_msku_w - 8, is_in_bundling_db)
         msku_para     = Paragraph(formatted_sku, msku_para_style)
         para_w, para_h = msku_para.wrap(col_msku_w - 8, 9999)
-        actual_rh     = max(ext_row_h, para_h + 4)
+        actual_rh     = max(ext_row_h, para_h + 4, rak_h + 4)
 
-        table_data.append([loc_str, msku_para, str(qty_num)])
+        table_data.append([rak_para, msku_para, str(qty_num)])
         row_heights.append(actual_rh)
 
     items_end_row = len(table_data) - 1
@@ -5509,6 +5644,17 @@ def calc_items_for_rows_bundling_pro(items, rak_map, available_height, label_cfg
     font_name  = get_pdf_font_name(fam, is_bold)
     leading    = max(14, round(ext_f_msku * 1.75))
 
+    rak_fam    = cfg.get('ext_font_rak_family', 'Bahnschrift')
+    rak_bold   = cfg.get('ext_font_rak_bold', True)
+    rak_font   = get_pdf_font_name(rak_fam, rak_bold)
+    rak_leading = max(12, round(ext_f_rak * 1.35))
+
+    rak_style = ParagraphStyle(
+        'calc_rak_b2',
+        fontSize=ext_f_rak, leading=rak_leading, fontName=rak_font,
+        alignment=1, leftIndent=0, rightIndent=0, spaceAfter=0, spaceBefore=0
+    )
+
     style = ParagraphStyle(
         'calc_msku_b2',
         fontSize=ext_f_msku, leading=leading, fontName=font_name,
@@ -5535,11 +5681,15 @@ def calc_items_for_rows_bundling_pro(items, rak_map, available_height, label_cfg
         sku_upper = sku_raw.upper()
         is_in_bundling_db = (sku_upper in bundle_skus_check) if bundle_skus_check else False
 
+        r_info   = rak_map.get(sku_upper, {"rak": "", "id": ""})
+        loc_str  = r_info.get('id', '') or r_info.get('rak', '') or "-"
+        _, h_rak = build_rak_cell_paragraph(loc_str, rak_style, rak_font, ext_f_rak, col_rak_w - 8)
+
         formatted_sku = format_bundling_pro_sku(sku_raw, font_name, ext_f_msku, col_msku_w - 8, is_in_bundling_db)
         p_sku = Paragraph(formatted_sku, style)
         _, h_sku = p_sku.wrap(col_msku_w - 8, 9999)
 
-        item_h = max(row_h, h_sku + 4.0)
+        item_h = max(row_h, h_sku + 4.0, h_rak + 4.0)
 
         if idx == 0 and force_first:
             accumulated_h += item_h
@@ -6022,13 +6172,29 @@ def generate_table_data(chunk, is_extended, rak_map, label_cfg=None, picker_name
     ext_f_msku_fam = cfg.get('ext_font_msku_family', 'Helvetica')
     ext_f_qty_fam  = cfg.get('ext_font_qty_family', 'Helvetica')
     
+    ext_f_rak_bold  = cfg.get('ext_font_rak_bold', False)
+    ext_f_rak_font  = get_pdf_font_name(ext_f_rak_fam, ext_f_rak_bold)
     ext_f_msku_bold = cfg.get('ext_font_msku_bold', False)
     ext_f_msku_font = get_pdf_font_name(ext_f_msku_fam, ext_f_msku_bold)
 
     ext_max_f  = max(ext_f_rak, ext_f_msku, ext_f_qty)
     ext_row_h  = max(float(cfg.get('ext_row_height', 18)), ext_max_f * 2.25)
     ext_leading = max(14, round(ext_f_msku * 1.75))
+    ext_rak_leading = max(12, round(ext_f_rak * 1.35))
+    col_rak_w  = float(cfg.get('ext_col_rak', 70))
     col_msku_w = float(cfg.get('ext_col_msku', 150))
+
+    rak_para_style = ParagraphStyle(
+        'rak_para',
+        fontSize=ext_f_rak,
+        leading=ext_rak_leading,
+        fontName=ext_f_rak_font,
+        alignment=1,
+        leftIndent=0,
+        rightIndent=0,
+        spaceAfter=0,
+        spaceBefore=0,
+    )
 
     msku_para_style = ParagraphStyle(
         'msku_para',
@@ -6082,13 +6248,14 @@ def generate_table_data(chunk, is_extended, rak_map, label_cfg=None, picker_name
         id_val     = rak_info.get('id', '')
         combined = id_val if id_val else (rak_val or "-")
 
-        # Selalu gunakan Paragraph agar word-wrap otomatis
+        # Selalu gunakan Paragraph agar Rak & ID dan MSKU word-wrap otomatis di dalam batas kolom
+        rak_para, rak_h = build_rak_cell_paragraph(combined, rak_para_style, ext_f_rak_font, ext_f_rak, col_rak_w - 8)
         formatted_msku = format_msku_for_wrapping(item['msku'], ext_f_msku_font, ext_f_msku, col_msku_w - 8)
         msku_para = Paragraph(formatted_msku, msku_para_style)
         para_w, para_h = msku_para.wrap(col_msku_w - 8, 9999)  # 8 = leftPadding + rightPadding
-        actual_rh = max(ext_row_h, para_h + 4)
+        actual_rh = max(ext_row_h, para_h + 4, rak_h + 4)
         
-        table_data.append([combined, msku_para, str(item['jumlah'])])
+        table_data.append([rak_para, msku_para, str(item['jumlah'])])
         row_heights.append(actual_rh)
         current_row += 1
 
@@ -6135,6 +6302,15 @@ def generate_recap_pdf(recap_dict, rak_map, label_cfg):
     recap_items.sort(key=recap_sort_key)
     output_pdf = fitz.open()
     
+    rak_recap_style = ParagraphStyle(
+        'rak_recap',
+        fontSize=8,
+        leading=10,
+        fontName='Helvetica',
+        alignment=0,
+        leftIndent=0,
+        rightIndent=0,
+    )
     msku_para_style = ParagraphStyle(
         'msku_recap',
         fontSize=8,
@@ -6152,7 +6328,8 @@ def generate_recap_pdf(recap_dict, rak_map, label_cfg):
     for item in recap_items:
         lines = split_msku_at_dash(item['msku'], max_chars=22)
         n = len(lines)
-        row_h = max(18, n * 10 + 4)
+        _, rak_h = build_rak_cell_paragraph(item['rak_id'], rak_recap_style, 'Helvetica', 8, 67)
+        row_h = max(18, n * 10 + 4, rak_h + 4)
         
         if current_h + row_h > max_h:
             all_chunks.append(current_chunk)
@@ -6179,13 +6356,14 @@ def generate_recap_pdf(recap_dict, rak_map, label_cfg):
         
         for item in chunk:
             lines = split_msku_at_dash(item['msku'], max_chars=22)
+            rak_para, rak_h = build_rak_cell_paragraph(item['rak_id'], rak_recap_style, 'Helvetica', 8, 67)
             if len(lines) > 1:
                 p = Paragraph("<br/>".join(lines), msku_para_style)
-                table_data.append([item['rak_id'], p, str(item['jumlah'])])
-                row_heights.append(max(18, len(lines) * 10 + 4))
+                table_data.append([rak_para, p, str(item['jumlah'])])
+                row_heights.append(max(18, len(lines) * 10 + 4, rak_h + 4))
             else:
-                table_data.append([item['rak_id'], item['msku'], str(item['jumlah'])])
-                row_heights.append(18)
+                table_data.append([rak_para, item['msku'], str(item['jumlah'])])
+                row_heights.append(max(18, rak_h + 4))
         
         t = Table(table_data, colWidths=[75, 140, 50], rowHeights=row_heights)
         
@@ -6564,9 +6742,18 @@ def calc_items_for_rows_by_height(items, is_extended, rak_map, available_height:
             f_qty = float(scaled_cfg.get('ext_font_qty') or scaled_cfg.get('ext_font_size', 8))
             ext_max_f = max(f_rak, f_msku, f_qty)
             row_h = max(float(scaled_cfg.get('ext_row_height', 18)), ext_max_f * 2.25)
+            col_rak_w = float(scaled_cfg.get('ext_col_rak', 70))
             col_msku_w = float(scaled_cfg.get('ext_col_msku', 150))
             fam = scaled_cfg.get('ext_font_msku_family', 'Helvetica')
             is_bold = scaled_cfg.get('ext_font_msku_bold', False)
+            rak_fam = scaled_cfg.get('ext_font_rak_family', 'Helvetica')
+            rak_bold = scaled_cfg.get('ext_font_rak_bold', False)
+            rak_font = get_pdf_font_name(rak_fam, rak_bold)
+            rak_style = ParagraphStyle(
+                'rak_para_tmp',
+                fontSize=f_rak, leading=max(12, round(f_rak * 1.35)), fontName=rak_font,
+                alignment=1, leftIndent=0, rightIndent=0, spaceAfter=0, spaceBefore=0
+            )
         else:
             f_msku = float(scaled_cfg.get('std_font_msku') or scaled_cfg.get('std_font_size', 8))
             f_qty = float(scaled_cfg.get('std_font_qty') or scaled_cfg.get('std_font_size', 8))
@@ -6575,6 +6762,8 @@ def calc_items_for_rows_by_height(items, is_extended, rak_map, available_height:
             col_msku_w = float(scaled_cfg.get('std_col_msku', 220))
             fam = scaled_cfg.get('std_font_msku_family', 'Helvetica')
             is_bold = scaled_cfg.get('std_font_msku_bold', False)
+            rak_style = None
+            rak_font = None
 
         font_name = get_pdf_font_name(fam, is_bold)
     leading = max(14, round(f_msku * 1.75))
@@ -6591,7 +6780,12 @@ def calc_items_for_rows_by_height(items, is_extended, rak_map, available_height:
         formatted_msku = format_msku_for_wrapping(item['msku'], font_name, f_msku, col_msku_w - 8)
         msku_para = Paragraph(formatted_msku, style)
         para_w, para_h = msku_para.wrap(col_msku_w - 8, 9999)
-        item_height = max(row_h, para_h + 4)
+        rak_h = 0.0
+        if is_extended and not is_bundling and rak_style is not None:
+            r_info = rak_map.get(item['msku'].strip().upper(), {"rak": "", "id": ""})
+            loc_str = r_info.get('id', '') or r_info.get('rak', '') or "-"
+            _, rak_h = build_rak_cell_paragraph(loc_str, rak_style, rak_font, f_rak, col_rak_w - 8)
+        item_height = max(row_h, para_h + 4, rak_h + 4)
             
         if used_height + item_height > available_height:
             if idx == 0: 
@@ -6956,12 +7150,12 @@ async def process_labels(
                     print(f"[PROCESS] Failed to load bundling 2 config: {e}")
 
         rak_map = {}
-        clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
         if is_extended or is_bundling or is_bundling_2 or sort_by_sku_count or is_sort_rak_msku:
+            clean_gid = await require_gudang_id_or_400(gudang_id, username=username, tenant_id=tenant_id, context="PROCESS")
             try:
                 mappings = await get_sku_mappings(gudang_id=clean_gid)
                 rak_map = {m['sku'].strip().upper(): {"rak": m.get('rak', ''), "id": m.get('id', '')} for m in mappings}
-                print(f"[PROCESS] Loaded {len(rak_map)} SKU mappings for warehouse '{clean_gid}'")
+                print(f"[PROCESS] Loaded {len(rak_map)} SKU mappings for warehouse '{clean_gid}' (user='{username}', tenant='{tenant_id}')")
             except Exception as e:
                 print(f"[PROCESS] Failed to load sku mappings for warehouse '{clean_gid}': {e}")
                 rak_map = {}
@@ -8336,12 +8530,12 @@ async def process_labels_with_stats(
                     print(f"[PROCESS STATS] Failed to load bundling 2 config: {e}")
 
         rak_map = {}
-        clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
         if is_extended or is_bundling or is_bundling_2 or sort_by_sku_count or is_sort_rak_msku:
+            clean_gid = await require_gudang_id_or_400(gudang_id, username=username, tenant_id=tenant_id, context="PROCESS STATS")
             try:
                 mappings = await get_sku_mappings(gudang_id=clean_gid)
                 rak_map = {m['sku'].strip().upper(): {"rak": m.get('rak', ''), "id": m.get('id', '')} for m in mappings}
-                print(f"[PROCESS STATS] Loaded {len(rak_map)} SKU mappings for warehouse '{clean_gid}'")
+                print(f"[PROCESS STATS] Loaded {len(rak_map)} SKU mappings for warehouse '{clean_gid}' (user='{username}', tenant='{tenant_id}')")
             except Exception as e:
                 print(f"[PROCESS STATS] Failed to load sku mappings for warehouse '{clean_gid}': {e}")
                 rak_map = {}
@@ -9752,8 +9946,8 @@ async def toolkit_generate_packing_list(
             
         # 1. Fetch Mapping ID & Rak
         rak_map = {}
+        clean_gid = await require_gudang_id_or_400(gudang_id, username=username, tenant_id=tenant_id, context="TOOLKIT PACKING LIST")
         try:
-            clean_gid = await resolve_gudang_id_for_user(gudang_id, username=username, tenant_id=tenant_id)
             mappings = await get_sku_mappings(gudang_id=clean_gid)
             rak_map = {m['sku'].strip().upper(): {"rak": m.get('rak', ''), "id": m.get('id', '')} for m in mappings}
         except Exception as e:

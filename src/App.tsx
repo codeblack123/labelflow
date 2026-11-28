@@ -32,6 +32,7 @@ import RunningTextBar from './components/RunningTextBar';
 import { saveSabotageFiles, getSabotageFiles, clearSabotageVault } from './utils/idbSabotage';
 import ProductivityTimer from './components/ProductivityTimer';
 import BulkUploadQueue from './components/BulkUploadQueue';
+import { ensureWarehouseAndBackendReady } from './utils/warehouseGuard';
 
 interface DuplicateAWB {
     id_pesanan: string;
@@ -801,8 +802,8 @@ const App: React.FC = () => {
                                 is_old: false
                             });
                             
-                            // Check if version is equal or newer (within same major version scheme)
-                            if (localInfo.version_code && data.version_code && isVersionMatchingOrNewer(localInfo.version_code, data.version_code)) {
+                            // Check if version is equal or newer (within same major version scheme) AND supports warehouse isolation
+                            if (localInfo.supports_warehouse_isolation && localInfo.version_code && data.version_code && isVersionMatchingOrNewer(localInfo.version_code, data.version_code)) {
                                 isLocalAlreadyUpdated = true;
                             }
                         } else {
@@ -1882,6 +1883,8 @@ const App: React.FC = () => {
             setStatus(ProcessStatus.ERROR);
             return;
         }
+        const verifiedGid = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGid) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeExcel = excelFile;
@@ -2011,9 +2014,7 @@ const App: React.FC = () => {
         if (includeGlobalMsku) {
             formData.append('include_global_msku', 'true');
         }
-        if (activeWarehouseId) {
-            formData.append('gudang_id', activeWarehouseId);
-        }
+        formData.append('gudang_id', verifiedGid);
         if (user?.username) formData.append('username', user.username);
         if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
@@ -2170,6 +2171,8 @@ const App: React.FC = () => {
             setStatus2(ProcessStatus.ERROR);
             return;
         }
+        const verifiedGid2 = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGid2) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeExcel2 = excelFile2;
@@ -2245,9 +2248,7 @@ const App: React.FC = () => {
         if (includeGlobalMsku) {
             formData.append('include_global_msku', 'true');
         }
-        if (activeWarehouseId) {
-            formData.append('gudang_id', activeWarehouseId);
-        }
+        formData.append('gudang_id', verifiedGid2);
         if (user?.username) formData.append('username', user.username);
         if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
@@ -2460,6 +2461,8 @@ const App: React.FC = () => {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             return;
         }
+        const verifiedGidBp = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGidBp) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeBulkProExcel = bulkProExcelFile;
@@ -2561,9 +2564,7 @@ const App: React.FC = () => {
                 if (includeGlobalMsku) {
                     formData.append('include_global_msku', 'true');
                 }
-                if (activeWarehouseId) {
-                    formData.append('gudang_id', activeWarehouseId);
-                }
+                formData.append('gudang_id', verifiedGidBp);
                 if (user?.username) formData.append('username', user.username);
                 if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
@@ -2766,6 +2767,8 @@ const App: React.FC = () => {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             return;
         }
+        const verifiedGidBulk = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGidBulk) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeBulkExcel = bulkExcelFile;
@@ -2853,9 +2856,7 @@ const App: React.FC = () => {
             if (includeGlobalMsku) {
                 formData.append('include_global_msku', 'true');
             }
-            if (activeWarehouseId) {
-                formData.append('gudang_id', activeWarehouseId);
-            }
+            formData.append('gudang_id', verifiedGidBulk);
             if (user?.username) formData.append('username', user.username);
             if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
@@ -2987,6 +2988,8 @@ const App: React.FC = () => {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             return;
         }
+        const verifiedGidBt = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGidBt) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeBulkTestExcel = bulkTestExcelFile;
@@ -3075,9 +3078,7 @@ const App: React.FC = () => {
             if (includeSummary) {
                 formData.append('include_summary', 'true');
             }
-            if (activeWarehouseId) {
-                formData.append('gudang_id', activeWarehouseId);
-            }
+            formData.append('gudang_id', verifiedGidBt);
             if (user?.username) formData.append('username', user.username);
             if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
@@ -3319,6 +3320,8 @@ const App: React.FC = () => {
             setTestStatus(ProcessStatus.ERROR);
             return;
         }
+        const verifiedGidTest = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGidTest) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeTestExcel = testExcelFile;
@@ -3451,9 +3454,7 @@ const App: React.FC = () => {
         if (includeSummary) {
             formData.append('include_summary', 'true');
         }
-        if (activeWarehouseId) {
-            formData.append('gudang_id', activeWarehouseId);
-        }
+        formData.append('gudang_id', verifiedGidTest);
         if (user?.username) formData.append('username', user.username);
         if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
@@ -3650,6 +3651,8 @@ const App: React.FC = () => {
             setFlexStatus(ProcessStatus.ERROR);
             return;
         }
+        const verifiedGidFlex = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, accessibleWarehouses, showToast });
+        if (!verifiedGidFlex) return;
 
         // --- INTERCEPT: SABOTAGE (ACCURACY TEST) SYSTEM ---
         let activeFlexExcel = flexExcelFile;
@@ -3778,9 +3781,7 @@ const App: React.FC = () => {
             if (includeGlobalMsku) {
                 formData.append('include_global_msku', 'true');
             }
-            if (activeWarehouseId) {
-                formData.append('gudang_id', activeWarehouseId);
-            }
+            formData.append('gudang_id', verifiedGidFlex);
             if (user?.username) formData.append('username', user.username);
             if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 

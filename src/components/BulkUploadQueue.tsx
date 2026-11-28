@@ -5,6 +5,7 @@ import { supabase } from '../supabaseClient';
 import { FiUploadCloud, FiPlus, FiTrash2, FiDownload, FiPlay, FiCheckCircle, FiAlertCircle, FiClock, FiLoader, FiX, FiFileText } from 'react-icons/fi';
 import { FaFilePdf, FaFileExcel } from 'react-icons/fa';
 import { ProcessStatus } from '../types';
+import { ensureWarehouseAndBackendReady } from '../utils/warehouseGuard';
 
 interface BatchItem {
     id: string;
@@ -97,6 +98,9 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
             return;
         }
 
+        const verifiedGid = await ensureWarehouseAndBackendReady({ activeWarehouseId, user, showToast });
+        if (!verifiedGid) return;
+
         setIsRunning(true);
         abortRef.current = false;
 
@@ -178,7 +182,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 formData.append('sort_by_sku_count', 'true');
                 if (includeGlobalMsku) formData.append('include_global_msku', 'true');
                 if (includeSummary) formData.append('include_summary', 'true');
-                if (activeWarehouseId) formData.append('gudang_id', activeWarehouseId);
+                formData.append('gudang_id', verifiedGid);
                 if (user?.username) formData.append('username', user.username);
                 if (user?.tenant_id) formData.append('tenant_id', user.tenant_id);
 
