@@ -6,10 +6,13 @@ import {
   EyeOff,
   HelpCircle,
   Loader2,
+  Moon,
   ShieldCheck,
+  Sun,
   X,
 } from "lucide-react";
 import { supabase } from "../supabaseClient";
+import { applyColorMode, ColorMode, getSavedColorMode } from "../utils/themeUtils";
 
 const BRANCH_RULES = [
   {
@@ -60,6 +63,22 @@ export default function LoginPage({
 
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
+  const [colorMode, setColorMode] = useState<ColorMode>(() => getSavedColorMode());
+
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const next = (e as CustomEvent<ColorMode>).detail;
+      if (next === "light" || next === "dark") setColorMode(next);
+    };
+    window.addEventListener("colormodechange", sync);
+    return () => window.removeEventListener("colormodechange", sync);
+  }, []);
+
+  const toggleColorMode = () => {
+    const next: ColorMode = colorMode === "dark" ? "light" : "dark";
+    setColorMode(next);
+    applyColorMode(next);
+  };
 
   // Muat kredensial tersimpan jika remember me aktif
   useEffect(() => {
@@ -176,13 +195,28 @@ export default function LoginPage({
           <span>Kembali ke beranda</span>
         </button>
 
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-lg bg-[#1D4ED8] text-white grid place-items-center">
-            <Activity size={18} strokeWidth={1.5} aria-hidden="true" />
-          </span>
-          <span className="text-[16px] font-semibold tracking-tight text-[#14171F]">
-            Label Flow
-          </span>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-lg bg-[#1D4ED8] text-white grid place-items-center">
+              <Activity size={18} strokeWidth={1.5} aria-hidden="true" />
+            </span>
+            <span className="text-[16px] font-semibold tracking-tight text-[#14171F]">
+              Label Flow
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={toggleColorMode}
+            aria-label={colorMode === "dark" ? "Beralih ke tema terang" : "Beralih ke tema gelap"}
+            title={colorMode === "dark" ? "Tema terang" : "Tema gelap"}
+            className="w-9 h-9 rounded-lg border border-[#14171F]/12 bg-white hover:bg-[#EFECE6] grid place-items-center text-[#4A505E] hover:text-[#14171F] transition-colors duration-150 cursor-pointer"
+          >
+            {colorMode === "dark" ? (
+              <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
+            ) : (
+              <Moon size={16} strokeWidth={1.5} aria-hidden="true" />
+            )}
+          </button>
         </div>
       </header>
 

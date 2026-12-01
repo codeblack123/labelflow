@@ -72,7 +72,17 @@
         html.dark [class*="bg-gray-50"] {
             background-color: #141415 !important;
         }
+        html.dark [class*="bg-[#EFECE6]"],
+        html.dark [class*="bg-[#E6E2D9]"] {
+            background-color: #19191b !important;
+        }
+        html.dark aside[class*="bg-[#EFECE6]"] [class*="bg-white"],
+        html.dark section[class*="bg-[#EFECE6]"] [class*="bg-white"] {
+            background-color: #232325 !important;
+        }
         html.dark .bg-white [class*="bg-[#FAFAFA]"],
+        html.dark .bg-white [class*="bg-[#EFECE6]"],
+        html.dark .bg-white [class*="bg-[#F7F5F0]"],
         html.dark .bg-white [class*="bg-slate-50"],
         html.dark .bg-white [class*="bg-gray-50"] {
             background-color: #232325 !important;
@@ -99,6 +109,7 @@
             background-color: rgba(237, 237, 237, 0.08) !important;
         }
         html.dark [class*="bg-[#171717]"]:not([class*="bg-[#171717]/"]),
+        html.dark [class*="bg-[#14171F]"]:not([class*="bg-[#14171F]/"]),
         html.dark .bg-gray-900,
         html.dark .bg-slate-900 {
             background-color: #2b2b2f !important;
@@ -108,6 +119,10 @@
         /* Hover & Focus (prevent light flashes in dark mode) */
         html.dark [class*="hover:bg-[#FAFAFA]"]:hover,
         html.dark [class*="hover:bg-[#F4F4F5]"]:hover,
+        html.dark [class*="hover:bg-[#EFECE6]"]:hover,
+        html.dark [class*="hover:bg-[#E6E2D9]"]:hover,
+        html.dark [class*="hover:bg-[#F7F5F0]"]:hover,
+        html.dark [class*="hover:bg-[#232836]"]:hover,
         html.dark [class*="hover:bg-white"]:hover,
         html.dark [class*="hover:bg-gray-50"]:hover,
         html.dark [class*="hover:bg-gray-100"]:hover,
@@ -123,14 +138,18 @@
 
         /* Neutral Typography */
         html.dark [class*="text-[#171717]"],
+        html.dark [class*="text-[#14171F]"],
+        html.dark [class*="text-[#F7F5F0]"],
         html.dark .text-gray-900,
         html.dark .text-gray-800,
         html.dark .text-slate-900,
         html.dark .text-slate-800,
-        html.dark [class*="hover:text-[#171717]"]:hover {
+        html.dark [class*="hover:text-[#171717]"]:hover,
+        html.dark [class*="hover:text-[#14171F]"]:hover {
             color: #ededed !important;
         }
         html.dark [class*="text-[#525252]"],
+        html.dark [class*="text-[#4A505E]"],
         html.dark .text-gray-700,
         html.dark .text-gray-600,
         html.dark .text-slate-700,
@@ -138,17 +157,20 @@
             color: #a1a1a6 !important;
         }
         html.dark [class*="text-[#737373]"],
+        html.dark [class*="text-[#6C7383]"],
         html.dark [class*="text-[#A3A3A3]"],
         html.dark .text-gray-500,
         html.dark .text-gray-400,
         html.dark .text-slate-500,
         html.dark .text-slate-400,
-        html.dark [class*="placeholder:text-[#737373]"]::placeholder {
+        html.dark [class*="placeholder:text-[#737373]"]::placeholder,
+        html.dark [class*="placeholder:text-[#6C7383]"]::placeholder {
             color: #85858b !important;
         }
 
         /* Hairlines & Dividers */
         html.dark [class*="border-[#171717]"],
+        html.dark [class*="border-[#14171F]"],
         html.dark [class*="border-gray-"],
         html.dark [class*="border-slate-"] {
             border-color: rgba(237, 237, 237, 0.12) !important;
@@ -157,9 +179,66 @@
             border-color: rgba(237, 237, 237, 0.08) !important;
         }
         html.dark [class*="divide-[#171717]"] > :not([hidden]) ~ :not([hidden]),
+        html.dark [class*="divide-[#14171F]"] > :not([hidden]) ~ :not([hidden]),
         html.dark [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]),
         html.dark [class*="divide-slate-"] > :not([hidden]) ~ :not([hidden]) {
             border-color: rgba(237, 237, 237, 0.08) !important;
+        }
+
+        /* Landing & Login Accent Ink (#1D4ED8) readable on dark backgrounds */
+        html.dark [class*="text-[#1D4ED8]"] {
+            color: #60a5fa !important;
+        }
+        html.dark [class*="hover:text-[#1E40AF]"]:hover {
+            color: #93c5fd !important;
+        }
+        html.dark [class*="bg-[#1D4ED8]"] {
+            background-color: #2563eb !important;
+            color: #ffffff !important;
+        }
+        html.dark [class*="hover:bg-[#1E40AF]"]:hover {
+            background-color: #1d4ed8 !important;
+        }
+
+        /* Inputs inside dark cards get raised #232325 surface */
+        html.dark .bg-white input:not([type="checkbox"]):not([type="radio"]),
+        html.dark .bg-white textarea,
+        html.dark .bg-white select {
+            background-color: #232325 !important;
+            border-color: rgba(237, 237, 237, 0.16) !important;
+            color: #ededed !important;
+        }
+        html.dark .bg-white input:not([type="checkbox"]):not([type="radio"]):focus,
+        html.dark .bg-white textarea:focus,
+        html.dark .bg-white select:focus {
+            background-color: #27272b !important;
+            border-color: rgb(var(--theme-500, 59 130 246)) !important;
+        }
+
+        /* Keep physical 100x150mm Thermal Label Sticker true crisp paper in dark mode */
+        html.dark [data-thermal-paper="true"] {
+            background-color: #ffffff !important;
+            color: #14171f !important;
+            border-color: rgba(255, 255, 255, 0.22) !important;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45) !important;
+        }
+        html.dark [data-thermal-paper="true"] [class*="text-[#14171F]"] {
+            color: #14171f !important;
+        }
+        html.dark [data-thermal-paper="true"] [class*="text-[#4A505E]"] {
+            color: #4a505e !important;
+        }
+        html.dark [data-thermal-paper="true"] [class*="text-[#6C7383]"] {
+            color: #6c7383 !important;
+        }
+        html.dark [data-thermal-paper="true"] [class*="bg-[#EFECE6]"] {
+            background-color: #efece6 !important;
+        }
+        html.dark [data-thermal-paper="true"] [class*="border-[#14171F]"] {
+            border-color: rgba(20, 23, 31, 0.2) !important;
+        }
+        html.dark [data-thermal-paper="true"] .border-\[\#14171F\] {
+            border-color: #14171f !important;
         }
 
         /* Semantic Tinted Surfaces & Text (Emerald, Rose/Red, Amber, Blue, Teal, Purple) */

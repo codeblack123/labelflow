@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Activity,
   ArrowRight,
@@ -7,10 +7,13 @@ import {
   Layers,
   Mail,
   MessageCircle,
+  Moon,
   Phone,
   ShieldCheck,
+  Sun,
   X,
 } from "lucide-react";
+import { applyColorMode, ColorMode, getSavedColorMode } from "../utils/themeUtils";
 
 interface LandingPageProps {
   onLogin?: () => void;
@@ -114,6 +117,22 @@ export default function LandingPage({
   onSwitchView,
 }: LandingPageProps) {
   const [showSalesModal, setShowSalesModal] = useState(false);
+  const [colorMode, setColorMode] = useState<ColorMode>(() => getSavedColorMode());
+
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const next = (e as CustomEvent<ColorMode>).detail;
+      if (next === "light" || next === "dark") setColorMode(next);
+    };
+    window.addEventListener("colormodechange", sync);
+    return () => window.removeEventListener("colormodechange", sync);
+  }, []);
+
+  const toggleColorMode = () => {
+    const next: ColorMode = colorMode === "dark" ? "light" : "dark";
+    setColorMode(next);
+    applyColorMode(next);
+  };
 
   const handleAuth = () => {
     if (onSwitchView) {
@@ -173,13 +192,29 @@ export default function LandingPage({
             </nav>
           </div>
 
-          <button
-            type="button"
-            onClick={handleAuth}
-            className="h-9 px-4 rounded-lg bg-[#14171F] hover:bg-[#232836] text-[#F7F5F0] text-[14px] font-medium transition-colors duration-150"
-          >
-            Masuk
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleColorMode}
+              aria-label={colorMode === "dark" ? "Beralih ke tema terang" : "Beralih ke tema gelap"}
+              title={colorMode === "dark" ? "Tema terang" : "Tema gelap"}
+              className="w-9 h-9 rounded-lg border border-[#14171F]/12 bg-white hover:bg-[#EFECE6] grid place-items-center text-[#4A505E] hover:text-[#14171F] transition-colors duration-150 cursor-pointer"
+            >
+              {colorMode === "dark" ? (
+                <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                <Moon size={16} strokeWidth={1.5} aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAuth}
+              className="h-9 px-4 rounded-lg bg-[#14171F] hover:bg-[#232836] text-[#F7F5F0] text-[14px] font-medium transition-colors duration-150"
+            >
+              Masuk
+            </button>
+          </div>
         </div>
       </header>
 
@@ -234,6 +269,7 @@ export default function LandingPage({
           <div className="lg:col-span-6 flex flex-col sm:flex-row lg:justify-end items-stretch gap-4">
             {/* Lembar resi thermal putih */}
             <div
+              data-thermal-paper="true"
               className="flex-1 max-w-[380px] rounded-2xl bg-white border border-[#14171F]/15 shadow-[0_12px_32px_rgba(20,23,31,0.08)] p-5 text-[#14171F]"
               aria-label="Pratinjau lembar resi thermal dengan tabel Rak & ID"
             >
