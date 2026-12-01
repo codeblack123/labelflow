@@ -2,29 +2,36 @@ import React, { useState, useEffect } from "react";
 import {
   Activity,
   ArrowLeft,
-  Zap,
-  ShieldCheck,
-  RefreshCw,
   Eye,
   EyeOff,
-  Loader2,
-  X,
   HelpCircle,
-  MessageCircle,
-  Phone,
-  Mail
+  Loader2,
+  ShieldCheck,
+  X,
 } from "lucide-react";
 import { supabase } from "../supabaseClient";
 
-const HIGHLIGHTS = [
-  { icon: Zap, color: "text-emerald-300", text: "Pemisahan label berkecepatan tinggi" },
-  { icon: ShieldCheck, color: "text-blue-300", text: "Akses terenkripsi & aman" },
-  { icon: RefreshCw, color: "text-amber-300", text: "Sinkronisasi database Supabase real-time" },
+const BRANCH_RULES = [
+  {
+    code: "01",
+    title: "Isolasi cabang otomatis",
+    detail: "Akun kalindojkt dan kalindosby terhubung ke database Rak & SKU masing-masing",
+  },
+  {
+    code: "02",
+    title: "Pencocokan Excel & PDF",
+    detail: "Validasi AWB dan deteksi order ganda berjalan sebelum file resi dicetak",
+  },
+  {
+    code: "03",
+    title: "Koneksi pencetak lokal",
+    detail: "Memerlukan backend Python v1.0.8+ aktif pada port 8001 di komputer gudang",
+  },
 ];
 
-const INPUT =
-  "w-full h-[50px] px-4 rounded-xl border border-slate-300 bg-white text-[15.5px] font-medium text-slate-900 placeholder:text-slate-400 " +
-  "focus:outline-none focus:border-blue-700 focus:ring-4 focus:ring-blue-700/15 transition-all";
+const INPUT_CLASS =
+  "w-full h-11 px-4 rounded-lg border border-[#14171F]/15 bg-white text-[14px] text-[#14171F] placeholder:text-[#6C7383] " +
+  "focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 transition-colors duration-150";
 
 interface LoginPageProps {
   onLogin?: (user: any) => void;
@@ -41,7 +48,7 @@ export default function LoginPage({
   onBack = () => {},
   onForgot,
   onContactAdmin,
-  onSwitchView
+  onSwitchView,
 }: LoginPageProps) {
   const [useEmail, setUseEmail] = useState(false);
   const [identifier, setIdentifier] = useState("");
@@ -54,7 +61,7 @@ export default function LoginPage({
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [showAdminModal, setShowAdminModal] = useState(false);
 
-  // Load saved credentials on mount (Preserving existing remember-me logic)
+  // Muat kredensial tersimpan jika remember me aktif
   useEffect(() => {
     const saved = localStorage.getItem("remember_me_creds");
     if (saved) {
@@ -72,6 +79,14 @@ export default function LoginPage({
     }
   }, []);
 
+  const handleBackToLanding = () => {
+    if (onSwitchView) {
+      onSwitchView("landing");
+    } else {
+      onBack();
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!identifier.trim() || !password) {
@@ -82,18 +97,15 @@ export default function LoginPage({
     setError("");
 
     try {
-      // 1. If parent passes onSubmit prop, use it
       if (onSubmit) {
         await onSubmit({ identifier: identifier.trim(), password, remember });
         return;
       }
 
-      // 2. Otherwise run the full existing Supabase login logic without changing any rules
       const cleanInput = identifier.toLowerCase().trim();
       const withDomain = cleanInput.includes("@") ? cleanInput : `${cleanInput}@labelflow.com`;
       const withoutDomain = cleanInput.replace("@labelflow.com", "");
 
-      // Check against auth_users table
       const { data, error: dbError } = await supabase
         .from("auth_users")
         .select("*")
@@ -105,28 +117,26 @@ export default function LoginPage({
         console.error("[LoginPage] Supabase query error:", dbError);
         if (dbError.code === "42501" || dbError.message?.includes("permission denied")) {
           throw new Error(
-            "Izin akses database Supabase terblokir (Permission Denied/RLS). Silakan hubungi administrator."
+            "Izin akses database Supabase terblokir (Permission Denied/RLS). Hubungi administrator sistem."
           );
         }
         throw new Error(dbError.message || "Terjadi kesalahan saat memverifikasi akun.");
       }
 
       if (!data) {
-        throw new Error("Username atau kata sandi tidak valid. Silakan periksa kembali data Anda.");
+        throw new Error("Username atau kata sandi tidak valid. Periksa kembali data Anda.");
       }
 
       if (data.status && data.status.toLowerCase() === "nonaktif") {
-        throw new Error("Akun Anda dinonaktifkan. Silakan hubungi administrator.");
+        throw new Error("Akun Anda sedang dinonaktifkan. Hubungi admin cabang.");
       }
 
-      // Handle Remember Me persistence
       if (remember) {
         localStorage.setItem("remember_me_creds", JSON.stringify({ u: identifier, p: password }));
       } else {
         localStorage.removeItem("remember_me_creds");
       }
 
-      // Callback to parent App
       if (onLogin) {
         onLogin(data);
       }
@@ -154,250 +164,262 @@ export default function LoginPage({
   };
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-white font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-slate-900 relative">
-      {/* Panel kiri */}
-      <aside className="w-full lg:w-1/2 bg-[#0B1224] text-white px-6 sm:px-12 lg:px-[72px] py-14 flex flex-col justify-between gap-12">
-        <div className="flex items-center gap-3">
-          <span className="w-10 h-10 rounded-[11px] bg-blue-700 grid place-items-center shadow-md">
-            <Activity size={22} className="text-white" aria-hidden="true" />
+    <div className="min-h-screen bg-[#F7F5F0] text-[#14171F] font-['Plus_Jakarta_Sans',system-ui,sans-serif] antialiased flex flex-col justify-between px-6 sm:px-8 lg:px-12 py-8">
+      {/* Header ringkas */}
+      <header className="mx-auto w-full max-w-[1120px] flex items-center justify-between gap-4">
+        <button
+          type="button"
+          onClick={handleBackToLanding}
+          className="inline-flex items-center gap-2 text-[14px] font-medium text-[#4A505E] hover:text-[#14171F] transition-colors duration-150"
+        >
+          <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+          <span>Kembali ke beranda</span>
+        </button>
+
+        <div className="flex items-center gap-2.5">
+          <span className="w-8 h-8 rounded-lg bg-[#1D4ED8] text-white grid place-items-center">
+            <Activity size={18} strokeWidth={1.5} aria-hidden="true" />
           </span>
+          <span className="text-[16px] font-semibold tracking-tight text-[#14171F]">
+            Label Flow
+          </span>
+        </div>
+      </header>
+
+      {/* Konten utama: panel konteks gudang + form login */}
+      <main className="mx-auto w-full max-w-[1120px] my-10 grid lg:grid-cols-12 gap-8 items-stretch">
+        {/* Panel kiri: catatan operasional cabang */}
+        <aside className="lg:col-span-6 rounded-2xl bg-[#EFECE6] border border-[#14171F]/10 p-8 sm:p-10 flex flex-col justify-between gap-8">
           <div>
-            <div className="text-xl font-extrabold leading-tight">Label Flow</div>
-            <div className="text-xs font-semibold tracking-widest text-blue-300">ENTERPRISE SUITE</div>
+            <p className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#1D4ED8] tabular-nums">
+              Portal operasional gudang
+            </p>
+            <h2 className="mt-3 text-[28px] sm:text-[32px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">
+              Masuk sesuai cabang gudang Anda
+            </h2>
+            <p className="mt-3 text-[15px] leading-[1.6] text-[#4A505E] max-w-[440px]">
+              Setiap akun admin dan staf picker otomatis terhubung ke daftar kode Rak &amp; SKU cabangnya sehingga data Jakarta dan Surabaya tetap terpisah
+            </p>
           </div>
-        </div>
 
-        <div>
-          <h2 className="max-w-[460px] mb-4 text-3xl lg:text-[42px] font-extrabold leading-[1.12] tracking-tight">
-            Workspace presisi untuk otomatisasi label shipping.
-          </h2>
-          <p className="max-w-[440px] mb-9 text-[16.5px] leading-relaxed text-slate-300">
-            Sederhanakan pembuatan SKU kustom, format cetak resi, hingga filter order otomatis dengan cepat dan akurat.
-          </p>
-          <ul className="max-w-[460px] flex flex-col gap-3.5">
-            {HIGHLIGHTS.map(({ icon: Icon, color, text }) => (
-              <li
-                key={text}
-                className="flex items-center gap-4 px-[18px] py-4 rounded-[14px] border border-[#243252] bg-[#111B33] shadow-sm"
-              >
-                <Icon size={22} className={`${color} shrink-0`} aria-hidden="true" />
-                <span className="font-semibold text-[15.5px]">{text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <p className="text-[13.5px] text-slate-400">Sistem aktif · v2.4</p>
-      </aside>
-
-      {/* Panel kanan */}
-      <main className="w-full lg:w-1/2 px-6 sm:px-12 lg:px-[72px] py-14 flex items-center justify-center bg-white">
-        <div className="w-full max-w-[420px]">
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-10 inline-flex items-center gap-2 text-[14.5px] font-semibold text-slate-600 hover:text-slate-900 transition-colors"
-          >
-            <ArrowLeft size={18} aria-hidden="true" /> Kembali ke Beranda
-          </button>
-
-          <h1 className="mb-2.5 text-[34px] font-extrabold tracking-tight text-slate-900">
-            Masuk ke akun Anda
-          </h1>
-          <p className="mb-8 text-base leading-relaxed text-slate-600">
-            Masukkan {useEmail ? "email" : "username"} dan kata sandi untuk mengakses dashboard manajemen.
-          </p>
-
-          <form onSubmit={handleSubmit} noValidate>
-            <div className="flex items-center justify-between mb-2">
-              <label htmlFor="identifier" className="text-sm font-semibold text-slate-900">
-                {useEmail ? "Email" : "Username"}
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  setUseEmail((v) => !v);
-                  setError("");
-                }}
-                className="text-[13.5px] font-semibold text-blue-700 hover:underline"
-              >
-                {useEmail ? "Ganti ke username" : "Ganti ke email"}
-              </button>
-            </div>
-            <input
-              id="identifier"
-              type={useEmail ? "email" : "text"}
-              autoComplete={useEmail ? "email" : "username"}
-              placeholder={useEmail ? "nama@perusahaan.com" : "Masukkan username"}
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              className={`${INPUT} mb-[22px]`}
-            />
-
-            <div className="flex items-center justify-between mb-2">
-              <label htmlFor="password" className="text-sm font-semibold text-slate-900">
-                Kata sandi
-              </label>
-              <button
-                type="button"
-                onClick={handleForgotClick}
-                className="text-[13.5px] font-semibold text-blue-700 hover:underline"
-              >
-                Lupa kata sandi?
-              </button>
-            </div>
-            <div className="relative mb-5">
-              <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                placeholder="Masukkan kata sandi"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={`${INPUT} pr-12`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 grid place-items-center text-slate-500 hover:text-slate-800 transition-colors"
-              >
-                {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
-              </button>
-            </div>
-
-            <label className="mb-7 flex items-center gap-2.5 min-h-[44px] text-[14.5px] text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-                className="w-[18px] h-[18px] accent-blue-700 rounded cursor-pointer"
-              />
-              Ingat akun saya di perangkat ini
-            </label>
-
-            {error && (
-              <div
-                role="alert"
-                className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 animate-in fade-in"
-              >
-                {error}
+          <div className="rounded-xl bg-white border border-[#14171F]/10 divide-y divide-[#14171F]/10">
+            {BRANCH_RULES.map((rule) => (
+              <div key={rule.code} className="p-4 flex items-start gap-4">
+                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#6C7383] tabular-nums pt-0.5 shrink-0">
+                  {rule.code}
+                </span>
+                <div>
+                  <div className="text-[14px] font-semibold text-[#14171F]">
+                    {rule.title}
+                  </div>
+                  <p className="mt-1 text-[13px] leading-[1.5] text-[#4A505E]">
+                    {rule.detail}
+                  </p>
+                </div>
               </div>
-            )}
+            ))}
+          </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-[52px] rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-70 disabled:cursor-not-allowed text-white font-bold text-base inline-flex items-center justify-center gap-2.5 transition-colors shadow-md shadow-blue-700/20"
-            >
-              {loading ? (
-                <>
-                  <Loader2 size={20} className="animate-spin" aria-hidden="true" /> Memproses…
-                </>
-              ) : (
-                "Masuk ke Akun"
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#14171F]/10 text-[12px] text-[#6C7383] font-['IBM_Plex_Mono',monospace] tabular-nums">
+            <span>Backend lokal: port 8001</span>
+            <span>Wajib v1.0.8+</span>
+          </div>
+        </aside>
+
+        {/* Panel kanan: form login */}
+        <section className="lg:col-span-6 rounded-2xl bg-white border border-[#14171F]/12 shadow-[0_12px_32px_rgba(20,23,31,0.06)] p-8 sm:p-10 flex flex-col justify-center">
+          <div className="mx-auto w-full max-w-[400px]">
+            <h1 className="text-[28px] sm:text-[32px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">
+              Masuk ke akun Anda
+            </h1>
+            <p className="mt-2 text-[14px] leading-[1.6] text-[#4A505E]">
+              Masukkan {useEmail ? "email" : "username"} dan kata sandi untuk membuka ruang kerja pemrosesan label
+            </p>
+
+            <form onSubmit={handleSubmit} noValidate className="mt-7">
+              <div className="flex items-center justify-between mb-2">
+                <label htmlFor="identifier" className="text-[13px] font-medium text-[#14171F]">
+                  {useEmail ? "Email" : "Username"}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseEmail((v) => !v);
+                    setError("");
+                  }}
+                  className="text-[13px] font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors duration-150"
+                >
+                  {useEmail ? "Ganti ke username" : "Ganti ke email"}
+                </button>
+              </div>
+              <input
+                id="identifier"
+                type={useEmail ? "email" : "text"}
+                autoComplete={useEmail ? "email" : "username"}
+                placeholder={useEmail ? "nama@labelflow.com" : "Contoh: kalindojkt"}
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                className={`${INPUT_CLASS} mb-5`}
+              />
+
+              <div className="flex items-center justify-between mb-2">
+                <label htmlFor="password" className="text-[13px] font-medium text-[#14171F]">
+                  Kata sandi
+                </label>
+                <button
+                  type="button"
+                  onClick={handleForgotClick}
+                  className="text-[13px] font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors duration-150"
+                >
+                  Lupa kata sandi
+                </button>
+              </div>
+              <div className="relative mb-4">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="Masukkan kata sandi"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={`${INPUT_CLASS} pr-11`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-[#6C7383] hover:text-[#14171F] rounded-md transition-colors duration-150"
+                >
+                  {showPassword ? (
+                    <EyeOff size={18} strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <Eye size={18} strokeWidth={1.5} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <label className="mb-6 flex items-center gap-2.5 min-h-[40px] text-[14px] text-[#4A505E] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="w-4 h-4 accent-[#1D4ED8] rounded cursor-pointer"
+                />
+                <span>Ingat akun di perangkat ini</span>
+              </label>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-5 rounded-lg border border-[#DC2626]/25 bg-[#FEF2F2] px-4 py-3 text-[13px] font-medium text-[#B91C1C]"
+                >
+                  {error}
+                </div>
               )}
-            </button>
-          </form>
 
-          <p className="mt-8 pt-6 border-t border-slate-200 text-center text-[14.5px] text-slate-600">
-            Butuh akses akun?{" "}
-            <button
-              type="button"
-              onClick={handleContactAdminClick}
-              className="font-bold text-blue-700 hover:underline"
-            >
-              Hubungi Admin
-            </button>
-          </p>
-        </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full h-12 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-70 disabled:cursor-not-allowed text-white font-medium text-[15px] inline-flex items-center justify-center gap-2 transition-colors duration-150"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 size={18} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                    <span>Memverifikasi…</span>
+                  </>
+                ) : (
+                  <span>Masuk ke Akun</span>
+                )}
+              </button>
+            </form>
+
+            <p className="mt-7 pt-5 border-t border-[#14171F]/10 text-center text-[13px] text-[#6C7383]">
+              Belum memiliki akun cabang?{" "}
+              <button
+                type="button"
+                onClick={handleContactAdminClick}
+                className="font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors duration-150"
+              >
+                Info akses admin
+              </button>
+            </p>
+          </div>
+        </section>
       </main>
 
-      {/* Floating Bottom Nav Pill Switcher (Home / Login) */}
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-[#0E172B]/95 backdrop-blur-md p-1.5 rounded-full border border-slate-700/60 shadow-2xl flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => {
-            if (onSwitchView) onSwitchView("landing");
-            else onBack();
-          }}
-          className="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
-        >
-          Home
-        </button>
-        <button
-          type="button"
-          className="px-5 py-2 rounded-full text-xs sm:text-sm font-bold bg-white text-slate-950 shadow-md transition-all cursor-default"
-        >
-          Login
-        </button>
-      </div>
+      {/* Footer tipis */}
+      <footer className="mx-auto w-full max-w-[1120px] flex flex-wrap items-center justify-between gap-4 text-[12px] text-[#6C7383]">
+        <span>© 2026 Label Flow Warehouse Solutions</span>
+        <span>Format resi 100 × 150 mm · Jakarta &amp; Surabaya</span>
+      </footer>
 
-      {/* Lupa Kata Sandi Modal */}
+      {/* Modal Lupa Kata Sandi */}
       {showForgotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-100 relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14171F]/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-[0_16px_40px_rgba(20,23,31,0.16)] max-w-md w-full p-6 border border-[#14171F]/10 relative">
             <button
+              type="button"
               onClick={() => setShowForgotModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              aria-label="Tutup"
+              className="absolute top-4 right-4 text-[#6C7383] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
             >
-              <X size={20} />
+              <X size={18} strokeWidth={1.5} />
             </button>
-            <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center mb-4">
-              <HelpCircle size={24} />
+            <div className="w-10 h-10 bg-[#EFECE6] text-[#14171F] rounded-lg flex items-center justify-center mb-4">
+              <HelpCircle size={18} strokeWidth={1.5} aria-hidden="true" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Reset Kata Sandi</h3>
-            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-              Untuk keamanan akun warehouse, reset kata sandi dikelola langsung oleh Administrator IT atau Supervisor Anda. Silakan hubungi admin tim Anda untuk pembaruan kata sandi.
+            <h3 className="text-[18px] font-semibold text-[#14171F]">
+              Reset kata sandi
+            </h3>
+            <p className="mt-2 text-[14px] text-[#4A505E] leading-[1.6]">
+              Demi keamanan akses gudang, pembaruan kata sandi akun staf dikelola langsung oleh admin cabang masing-masing melalui menu Admin → User Manager
             </p>
             <button
               type="button"
               onClick={() => setShowForgotModal(false)}
-              className="w-full py-2.5 rounded-xl bg-blue-700 text-white font-semibold text-sm hover:bg-blue-800 transition-colors"
+              className="mt-5 w-full h-10 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-medium text-[14px] transition-colors duration-150"
             >
-              Saya Mengerti
+              Mengerti
             </button>
           </div>
         </div>
       )}
 
-      {/* Hubungi Admin Modal */}
+      {/* Modal Info Akses Admin */}
       {showAdminModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-100 relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14171F]/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-[0_16px_40px_rgba(20,23,31,0.16)] max-w-md w-full p-6 border border-[#14171F]/10 relative">
             <button
+              type="button"
               onClick={() => setShowAdminModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              aria-label="Tutup"
+              className="absolute top-4 right-4 text-[#6C7383] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
             >
-              <X size={20} />
+              <X size={18} strokeWidth={1.5} />
             </button>
-            <div className="w-12 h-12 bg-blue-50 text-blue-700 rounded-xl flex items-center justify-center mb-4">
-              <MessageCircle size={24} />
+            <div className="w-10 h-10 bg-[#EFECE6] text-[#14171F] rounded-lg flex items-center justify-center mb-4">
+              <ShieldCheck size={18} strokeWidth={1.5} aria-hidden="true" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Kontak Administrator IT</h3>
-            <p className="text-sm text-slate-600 mb-5 leading-relaxed">
-              Silakan hubungi administrator sistem untuk pendaftaran akun operator baru, aktivasi akun, atau kendala hak akses:
+            <h3 className="text-[18px] font-semibold text-[#14171F]">
+              Pendaftaran akun cabang
+            </h3>
+            <p className="mt-2 text-[14px] text-[#4A505E] leading-[1.6]">
+              Pembuatan akun operator picker baru dan penetapan akses gudang (Jakarta atau Surabaya) dilakukan dari akun admin utama cabang di panel Admin
             </p>
-            <div className="space-y-3 mb-6">
-              <div className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 text-sm">
-                <Mail size={18} className="text-blue-600 shrink-0" />
-                <div>
-                  <span className="text-xs text-slate-500 block">Email Admin</span>
-                  <span className="font-semibold text-slate-800">admin@labelflow.com</span>
-                </div>
+            <div className="mt-4 rounded-xl bg-[#F7F5F0] border border-[#14171F]/10 p-4 space-y-2 text-[13px] text-[#4A505E]">
+              <div className="flex items-center justify-between">
+                <span>Cabang Jakarta</span>
+                <span className="font-['IBM_Plex_Mono',monospace] text-[#14171F]">kalindojkt</span>
               </div>
-              <div className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50 text-sm">
-                <Phone size={18} className="text-emerald-600 shrink-0" />
-                <div>
-                  <span className="text-xs text-slate-500 block">Helpdesk Internal</span>
-                  <span className="font-semibold text-slate-800">Ekstensi 104 / WhatsApp Support</span>
-                </div>
+              <div className="flex items-center justify-between pt-2 border-t border-[#14171F]/10">
+                <span>Cabang Surabaya</span>
+                <span className="font-['IBM_Plex_Mono',monospace] text-[#14171F]">kalindosby</span>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowAdminModal(false)}
-              className="w-full py-2.5 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm hover:bg-slate-200 transition-colors"
+              className="mt-5 w-full h-10 rounded-lg bg-[#EFECE6] hover:bg-[#E6E2D9] text-[#14171F] font-medium text-[14px] transition-colors duration-150"
             >
               Tutup
             </button>

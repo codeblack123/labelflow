@@ -1,15 +1,15 @@
 import React, { useState } from "react";
 import {
   Activity,
-  Search,
-  Layers,
-  Globe,
-  Check,
   ArrowRight,
-  X,
-  MessageCircle,
+  Check,
+  FileSpreadsheet,
+  Layers,
   Mail,
-  Phone
+  MessageCircle,
+  Phone,
+  ShieldCheck,
+  X,
 } from "lucide-react";
 
 interface LandingPageProps {
@@ -21,67 +21,91 @@ interface LandingPageProps {
 
 const NAV = [
   { label: "Fitur", href: "#fitur" },
-  { label: "Solusi", href: "#solusi" },
-  { label: "Harga", href: "#harga" },
-  { label: "Sumber Daya", href: "#sumber" },
+  { label: "Alur kerja", href: "#solusi" },
+  { label: "Cabang", href: "#harga" },
+  { label: "Panduan", href: "#sumber" },
 ];
 
-const STATS = [
-  { value: "99,9%", label: "Uptime" },
-  { value: "10rb+", label: "Order per hari" },
-  { value: "24/7", label: "Dukungan" },
+const OPERATIONAL_FACTS = [
+  { value: "100 × 150 mm", label: "Ukuran resi thermal standar" },
+  { value: "Per cabang", label: "Database Rak & SKU terisolasi" },
+  { value: "Cek ganda", label: "Deteksi AWB & Order ID duplikat" },
 ];
 
-const PLATFORMS = ["Ginee", "Shopee", "TikTok"];
+const PLATFORMS = ["Ginee", "Shopee", "TikTok Shop", "Lazada", "SPX · J&T · JNE"];
 
 const FEATURES = [
   {
-    icon: Search,
-    tone: "bg-blue-50 text-blue-700",
-    title: "Ekstraksi Cepat",
-    text: "Ambil Order ID dan SKU dari file PDF dan Excel dalam hitungan detik dengan akurasi tinggi.",
+    code: "01",
+    icon: FileSpreadsheet,
+    title: "Pencocokan Excel & PDF",
+    text: "Menggabungkan ekspor pesanan Ginee dengan file PDF resi asli per nomor AWB atau ID pesanan secara otomatis",
   },
   {
+    code: "02",
+    icon: ShieldCheck,
+    title: "Isolasi SKU per gudang",
+    text: "Setiap cabang seperti Gudang Jakarta dan Surabaya memakai daftar kode Rak & ID sendiri agar tidak pernah tertukar",
+  },
+  {
+    code: "03",
     icon: Layers,
-    tone: "bg-indigo-50 text-indigo-700",
-    title: "Pemrosesan Massal",
-    text: "Proses ribuan label sekaligus dengan toolkit Massal Pro yang dirancang khusus untuk volume tinggi.",
-  },
-  {
-    icon: Globe,
-    tone: "bg-emerald-50 text-emerald-700",
-    title: "Multi-Platform",
-    text: "Mendukung Ginee, Shopee, TikTok, dan platform lain dengan penanganan XLSX dan PDF yang spesifik.",
+    title: "Batch per nama picker",
+    text: "Pisahkan tumpukan resi per operator lewat Massal Pro, lengkap dengan deteksi pesanan yang sudah pernah dicetak",
   },
 ];
 
 const SOLUTIONS = [
   {
-    title: "Pengurutan Otomatis",
-    text: "Kelompokkan label otomatis per kurir, wilayah, atau SKU agar fulfillment lebih cepat.",
+    code: "01",
+    title: "Tabel Rak & ID langsung di resi",
+    text: "Baris item disusun mengikuti urutan lorong dan nomor rak, dengan pembungkus teks rapi agar kode rak panjang tidak menabrak kolom MSKU",
   },
   {
-    title: "Sinkronisasi Stok",
-    text: "Terhubung dengan WMS Anda untuk memperbarui stok secara real-time saat label dipindai.",
+    code: "02",
+    title: "Rekap, Bundling Pro & riwayat audit",
+    text: "Mendukung format bundling otomatis, lembar packing list per batch, serta pencatatan riwayat cetak per gudang dan operator",
   },
 ];
 
-const PRICING_POINTS = ["Pemrosesan tanpa batas", "Dukungan khusus", "Integrasi kustom"];
+const ACCESS_POINTS = [
+  "Database Rak & SKU terpisah per cabang gudang",
+  "Hak akses terpisah antara akun admin dan staf picker",
+  "Pengaturan lebar kolom, font, dan format tabel dari panel admin",
+];
 
 const RESOURCES = [
-  { title: "Dokumentasi", text: "Semua yang Anda perlukan untuk mulai memakai API dan toolkit.", href: "#" },
-  { title: "Video Tutorial", text: "Panduan langkah demi langkah untuk pemrosesan batch tingkat lanjut.", href: "#" },
+  {
+    code: "01",
+    title: "Persiapan file Excel & PDF",
+    text: "Pastikan ekspor pesanan Ginee dan file PDF resi asli berasal dari batch yang sama sebelum diproses per picker",
+    href: "#fitur",
+  },
+  {
+    code: "02",
+    title: "Sinkronisasi pencetak lokal",
+    text: "Setiap komputer packing menjalankan layanan backend lokal pada port 8001 untuk merender PDF secara langsung",
+    href: "#solusi",
+  },
 ];
 
-// Data contoh untuk tampilan produk di hero
-const SAMPLE_ROWS = [
-  { id: "SPX-000001", sku: "SKU-AAA-01", courier: "SPX" },
-  { id: "JNT-000002", sku: "SKU-BBB-02", courier: "J&T" },
-  { id: "TTK-000003", sku: "SKU-CCC-03", courier: "JNE" },
+// Contoh baris resi nyata sesuai format cetakan Label Flow
+const LABEL_ROWS = [
+  { rak: ["A2-55-BOX", "DAN PCS"], msku: "STAPLES-No.10W", qty: "2" },
+  { rak: ["A5-209-BOX", "DAN PCS"], msku: "PULPEN-BP-376/1PCS", qty: "1" },
+  { rak: ["B6-79-PCS"], msku: "CORRECTION-CF-S223", qty: "2" },
 ];
 
-const SECTION = "px-5 sm:px-8 lg:px-16 py-24";
-const H2 = "text-3xl sm:text-4xl font-extrabold tracking-tight";
+const COURIER_TALLY = [
+  { name: "SPX Express", count: "14" },
+  { name: "J&T Express", count: "9" },
+  { name: "JNE Reguler", count: "5" },
+];
+
+const BARCODE_PATTERN =
+  "repeating-linear-gradient(90deg, #14171F 0px, #14171F 2px, transparent 2px, transparent 4px, #14171F 4px, #14171F 5px, transparent 5px, transparent 8px, #14171F 8px, #14171F 11px, transparent 11px, transparent 13px)";
+
+const SECTION = "px-6 sm:px-8 lg:px-12 py-20";
 
 export default function LandingPage({
   onLogin = () => {},
@@ -89,12 +113,12 @@ export default function LandingPage({
   onContactSales,
   onSwitchView,
 }: LandingPageProps) {
-  const [lang, setLang] = useState<"ID" | "EN">("ID");
   const [showSalesModal, setShowSalesModal] = useState(false);
 
-  // Seamless handler so both onLogin and onGetStarted work identical
   const handleAuth = () => {
-    if (onLogin && onLogin !== noop) {
+    if (onSwitchView) {
+      onSwitchView("login");
+    } else if (onLogin && onLogin !== noop) {
       onLogin();
     } else if (onGetStarted) {
       onGetStarted();
@@ -121,288 +145,423 @@ export default function LandingPage({
   };
 
   return (
-    <div className="font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-slate-900 bg-white min-h-screen">
-      {/* Navbar */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="min-h-[72px] px-5 sm:px-8 lg:px-16 py-3 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-x-10 gap-y-3">
-            <a href="#" className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-[10px] bg-blue-700 text-white grid place-items-center shadow-sm">
-                <Activity size={20} strokeWidth={2} aria-hidden="true" />
+    <div className="min-h-screen bg-[#F7F5F0] text-[#14171F] font-['Plus_Jakarta_Sans',system-ui,sans-serif] antialiased selection:bg-[#1D4ED8]/15 selection:text-[#14171F]">
+      {/* Navbar tenang & presisi */}
+      <header className="sticky top-0 z-20 bg-[#F7F5F0]/95 backdrop-blur-sm border-b border-[#14171F]/10">
+        <div className="mx-auto max-w-[1280px] h-16 px-6 sm:px-8 lg:px-12 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-10">
+            <a href="#" className="flex items-center gap-2.5 text-[#14171F]">
+              <span className="w-8 h-8 rounded-lg bg-[#1D4ED8] text-white grid place-items-center">
+                <Activity size={18} strokeWidth={1.5} aria-hidden="true" />
               </span>
-              <span className="font-extrabold text-xl tracking-tight text-slate-900">Label Flow</span>
+              <span className="text-[17px] font-semibold tracking-tight leading-none">
+                Label Flow
+              </span>
             </a>
-            <nav className="flex flex-wrap gap-7 text-[15px] font-medium text-slate-700">
+
+            <nav aria-label="Navigasi utama" className="hidden md:flex items-center gap-7 text-[14px] font-medium text-[#4A505E]">
               {NAV.map((n) => (
                 <a
                   key={n.href}
                   href={n.href}
                   onClick={(e) => scrollTo(e, n.href)}
-                  className="hover:text-blue-700 transition-colors"
+                  className="hover:text-[#14171F] transition-colors duration-150"
                 >
                   {n.label}
                 </a>
               ))}
             </nav>
           </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setLang((prev) => (prev === "ID" ? "EN" : "ID"))}
-              className="h-11 px-3.5 rounded-[10px] border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-              title="Ganti Bahasa"
-            >
-              {lang}
-            </button>
-            <button
-              type="button"
-              onClick={handleAuth}
-              className="h-11 px-5 rounded-[10px] bg-slate-900 text-white text-[15px] font-semibold hover:bg-slate-800 transition-colors shadow-sm"
-            >
-              Masuk
-            </button>
-          </div>
+
+          <button
+            type="button"
+            onClick={handleAuth}
+            className="h-9 px-4 rounded-lg bg-[#14171F] hover:bg-[#232836] text-[#F7F5F0] text-[14px] font-medium transition-colors duration-150"
+          >
+            Masuk
+          </button>
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="bg-[#0B1224] text-white px-5 sm:px-8 lg:px-16 py-24 flex flex-wrap items-center gap-16">
-        <div className="flex-1 basis-[460px] max-w-[620px]">
-          <span className="inline-block px-3.5 py-1.5 rounded-full border border-slate-700 text-[13px] font-semibold tracking-wide text-blue-300">
-            LOGISTIK GENERASI BERIKUTNYA
-          </span>
-          <h1 className="mt-6 mb-5 text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-[1.05] tracking-[-0.03em]">
-            Label pengiriman beres. Stok terkendali.
-          </h1>
-          <p className="mb-9 max-w-[520px] text-lg leading-relaxed text-slate-300">
-            Ekstrak Order ID dan SKU dari PDF dan Excel, kelompokkan label per kurir, dan kurangi kesalahan pengiriman di gudang Anda.
-          </p>
-          <div className="flex flex-wrap gap-3.5">
-            <button
-              type="button"
-              onClick={handleAuth}
-              className="h-[52px] px-7 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-base inline-flex items-center gap-2.5 transition-colors shadow-lg shadow-blue-900/30"
-            >
-              Mulai Sekarang <ArrowRight size={18} aria-hidden="true" />
-            </button>
-            <a
-              href="#fitur"
-              onClick={(e) => scrollTo(e, "#fitur")}
-              className="h-[52px] px-7 rounded-xl border border-slate-600 text-slate-200 hover:bg-white/5 font-semibold text-base inline-flex items-center transition-colors"
-            >
-              Lihat Fitur
-            </a>
-          </div>
-          <dl className="mt-14 pt-7 border-t border-slate-800 flex flex-wrap gap-x-12 gap-y-6">
-            {STATS.map((s) => (
-              <div key={s.label}>
-                <dd className="text-3xl font-extrabold text-white">{s.value}</dd>
-                <dt className="mt-0.5 text-sm text-slate-400">{s.label}</dt>
-              </div>
-            ))}
-          </dl>
-        </div>
+      {/* Hero: split asimetris di atas bidang kertas thermal terang */}
+      <section className="mx-auto max-w-[1280px] px-6 sm:px-8 lg:px-12 pt-12 pb-20 lg:pt-16 lg:pb-24">
+        <div className="grid lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+          {/* Kolom kiri: copy langsung pada ruang tenang */}
+          <div className="lg:col-span-6 max-w-[560px]">
+            <p className="text-[13px] font-medium text-[#1D4ED8] font-['IBM_Plex_Mono',monospace] tabular-nums mb-4">
+              Sistem cetak resi &amp; pemetaan rak gudang
+            </p>
+            <h1 className="text-[36px] sm:text-[44px] lg:text-[52px] font-semibold leading-[1.06] tracking-[-0.025em] text-[#14171F]">
+              Resi PDF dan kode rak tercetak dalam satu lembar
+            </h1>
+            <p className="mt-5 text-[17px] leading-[1.6] text-[#4A505E] max-w-[500px]">
+              Cocokkan ekspor Excel Ginee dengan file PDF resi dari Shopee, TikTok, dan Lazada. Tabel Rak &amp; ID disusun otomatis per gudang agar picker langsung mengambil barang tanpa salah rak.
+            </p>
 
-        {/* Tampilan produk contoh */}
-        <div
-          className="flex-1 basis-[420px] max-w-[560px] rounded-[18px] border border-[#243252] bg-[#111B33] p-[22px] shadow-2xl"
-          aria-label="Contoh tampilan batch label"
-        >
-          <div className="flex items-center justify-between mb-[18px]">
-            <span className="font-bold text-[15px] text-slate-200">Batch label · contoh</span>
-            <span className="text-xs font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-800/40 px-2.5 py-1 rounded-full">
-              Selesai
-            </span>
-          </div>
-          <div className="grid grid-cols-[1.4fr_1.2fr_0.8fr] gap-2.5 px-1 pb-2.5 border-b border-[#243252] text-xs font-semibold text-slate-400">
-            <span>ORDER ID</span>
-            <span>SKU</span>
-            <span>KURIR</span>
-          </div>
-          {SAMPLE_ROWS.map((r) => (
-            <div
-              key={r.id}
-              className="grid grid-cols-[1.4fr_1.2fr_0.8fr] gap-2.5 px-1 py-3 border-b border-[#1B2745] text-sm"
-            >
-              <span className="font-mono text-slate-200">{r.id}</span>
-              <span className="text-slate-300">{r.sku}</span>
-              <span className="text-blue-300 font-semibold">{r.courier}</span>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleAuth}
+                className="h-12 px-5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[15px] font-medium inline-flex items-center gap-2 transition-colors duration-150"
+              >
+                <span>Masuk ke sistem</span>
+                <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+              <a
+                href="#fitur"
+                onClick={(e) => scrollTo(e, "#fitur")}
+                className="h-12 px-5 rounded-lg bg-[#EFECE6] hover:bg-[#E6E2D9] border border-[#14171F]/10 text-[#14171F] text-[15px] font-medium inline-flex items-center transition-colors duration-150"
+              >
+                Lihat cara kerja
+              </a>
             </div>
-          ))}
-          <div className="mt-5 h-2 rounded-full bg-[#1B2745] overflow-hidden">
-            <div className="h-2 w-[72%] rounded-full bg-blue-500 transition-all duration-1000" />
+
+            <dl className="mt-12 pt-6 border-t border-[#14171F]/10 grid grid-cols-1 sm:grid-cols-3 gap-6">
+              {OPERATIONAL_FACTS.map((item) => (
+                <div key={item.value}>
+                  <dd className="text-[16px] font-semibold text-[#14171F] tabular-nums">
+                    {item.value}
+                  </dd>
+                  <dt className="mt-1 text-[13px] leading-snug text-[#6C7383]">
+                    {item.label}
+                  </dt>
+                </div>
+              ))}
+            </dl>
           </div>
-          <p className="mt-2.5 text-[13px] text-slate-400 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-            Mengelompokkan label per kurir…
-          </p>
+
+          {/* Kolom kanan: pratinjau lembar resi thermal 100x150mm nyata + ringkasan batch */}
+          <div className="lg:col-span-6 flex flex-col sm:flex-row lg:justify-end items-stretch gap-4">
+            {/* Lembar resi thermal putih */}
+            <div
+              className="flex-1 max-w-[380px] rounded-2xl bg-white border border-[#14171F]/15 shadow-[0_12px_32px_rgba(20,23,31,0.08)] p-5 text-[#14171F]"
+              aria-label="Pratinjau lembar resi thermal dengan tabel Rak & ID"
+            >
+              {/* Header resi */}
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#14171F]/15">
+                <div className="flex items-center gap-2 text-[12px] font-medium text-[#4A505E]">
+                  <span className="text-[#14171F] font-semibold">Shopee</span>
+                  <span>·</span>
+                  <span>SPX Express</span>
+                </div>
+                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#6C7383] tabular-nums">
+                  No: 035
+                </span>
+              </div>
+
+              {/* Kode sortir & barcode */}
+              <div className="py-3 flex flex-col items-center border-b border-[#14171F]/15">
+                <div className="px-4 py-1 border border-[#14171F] rounded text-[20px] font-semibold tracking-tight font-['IBM_Plex_Mono',monospace] tabular-nums">
+                  AF-48
+                </div>
+                <div
+                  className="mt-3 w-full h-9 opacity-90"
+                  style={{ backgroundImage: BARCODE_PATTERN }}
+                  aria-hidden="true"
+                />
+                <div className="mt-1.5 font-['IBM_Plex_Mono',monospace] text-[11px] text-[#4A505E] tracking-wide tabular-nums">
+                  SPXID06131580886B
+                </div>
+              </div>
+
+              {/* Metadata pengirim & order */}
+              <div className="py-2.5 text-[11px] leading-relaxed text-[#4A505E] border-b border-dashed border-[#14171F]/25 flex items-center justify-between gap-2">
+                <span className="truncate">Pengirim: Gudang Jakarta</span>
+                <span className="font-['IBM_Plex_Mono',monospace] text-[#14171F] font-medium tabular-nums shrink-0">
+                  261127DYT9Q3P9
+                </span>
+              </div>
+
+              {/* Tabel Rak & ID | MSKU | Qty */}
+              <div className="mt-3 rounded-lg border border-[#14171F]/20 overflow-hidden">
+                <div className="grid grid-cols-[1.05fr_1.5fr_0.45fr] bg-[#EFECE6] border-b border-[#14171F]/15 text-[11px] font-semibold text-[#14171F]">
+                  <div className="px-2 py-1.5 text-center border-r border-[#14171F]/15">
+                    Rak &amp; ID
+                  </div>
+                  <div className="px-2 py-1.5 border-r border-[#14171F]/15 truncate">
+                    MSKU | PIC: SULAIMAN
+                  </div>
+                  <div className="px-2 py-1.5 text-center">Qty</div>
+                </div>
+
+                {LABEL_ROWS.map((row, idx) => (
+                  <div
+                    key={row.msku}
+                    className={`grid grid-cols-[1.05fr_1.5fr_0.45fr] items-center text-[11px] ${
+                      idx < LABEL_ROWS.length - 1 ? "border-b border-[#14171F]/12" : ""
+                    }`}
+                  >
+                    <div className="px-2 py-2 text-center font-medium text-[#14171F] border-r border-[#14171F]/12 leading-tight font-['IBM_Plex_Mono',monospace]">
+                      {row.rak.map((line) => (
+                        <div key={line}>{line}</div>
+                      ))}
+                    </div>
+                    <div className="px-2 py-2 font-medium text-[#14171F] border-r border-[#14171F]/12 leading-tight break-words">
+                      {row.msku}
+                    </div>
+                    <div className="px-2 py-2 text-center font-semibold text-[#14171F] tabular-nums">
+                      {row.qty}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Kartu status batch gudang di sisi kanan */}
+            <div className="sm:w-[210px] rounded-2xl bg-[#EFECE6] border border-[#14171F]/10 p-4 flex flex-col justify-between gap-5">
+              <div>
+                <p className="text-[12px] text-[#6C7383]">Gudang aktif</p>
+                <p className="mt-0.5 text-[14px] font-semibold text-[#14171F]">
+                  Gudang Jakarta
+                </p>
+
+                <div className="mt-4 pt-4 border-t border-[#14171F]/10">
+                  <p className="text-[12px] text-[#6C7383]">Hasil pencocokan</p>
+                  <p className="mt-1 text-[22px] font-semibold text-[#14171F] tabular-nums leading-none">
+                    28 / 28
+                  </p>
+                  <p className="mt-1.5 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D] bg-[#ECFDF5] border border-[#15803D]/15 px-2 py-0.5 rounded-md tabular-nums">
+                    0 duplikat AWB
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-4 border-t border-[#14171F]/10 space-y-2">
+                  <p className="text-[12px] text-[#6C7383]">Ringkasan kurir</p>
+                  {COURIER_TALLY.map((c) => (
+                    <div
+                      key={c.name}
+                      className="flex items-center justify-between text-[12px] text-[#4A505E]"
+                    >
+                      <span>{c.name}</span>
+                      <span className="font-['IBM_Plex_Mono',monospace] font-medium text-[#14171F] tabular-nums">
+                        {c.count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[#14171F]/10 font-['IBM_Plex_Mono',monospace] text-[11px] text-[#6C7383] leading-relaxed">
+                Format: 100×150mm
+                <br />
+                Sortir: Urutan rak
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Platform */}
-      <div className="bg-slate-50 border-b border-slate-200 px-5 sm:px-8 lg:px-16 py-6 flex flex-wrap items-center justify-center gap-x-9 gap-y-3 text-[15px] text-slate-600">
-        <span className="font-medium">Mendukung label dari</span>
-        {PLATFORMS.map((p) => (
-          <b key={p} className="text-lg text-slate-700 font-bold">
-            {p}
-          </b>
-        ))}
-        <span>dan lainnya</span>
+      {/* Strip Platform */}
+      <div className="bg-[#EFECE6] border-y border-[#14171F]/10 px-6 sm:px-8 lg:px-12 py-5">
+        <div className="mx-auto max-w-[1280px] flex flex-wrap items-center justify-between gap-x-8 gap-y-2 text-[14px]">
+          <span className="text-[#6C7383]">Mendukung file pesanan &amp; resi dari</span>
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-2 text-[#14171F] font-medium">
+            {PLATFORMS.map((p) => (
+              <span key={p}>{p}</span>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Fitur */}
-      <section id="fitur" className={SECTION}>
-        <h2 className={`${H2} text-center mb-3 text-slate-900`}>Kenapa memilih Label Flow?</h2>
-        <p className="mx-auto mb-14 max-w-[520px] text-center text-[17px] leading-relaxed text-slate-600">
-          Dirancang untuk tim gudang yang memproses ribuan label setiap hari.
-        </p>
-        <div className="mx-auto max-w-[1200px] grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
-          {FEATURES.map(({ icon: Icon, tone, title, text }) => (
+      <section id="fitur" className={`mx-auto max-w-[1280px] ${SECTION}`}>
+        <div className="max-w-[560px]">
+          <h2 className="text-[28px] sm:text-[34px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">
+            Dibuat khusus untuk alur kerja tim packing harian
+          </h2>
+          <p className="mt-3 text-[16px] leading-[1.6] text-[#4A505E]">
+            Mengurangi langkah manual saat memadukan data ekspor Ginee dan resi PDF sebelum dicetak
+          </p>
+        </div>
+
+        <div className="mt-12 grid md:grid-cols-3 gap-6">
+          {FEATURES.map(({ code, icon: Icon, title, text }) => (
             <article
               key={title}
-              className="rounded-[18px] border border-slate-200 bg-white p-8 hover:shadow-lg hover:border-slate-300 transition-all duration-200"
+              className="rounded-2xl bg-white border border-[#14171F]/10 p-6 flex flex-col justify-between"
             >
-              <span className={`w-12 h-12 rounded-xl grid place-items-center ${tone}`}>
-                <Icon size={24} aria-hidden="true" />
-              </span>
-              <h3 className="mt-[22px] mb-2.5 text-xl font-bold text-slate-900">{title}</h3>
-              <p className="text-[15.5px] leading-relaxed text-slate-600">{text}</p>
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="w-10 h-10 rounded-lg bg-[#EFECE6] text-[#14171F] grid place-items-center">
+                    <Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+                  </span>
+                  <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#6C7383] tabular-nums">
+                    {code}
+                  </span>
+                </div>
+                <h3 className="mt-5 text-[18px] font-semibold text-[#14171F]">
+                  {title}
+                </h3>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#4A505E]">{text}</p>
+              </div>
             </article>
           ))}
         </div>
       </section>
 
-      {/* Solusi */}
-      <section id="solusi" className={`${SECTION} bg-slate-50 border-y border-slate-200`}>
-        <h2 className={`${H2} text-center mb-12 text-slate-900`}>Solusi Terintegrasi</h2>
-        <ol className="mx-auto max-w-[1000px] grid gap-10 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
-          {SOLUTIONS.map((s, i) => (
-            <li key={s.title} className="flex gap-[18px]">
-              <span className="shrink-0 w-11 h-11 rounded-full bg-blue-700 text-white font-bold grid place-items-center shadow-md">
-                {i + 1}
-              </span>
-              <div>
-                <h3 className="mb-2 text-xl font-bold text-slate-900">{s.title}</h3>
-                <p className="text-[15.5px] leading-relaxed text-slate-600">{s.text}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </section>
+      {/* Solusi / Alur kerja */}
+      <section id="solusi" className="bg-[#EFECE6] border-y border-[#14171F]/10">
+        <div className={`mx-auto max-w-[1280px] ${SECTION}`}>
+          <div className="grid lg:grid-cols-12 gap-10 items-start">
+            <div className="lg:col-span-4">
+              <h2 className="text-[28px] sm:text-[34px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">
+                Dari file mentah ke resi siap tempel
+              </h2>
+              <p className="mt-3 text-[15px] leading-[1.6] text-[#4A505E]">
+                Setiap tahap menjaga agar picker tidak membolak-balik rak dan admin punya catatan batch yang jelas
+              </p>
+            </div>
 
-      {/* Harga */}
-      <section id="harga" className={SECTION}>
-        <h2 className={`${H2} text-center mb-12 text-slate-900`}>Harga Fleksibel</h2>
-        <div className="mx-auto max-w-[440px] rounded-[22px] border-2 border-blue-700 p-10 shadow-[0_20px_50px_-24px_rgba(29,78,216,0.35)] bg-white">
-          <p className="text-sm font-bold tracking-wider text-slate-600 uppercase">ENTERPRISE</p>
-          <p className="mt-2 mb-6 text-5xl font-extrabold tracking-tight text-blue-700">Custom</p>
-          <ul className="mb-8 flex flex-col gap-3.5 text-base text-slate-700">
-            {PRICING_POINTS.map((p) => (
-              <li key={p} className="flex items-center gap-3">
-                <Check size={20} strokeWidth={2.5} className="text-blue-700 shrink-0" aria-hidden="true" />
-                <span>{p}</span>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            onClick={handleSalesClick}
-            className="w-full h-[52px] rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-base transition-colors shadow-md shadow-blue-700/20"
-          >
-            Hubungi Sales
-          </button>
+            <ol className="lg:col-span-8 grid sm:grid-cols-2 gap-6">
+              {SOLUTIONS.map((s) => (
+                <li
+                  key={s.title}
+                  className="rounded-2xl bg-white border border-[#14171F]/10 p-6"
+                >
+                  <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#1D4ED8] tabular-nums">
+                    {s.code}
+                  </span>
+                  <h3 className="mt-2 text-[18px] font-semibold text-[#14171F]">
+                    {s.title}
+                  </h3>
+                  <p className="mt-2 text-[14px] leading-[1.6] text-[#4A505E]">{s.text}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
       </section>
 
-      {/* Sumber daya */}
-      <section id="sumber" className={`${SECTION} bg-[#0B1224] text-white`}>
-        <h2 className={`${H2} text-center mb-11`}>Belajar &amp; Sumber Daya</h2>
-        <div className="mx-auto max-w-[820px] grid gap-6 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
-          {RESOURCES.map((r) => (
-            <a
-              key={r.title}
-              href={r.href}
-              className="block rounded-2xl border border-[#243252] bg-[#111B33] hover:border-blue-500 p-7 transition-all duration-200 group"
+      {/* Akses cabang & implementasi */}
+      <section id="harga" className={`mx-auto max-w-[1280px] ${SECTION}`}>
+        <div className="rounded-2xl bg-white border border-[#14171F]/12 p-8 sm:p-10 grid lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7">
+            <p className="text-[13px] font-medium text-[#1D4ED8]">
+              Implementasi multi-cabang
+            </p>
+            <h2 className="mt-2 text-[28px] sm:text-[32px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">
+              Pengaturan terpisah untuk tiap gudang operasional
+            </h2>
+            <ul className="mt-6 space-y-3 text-[15px] text-[#4A505E]">
+              {ACCESS_POINTS.map((p) => (
+                <li key={p} className="flex items-start gap-3">
+                  <Check
+                    size={18}
+                    strokeWidth={1.5}
+                    className="text-[#1D4ED8] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>{p}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="lg:col-span-5 lg:pl-8 lg:border-l lg:border-[#14171F]/10 flex flex-col justify-center">
+            <p className="text-[13px] text-[#6C7383]">Paket cabang &amp; dukungan</p>
+            <p className="mt-1 text-[32px] font-semibold tracking-tight text-[#14171F]">
+              Kustom
+            </p>
+            <p className="mt-2 text-[14px] leading-[1.6] text-[#4A505E]">
+              Penambahan cabang gudang, akun picker, serta penyesuaian template label disiapkan langsung untuk tim Anda
+            </p>
+            <button
+              type="button"
+              onClick={handleSalesClick}
+              className="mt-6 h-11 px-5 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-[14px] font-medium transition-colors duration-150 w-full sm:w-auto"
             >
-              <div className="mb-2 text-lg font-bold text-white group-hover:text-blue-400 transition-colors">
-                {r.title}
-              </div>
-              <p className="text-[15px] leading-relaxed text-slate-300">{r.text}</p>
-            </a>
-          ))}
+              Hubungi Tim Implementasi
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Panduan operasional */}
+      <section id="sumber" className="border-t border-[#14171F]/10 bg-[#EFECE6]">
+        <div className={`mx-auto max-w-[1280px] ${SECTION}`}>
+          <h2 className="text-[24px] sm:text-[28px] font-semibold tracking-[-0.02em] text-[#14171F]">
+            Panduan singkat operasional
+          </h2>
+          <div className="mt-8 grid sm:grid-cols-2 gap-6">
+            {RESOURCES.map((r) => (
+              <a
+                key={r.title}
+                href={r.href}
+                onClick={(e) => scrollTo(e, r.href)}
+                className="rounded-2xl bg-white border border-[#14171F]/10 hover:border-[#14171F]/25 p-6 transition-colors duration-150 block"
+              >
+                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#6C7383] tabular-nums">
+                  {r.code}
+                </span>
+                <div className="mt-2 text-[17px] font-semibold text-[#14171F]">
+                  {r.title}
+                </div>
+                <p className="mt-1.5 text-[14px] leading-[1.6] text-[#4A505E]">{r.text}</p>
+              </a>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* Footer */}
-      <footer className="px-5 py-8 text-center text-sm text-slate-600 border-t border-slate-200 bg-white">
-        © 2026 Label Flow Warehouse Solutions. Hak cipta dilindungi.
+      <footer className="border-t border-[#14171F]/10 bg-[#F7F5F0] px-6 sm:px-8 lg:px-12 py-8">
+        <div className="mx-auto max-w-[1280px] flex flex-wrap items-center justify-between gap-4 text-[13px] text-[#6C7383]">
+          <span>© 2026 Label Flow Warehouse Solutions</span>
+          <span>Format standar 100 × 150 mm · Jakarta &amp; Surabaya</span>
+        </div>
       </footer>
 
-      {/* Floating Bottom Nav Pill Switcher (Home / Login) */}
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-[#0E172B]/95 backdrop-blur-md p-1.5 rounded-full border border-slate-700/60 shadow-2xl flex items-center gap-1">
-        <button
-          type="button"
-          className="px-5 py-2 rounded-full text-xs sm:text-sm font-bold bg-white text-slate-950 shadow-md transition-all cursor-default"
-        >
-          Home
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (onSwitchView) onSwitchView("login");
-            else handleAuth();
-          }}
-          className="px-5 py-2 rounded-full text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
-        >
-          Login
-        </button>
-      </div>
-
-      {/* Contact Sales Modal */}
+      {/* Modal Kontak Implementasi */}
       {showSalesModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-100 relative">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#14171F]/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-[0_16px_40px_rgba(20,23,31,0.16)] max-w-md w-full p-6 border border-[#14171F]/10 relative">
             <button
+              type="button"
               onClick={() => setShowSalesModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+              aria-label="Tutup"
+              className="absolute top-4 right-4 text-[#6C7383] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
             >
-              <X size={20} />
+              <X size={18} strokeWidth={1.5} />
             </button>
-            <div className="w-12 h-12 bg-blue-50 text-blue-700 rounded-xl flex items-center justify-center mb-4">
-              <MessageCircle size={24} />
+            <div className="w-10 h-10 bg-[#EFECE6] text-[#14171F] rounded-lg flex items-center justify-center mb-4">
+              <MessageCircle size={18} strokeWidth={1.5} aria-hidden="true" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Hubungi Tim Sales</h3>
-            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-              Dapatkan konsultasi khusus dan demo sistem Label Flow Enterprise untuk kebutuhan gudang Anda.
+            <h3 className="text-[18px] font-semibold text-[#14171F]">
+              Hubungi Tim Implementasi
+            </h3>
+            <p className="mt-1.5 text-[14px] text-[#4A505E] leading-[1.6]">
+              Konsultasikan penambahan cabang gudang, akun operator picker, atau penyesuaian template label
             </p>
-            <div className="space-y-3">
+            <div className="mt-5 space-y-2.5">
               <a
-                href="mailto:sales@labelflow.com?subject=Inquiry%20Enterprise%20Label%20Flow"
-                className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 text-slate-800 transition-colors"
+                href="mailto:sales@labelflow.com?subject=Inquiry%20Label%20Flow"
+                className="flex items-center gap-3 p-3.5 rounded-lg border border-[#14171F]/10 hover:border-[#1D4ED8] hover:bg-[#F7F5F0] text-[#14171F] transition-colors duration-150"
               >
-                <Mail size={18} className="text-blue-600" />
+                <Mail size={18} strokeWidth={1.5} className="text-[#4A505E]" aria-hidden="true" />
                 <div className="text-left">
-                  <div className="text-xs text-slate-500">Email Kami</div>
-                  <div className="text-sm font-semibold">sales@labelflow.com</div>
+                  <div className="text-[12px] text-[#6C7383]">Email</div>
+                  <div className="text-[14px] font-medium">sales@labelflow.com</div>
                 </div>
               </a>
               <a
-                href="https://wa.me/6281234567890?text=Halo%20tim%20Label%20Flow,%20saya%20tertarik%20dengan%20paket%20Enterprise."
+                href="https://wa.me/6281234567890?text=Halo%20tim%20Label%20Flow,%20saya%20ingin%20konsultasi%20setup%20gudang."
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/50 text-slate-800 transition-colors"
+                className="flex items-center gap-3 p-3.5 rounded-lg border border-[#14171F]/10 hover:border-[#1D4ED8] hover:bg-[#F7F5F0] text-[#14171F] transition-colors duration-150"
               >
-                <Phone size={18} className="text-emerald-600" />
+                <Phone size={18} strokeWidth={1.5} className="text-[#4A505E]" aria-hidden="true" />
                 <div className="text-left">
-                  <div className="text-xs text-slate-500">WhatsApp Sales Hotline</div>
-                  <div className="text-sm font-semibold">+62 812-3456-7890</div>
+                  <div className="text-[12px] text-[#6C7383]">WhatsApp</div>
+                  <div className="text-[14px] font-medium font-['IBM_Plex_Mono',monospace] tabular-nums">
+                    +62 812-3456-7890
+                  </div>
                 </div>
               </a>
             </div>
             <button
               type="button"
               onClick={() => setShowSalesModal(false)}
-              className="mt-6 w-full py-2.5 rounded-xl bg-slate-100 text-slate-700 font-semibold text-sm hover:bg-slate-200 transition-colors"
+              className="mt-5 w-full h-10 rounded-lg bg-[#EFECE6] hover:bg-[#E6E2D9] text-[#14171F] font-medium text-[14px] transition-colors duration-150"
             >
               Tutup
             </button>

@@ -1,7 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { FiCopy, FiArrowLeft, FiDownload, FiFileText, FiFile, FiClipboard, FiTrash2, FiSearch, FiCalendar, FiChevronLeft, FiChevronRight, FiX, FiRefreshCcw, FiAlertCircle, FiDatabase, FiChevronDown } from 'react-icons/fi';
-import { FaFileExcel, FaFilePdf } from 'react-icons/fa';
+import {
+    Copy,
+    ArrowLeft,
+    Download,
+    FileSpreadsheet,
+    FileText,
+    ClipboardList,
+    Trash2,
+    Search,
+    Calendar,
+    ChevronLeft,
+    ChevronRight,
+    X,
+    RefreshCw,
+    AlertTriangle,
+    Check,
+    CheckCircle2,
+    Database,
+    ChevronDown,
+    Unlock,
+} from 'lucide-react';
 import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { deleteHistoryFromLocal, deleteProcessedItemsByExcelFile } from '../utils/db';
@@ -16,10 +35,24 @@ interface HistoryRecord {
     matched_count: number;
     unmatched_excel_count: number;
     unmatched_pdf_count: number;
-    matched_awbs: any[];
-    unmatched_excel_awbs: any[];
-    unmatched_pdf_awbs: any[];
+    matched_awbs?: any[];
+    unmatched_excel_awbs?: any[];
+    unmatched_pdf_awbs?: any[];
     username?: string;
+}
+
+const HISTORY_SUMMARY_COLS =
+    'id, created_at, excel_filename, pdf_filenames, total_excel_awb, matched_count, unmatched_excel_count, unmatched_pdf_count, username';
+const HISTORY_CACHE_PREFIX = 'order_history_cache_v1_';
+
+function readHistoryCache(key: string) {
+    try {
+        const raw = sessionStorage.getItem(key);
+        if (!raw) return null;
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
 }
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
@@ -30,17 +63,6 @@ interface OrderHistoryProps {
 }
 
 const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) => {
-    const [history, setHistory] = useState<HistoryRecord[]>([]);
-    const [loading, setLoading] = useState(false); // false on init; effect sets true immediately
-    const [refreshing, setRefreshing] = useState(false);
-    const [selectedRecord, setSelectedRecord] = useState<HistoryRecord | null>(null);
-    const [activeTab, setActiveTab] = useState<'matched' | 'unmatched_excel' | 'unmatched_pdf'>('matched');
-    const [showMatchedModal, setShowMatchedModal] = useState(false);
-    const [isCopiedModalData, setIsCopiedModalData] = useState(false);
-    const [isCopiedPdfModalData, setIsCopiedPdfModalData] = useState(false);
-    const [quickCardToast, setQuickCardToast] = useState<string | null>(null);
-
-    // Filter & Pagination States
     const [searchQuery, setSearchQuery] = useState('');
     const [searchCategory, setSearchCategory] = useState<'all' | 'excel' | 'pdf' | 'awb'>('all');
     const [exactMatch, setExactMatch] = useState(false);
@@ -53,10 +75,55 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         return `${year}-${month}-${day}`;
     }); // Default to Today
     const [currentPage, setCurrentPage] = useState(1);
-    const [totalRecords, setTotalRecords] = useState(0);
     const [rowsPerPage, setRowsPerPage] = useState(10); // 10 / 20 / 50 / 100
+
+    const initTenantId = user?.tenant_id || user?.username || 'unknown';
+    const initCacheKey = `${HISTORY_CACHE_PREFIX}${initTenantId}_${selectedDate}_${currentPage}_${rowsPerPage}_0`;
+    const initialCache = readHistoryCache(initCacheKey);
+
+    const [history, setHistory] = useState<HistoryRecord[]>(initialCache?.data || []);
+    const [loading, setLoading] = useState(!initialCache);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [selectedRecord, setSelectedRecord] = useState<HistoryRecord | null>(null);
+    const [activeTab, setActiveTab] = useState<'matched' | 'unmatched_excel' | 'unmatched_pdf'>('matched');
+    const [showMatchedModal, setShowMatchedModal] = useState(false);
+    const [isCopiedModalData, setIsCopiedModalData] = useState(false);
+    const [isCopiedPdfModalData, setIsCopiedPdfModalData] = useState(false);
+    const [quickCardToast, setQuickCardToast] = useState<string | null>(null);
+
+    const [totalRecords, setTotalRecords] = useState<number>(initialCache?.count || 0);
     const [refreshTrigger, setRefreshTrigger] = useState(0); // increment to force refetch
     const [isMultiSearch, setIsMultiSearch] = useState(false);
+
+    const loadRecordDetails = async (record: HistoryRecord, openModal = false) => {
+        setSelectedRecord(record);
+        if (openModal) setShowMatchedModal(true);
+        if (record.matched_awbs !== undefined) return;
+
+        setDetailLoading(true);
+        try {
+            const { data, error } = await supabase
+                .from('label_process_history')
+                .select('matched_awbs, unmatched_excel_awbs, unmatched_pdf_awbs')
+                .eq('id', record.id)
+                .single();
+            if (!error && data) {
+                const enriched: HistoryRecord = {
+                    ...record,
+                    matched_awbs: data.matched_awbs || [],
+                    unmatched_excel_awbs: data.unmatched_excel_awbs || [],
+                    unmatched_pdf_awbs: data.unmatched_pdf_awbs || [],
+                };
+                setSelectedRecord(prev => (prev && prev.id === record.id ? enriched : prev));
+                setHistory(prev => prev.map(item => (item.id === record.id ? enriched : item)));
+            }
+        } catch (err) {
+            console.warn('[OrderHistory] Gagal memuat rincian AWB:', err);
+        } finally {
+            setDetailLoading(false);
+        }
+    };
 
     // Debounce searchQuery
     const [debouncedQuery, setDebouncedQuery] = useState(searchQuery);
@@ -286,8 +353,20 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         let cancelled = false;
 
         const doFetch = async () => {
-            setLoading(true);
             const activeTenantId = user?.tenant_id || user?.username || 'unknown';
+            const canUseCache = !debouncedQuery && !isMultiSearch && searchCategory === 'all';
+            const cacheKey = canUseCache
+                ? `${HISTORY_CACHE_PREFIX}${activeTenantId}_${selectedDate || 'all'}_${currentPage}_${rowsPerPage}_${hasUnmatched ? 1 : 0}`
+                : '';
+            const cached = cacheKey ? readHistoryCache(cacheKey) : null;
+
+            if (cached) {
+                setHistory(cached.data || []);
+                setTotalRecords(cached.count || 0);
+                setLoading(false);
+            } else {
+                setLoading(true);
+            }
             
             try {
                 // ═══ SUPABASE PATH (Primary Source of Truth) ═══
@@ -309,10 +388,15 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                     }
                 }
 
-                // Standard Supabase query
+                // Needs client-side array filter ONLY when doing partial AWB/PDF search without exact match
+                const term = debouncedQuery.trim();
+                const willUseExactArray = !!(debouncedQuery && !isMultiSearch && searchCategory !== 'excel' && (exactMatch || (term.length >= 7 && !term.includes(' '))));
+                const needsClientFilter = !isMultiSearch && !!(debouncedQuery && (searchCategory === 'all' || searchCategory === 'pdf' || searchCategory === 'awb')) && !willUseExactArray;
+
+                // Hanya unduh kolom JSON array besar (matched_awbs, dll.) saat benar-benar filter array di client
                 let query = supabase
                     .from('label_process_history')
-                    .select('*', { count: 'exact' });
+                    .select((needsClientFilter ? '*' : HISTORY_SUMMARY_COLS) as '*', { count: 'exact' });
 
                 // Multi-Tenant Isolation
                 const isDev = user?.role === 'developer' || user?.username === 'developer';
@@ -355,12 +439,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                         }
                     } else {
                         // Single Search
-                        const term = debouncedQuery.trim();
                         if (searchCategory === 'excel') {
                             query = query.ilike('excel_filename', exactMatch ? term : `%${term}%`);
                         } else {
-                            // Cek apakah term mirip full AWB / PDF name (panjang >= 7 dan ga ada spasi)
-                            useExactArraySearch = exactMatch || (term.length >= 7 && !term.includes(' '));
+                            useExactArraySearch = willUseExactArray;
                             
                             if (useExactArraySearch) {
                                 if (searchCategory === 'pdf') {
@@ -382,15 +464,11 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
                 query = query.order('created_at', { ascending: false });
 
-                // Needs client-side array filter (jika pencarian parsial di array)
-                const needsClientFilter = !isMultiSearch && !!(debouncedQuery && (searchCategory === 'all' || searchCategory === 'pdf' || searchCategory === 'awb')) && !useExactArraySearch;
-
                 if (!needsClientFilter) {
                     const from = (currentPage - 1) * rowsPerPage;
                     query = query.range(from, from + rowsPerPage - 1);
                 } else {
-                    // Batasi 2000 untuk mencegah error 500 dari Supabase jika client-filter berjalan
-                    query = query.limit(2000);
+                    query = query.limit(500);
                 }
 
                 const { data, count, error } = await query;
@@ -421,6 +499,14 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
                 setHistory(filteredData);
                 setTotalRecords(filteredCount);
+
+                if (cacheKey) {
+                    try {
+                        sessionStorage.setItem(cacheKey, JSON.stringify({ data: filteredData, count: filteredCount }));
+                    } catch {
+                        // Abaikan bila penuh
+                    }
+                }
                 return;
             } catch (err: any) {
                 console.warn('[OrderHistory] Supabase fetch failed, trying local DB fallback:', err);
@@ -646,340 +732,391 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
     if (selectedRecord) {
         return (
-            <div className="bg-white rounded-lg shadow-sm p-5">
-                <button
-                    onClick={() => setSelectedRecord(null)}
-                    className="flex items-center text-slate-500 hover:text-slate-700 text-sm mb-4"
-                >
-                    <FiArrowLeft className="w-4 h-4 mr-1" />
-                    Kembali
-                </button>
+            <div className="space-y-6">
+                <div className="bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] rounded-xl p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#171717]/8">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedRecord(null)}
+                            className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer"
+                        >
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Kembali ke riwayat</span>
+                        </button>
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#737373] tabular-nums">
+                            {formatDate(selectedRecord.created_at)}
+                        </span>
+                    </div>
 
-                <div className="mb-6">
-                    <h3
-                        className="text-base font-semibold text-slate-800 select-none cursor-pointer"
-                        onClick={handleHeaderClick}
-                        title={devMode ? '🔓 DevMode Active' : `Click ${10 - headerClickCount} more times for DevMode`}
-                    >
-                        Detail Proses {devMode && '🔓'}
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">{formatDate(selectedRecord.created_at)}</p>
-
-                    <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div className="bg-slate-50 rounded-md p-3">
-                            <p className="text-xs text-slate-400 mb-1">Excel</p>
-                            <p className="text-xs font-medium text-slate-700 truncate">{selectedRecord.excel_filename}</p>
+                    <div className="mt-5 mb-6">
+                        <div className="flex items-center gap-2">
+                            <h2
+                                className="text-[20px] font-semibold tracking-[-0.015em] text-[#171717] select-none cursor-pointer inline-flex items-center gap-2"
+                                onClick={handleHeaderClick}
+                                title={devMode ? 'DevMode aktif' : `Klik ${10 - headerClickCount}x lagi untuk DevMode`}
+                            >
+                                <span>Detail proses</span>
+                                {devMode && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20 font-['IBM_Plex_Mono',monospace] text-[11px] font-medium">
+                                        <Unlock size={12} strokeWidth={1.5} aria-hidden="true" />
+                                        DevMode
+                                    </span>
+                                )}
+                            </h2>
+                            {selectedRecord.username && (
+                                <span className="font-['IBM_Plex_Mono',monospace] text-[11px] px-2 py-0.5 rounded bg-[#F4F4F5] text-[#525252] border border-[#171717]/8">
+                                    {selectedRecord.username}
+                                </span>
+                            )}
                         </div>
-                        {selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0 && (
-                            <div className="bg-slate-50 rounded-md p-3">
-                                <p className="text-xs text-slate-400 mb-1">PDF ({selectedRecord.pdf_filenames.length})</p>
-                                <div className="max-h-16 overflow-y-auto">
-                                    {selectedRecord.pdf_filenames.map((filename, idx) => (
-                                        <p key={idx} className="text-xs font-medium text-slate-700 truncate">{filename}</p>
-                                    ))}
+
+                        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="bg-[#ECFDF5]/50 border border-[#16A34A]/20 rounded-lg p-3.5 flex items-start gap-3">
+                                <span className="w-8 h-8 rounded-md bg-white border border-[#16A34A]/20 text-[#15803D] grid place-items-center shrink-0">
+                                    <FileSpreadsheet size={16} strokeWidth={1.5} aria-hidden="true" />
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="text-[11px] font-medium text-[#15803D]">File Excel Ginee</p>
+                                    <p className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#171717] truncate mt-0.5" title={selectedRecord.excel_filename}>
+                                        {selectedRecord.excel_filename}
+                                    </p>
                                 </div>
                             </div>
-                        )}
-                    </div>
+                            {selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0 && (
+                                <div className="bg-[#FFF1F2]/50 border border-[#E11D48]/20 rounded-lg p-3.5 flex items-start gap-3">
+                                    <span className="w-8 h-8 rounded-md bg-white border border-[#E11D48]/20 text-[#BE123C] grid place-items-center shrink-0">
+                                        <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-[11px] font-medium text-[#BE123C] tabular-nums">
+                                            File PDF ({selectedRecord.pdf_filenames.length})
+                                        </p>
+                                        <div className="max-h-16 overflow-y-auto mt-0.5 space-y-0.5">
+                                            {selectedRecord.pdf_filenames.map((filename, idx) => (
+                                                <p key={idx} className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#171717] truncate" title={filename}>
+                                                    {filename}
+                                                </p>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
 
-                    {/* Download Buttons */}
-                    <div className="mt-4 flex flex-wrap gap-2 w-full">
-                        <button
-                            onClick={() => handleDownload('excel', selectedRecord)}
-                            className="flex items-center gap-2 px-3 py-2 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-medium hover:bg-emerald-100 transition-colors border border-emerald-100"
-                        >
-                            <FiFileText className="w-4 h-4" />
-                            Excel Original
-                        </button>
-                        <button
-                            onClick={() => handleDownload('pdf-original', selectedRecord)}
-                            className="flex items-center gap-2 px-3 py-2 bg-red-50 text-red-700 rounded-lg text-xs font-medium hover:bg-red-100 transition-colors border border-red-100"
-                        >
-                            <FiFile className="w-4 h-4" />
-                            PDF Original
-                        </button>
-                        <button
-                            onClick={() => handleDownload('pdf-result', selectedRecord)}
-                            className="flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 rounded-lg text-xs font-medium hover:bg-blue-100 transition-colors border border-blue-100"
-                        >
-                            <FiDownload className="w-4 h-4" />
-                            PDF Hasil
-                        </button>
-                        <button
-                            onClick={() => handleDownload('packing-list', selectedRecord)}
-                            className="flex items-center gap-2 px-3 py-2 bg-purple-50 text-purple-700 rounded-lg text-xs font-medium hover:bg-purple-100 transition-colors border border-purple-100"
-                        >
-                            <FiClipboard className="w-4 h-4" />
-                            Packing List
-                        </button>
-                        {selectedRecord.matched_awbs && selectedRecord.matched_awbs.length > 0 && (
+                        {/* Download Buttons */}
+                        <div className="mt-4 flex flex-wrap gap-2 w-full">
                             <button
-                                onClick={() => setShowMatchedModal(true)}
-                                className="flex items-center gap-2 px-3 py-2 bg-orange-50 text-orange-700 rounded-lg text-xs font-medium hover:bg-orange-100 transition-colors border border-orange-100"
+                                type="button"
+                                onClick={() => handleDownload('excel', selectedRecord)}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#15803D] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#16A34A]/20 cursor-pointer"
                             >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                                </svg>
-                                Lihat Data Resi & Pesanan ({selectedRecord.matched_awbs.length})
+                                <FileSpreadsheet size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span>Excel original</span>
                             </button>
-                        )}
-                    </div>
+                            <button
+                                type="button"
+                                onClick={() => handleDownload('pdf-original', selectedRecord)}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#BE123C] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#E11D48]/20 cursor-pointer"
+                            >
+                                <FileText size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span>PDF original</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleDownload('pdf-result', selectedRecord)}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
+                            >
+                                <Download size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span>PDF hasil</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleDownload('packing-list', selectedRecord)}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#171717] hover:bg-[#2E2E2E] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
+                            >
+                                <ClipboardList size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span>Packing List</span>
+                            </button>
+                            {(selectedRecord.matched_count > 0 || (selectedRecord.matched_awbs && selectedRecord.matched_awbs.length > 0)) && (
+                                <button
+                                    type="button"
+                                    onClick={() => loadRecordDetails(selectedRecord, true)}
+                                    className="h-9 inline-flex items-center gap-2 px-3.5 bg-white hover:bg-[#F4F4F5] text-[#171717] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#171717]/15 cursor-pointer font-['IBM_Plex_Mono',monospace] tabular-nums ml-auto"
+                                >
+                                    <span>Lihat data resi ({selectedRecord.matched_awbs?.length ?? selectedRecord.matched_count})</span>
+                                </button>
+                            )}
+                        </div>
 
-                    {/* Modal implementation */}
-                    {showMatchedModal && selectedRecord.matched_awbs && createPortal(
-                        <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-md z-[99999] flex items-center justify-center p-4" onClick={() => setShowMatchedModal(false)}>
-                            <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
-                                <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-                                    <h3 className="text-xl font-black text-gray-900">Data Berhasil Diproses</h3>
-                                    <div className="flex items-center gap-3">
-                                        <button
-                                            onClick={() => {
-                                                const pdfDefaultName = (selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0)
-                                                    ? selectedRecord.pdf_filenames.join(', ')
-                                                    : '-';
-                                                const text = selectedRecord.matched_awbs?.map((item: any) => {
+                        {/* Modal implementation */}
+                        {showMatchedModal && (selectedRecord.matched_awbs || detailLoading) && createPortal(
+                            <div className="fixed inset-0 w-screen h-screen bg-[#171717]/40 backdrop-blur-sm z-[99999] flex items-center justify-center p-4" onClick={() => setShowMatchedModal(false)}>
+                                <div className="bg-white rounded-2xl w-full max-w-2xl overflow-hidden border border-[#171717]/10 shadow-[0_16px_40px_rgba(0,0,0,0.14)] flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+                                    <div className="px-6 py-4 border-b border-[#171717]/10 flex flex-wrap justify-between items-center gap-3 bg-[#FAFAFA]">
+                                        <h3 className="text-[16px] font-semibold text-[#171717]">Data berhasil diproses</h3>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const pdfDefaultName = (selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0)
+                                                        ? selectedRecord.pdf_filenames.join(', ')
+                                                        : '-';
+                                                    const text = selectedRecord.matched_awbs?.map((item: any) => {
+                                                        let parsed = item;
+                                                        if (typeof item === 'string' && item.startsWith('{')) {
+                                                            try { parsed = JSON.parse(item); } catch(e) {}
+                                                        }
+                                                        const isObj = typeof parsed === 'object' && parsed !== null;
+                                                        const awb = isObj ? parsed.awb : parsed;
+                                                        const id_pesanan = isObj ? parsed.id_pesanan : '-';
+                                                        const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
+                                                            ? (parsed.pdf_name || parsed.pdf_filename)
+                                                            : pdfDefaultName;
+                                                        return `${id_pesanan}\t${awb}\t${pdfName}`;
+                                                    }).join('\n') || '';
+                                                    navigator.clipboard.writeText(text);
+                                                    setIsCopiedModalData(true);
+                                                    setTimeout(() => setIsCopiedModalData(false), 2000);
+                                                }}
+                                                className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer ${
+                                                    isCopiedModalData
+                                                        ? 'bg-[#16A34A] text-white'
+                                                        : 'border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717]'
+                                                }`}
+                                            >
+                                                {isCopiedModalData ? (
+                                                    <>
+                                                        <Check size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                        <span>Tersalin</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                        <span>Copy data</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const pdfList = selectedRecord.pdf_filenames || [];
+                                                    if (pdfList.length === 0) {
+                                                        alert('Tidak ada nama file PDF pada proses ini.');
+                                                        return;
+                                                    }
+                                                    navigator.clipboard.writeText(pdfList.join('\n'));
+                                                    setIsCopiedPdfModalData(true);
+                                                    setTimeout(() => setIsCopiedPdfModalData(false), 2000);
+                                                }}
+                                                className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
+                                                    isCopiedPdfModalData
+                                                        ? 'bg-[#16A34A] text-white'
+                                                        : 'border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717]'
+                                                }`}
+                                            >
+                                                <FileText size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>
+                                                    {isCopiedPdfModalData
+                                                        ? 'Nama PDF disalin'
+                                                        : `Copy PDF (${selectedRecord.pdf_filenames?.length || 0})`}
+                                                </span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMatchedModal(false)}
+                                                aria-label="Tutup"
+                                                className="w-8 h-8 text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] rounded-lg grid place-items-center transition-colors duration-150 cursor-pointer"
+                                            >
+                                                <X size={16} strokeWidth={1.5} aria-hidden="true" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="p-5 overflow-y-auto">
+                                        <table className="w-full text-left border-collapse text-[13px]">
+                                            <thead>
+                                                <tr className="bg-[#FAFAFA] border-b border-[#171717]/10 text-[12px] font-medium text-[#525252]">
+                                                    <th className="py-2.5 px-3">ID Pesanan</th>
+                                                    <th className="py-2.5 px-3">AWB / Resi</th>
+                                                    <th className="py-2.5 px-3">Nama File PDF</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-[#171717]/8">
+                                                {(selectedRecord.matched_awbs || []).map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
                                                         try { parsed = JSON.parse(item); } catch(e) {}
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
-                                                    const awb = isObj ? parsed.awb : parsed;
-                                                    const id_pesanan = isObj ? parsed.id_pesanan : '-';
+                                                    const awbStr = isObj ? parsed.awb : parsed;
+                                                    const idPesanan = isObj ? parsed.id_pesanan : '-';
                                                     const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
-                                                        : pdfDefaultName;
-                                                    return `${id_pesanan}\t${awb}\t${pdfName}`;
-                                                }).join('\n') || '';
-                                                navigator.clipboard.writeText(text);
-                                                setIsCopiedModalData(true);
-                                                setTimeout(() => setIsCopiedModalData(false), 2000);
-                                            }}
-                                            className={`px-4 py-2 text-white rounded-xl text-sm font-bold transition-colors flex items-center gap-2 ${isCopiedModalData ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
-                                        >
-                                            {isCopiedModalData ? (
-                                                <>
-                                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                                    </svg>
-                                                    Copied!
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                                                    </svg>
-                                                    Copy Data
-                                                </>
-                                            )}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                const pdfList = selectedRecord.pdf_filenames || [];
-                                                if (pdfList.length === 0) {
-                                                    alert('Tidak ada nama file PDF pada proses ini.');
-                                                    return;
-                                                }
-                                                navigator.clipboard.writeText(pdfList.join('\n'));
-                                                setIsCopiedPdfModalData(true);
-                                                setTimeout(() => setIsCopiedPdfModalData(false), 2000);
-                                            }}
-                                            className={`px-3.5 py-2 text-white rounded-xl text-sm font-bold transition-colors flex items-center gap-2 ${isCopiedPdfModalData ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-600 hover:bg-blue-700'}`}
-                                        >
-                                            <FaFilePdf className="w-4 h-4" />
-                                            <span>
-                                                {isCopiedPdfModalData
-                                                    ? 'Nama PDF Disalin!'
-                                                    : `Copy Nama PDF (${selectedRecord.pdf_filenames?.length || 0})`}
-                                            </span>
-                                        </button>
-                                        <button onClick={() => setShowMatchedModal(false)} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-                                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                            </svg>
-                                        </button>
+                                                        : ((selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0) ? selectedRecord.pdf_filenames.join(', ') : '-');
+                                                    return (
+                                                        <tr key={idx} className="hover:bg-[#FAFAFA] transition-colors duration-150">
+                                                            <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#171717] font-medium tabular-nums">{idPesanan}</td>
+                                                            <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#525252] tabular-nums">{awbStr}</td>
+                                                            <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#525252] truncate max-w-xs" title={pdfName}>{pdfName}</td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
                                     </div>
                                 </div>
-                                <div className="p-6 overflow-y-auto bg-gray-50/30">
-                                    <table className="w-full text-left border-collapse">
-                                        <thead>
-                                            <tr className="bg-gray-100 text-xs font-bold text-gray-500 uppercase tracking-wider">
-                                                <th className="p-3 rounded-tl-xl">ID Pesanan</th>
-                                                <th className="p-3">AWB / Resi</th>
-                                                <th className="p-3 rounded-tr-xl">Nama File PDF</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-gray-100">
-                                            {selectedRecord.matched_awbs.map((item: any, idx: number) => {
-                                                let parsed = item;
-                                                if (typeof item === 'string' && item.startsWith('{')) {
-                                                    try { parsed = JSON.parse(item); } catch(e) {}
-                                                }
-                                                const isObj = typeof parsed === 'object' && parsed !== null;
-                                                const awbStr = isObj ? parsed.awb : parsed;
-                                                const idPesanan = isObj ? parsed.id_pesanan : '-';
-                                                const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
-                                                    ? (parsed.pdf_name || parsed.pdf_filename)
-                                                    : ((selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0) ? selectedRecord.pdf_filenames.join(', ') : '-');
-                                                return (
-                                                    <tr key={idx} className="bg-white hover:bg-emerald-50 transition-colors">
-                                                        <td className="p-3 font-mono text-sm text-gray-700 font-semibold border-l border-gray-100">{idPesanan}</td>
-                                                        <td className="p-3 font-mono text-sm text-gray-500">{awbStr}</td>
-                                                        <td className="p-3 font-mono text-sm text-indigo-600 font-medium border-r border-gray-100 truncate max-w-xs" title={pdfName}>{pdfName}</td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        </div>,
-                        document.body
-                    )}
+                            </div>,
+                            document.body
+                        )}
 
-                    {(() => {
-                        const isOwner = selectedRecord.username === user?.username;
-                        const timeElapsed = Date.now() - new Date(selectedRecord.created_at).getTime();
-                        const timeRemainingMs = (120 * 60 * 1000) - timeElapsed;
-                        const timeRemainingMins = Math.floor(timeRemainingMs / (60 * 1000));
-                        const canUserDelete = isOwner && timeRemainingMins > 0;
+                        {(() => {
+                            const isOwner = selectedRecord.username === user?.username;
+                            const timeElapsed = Date.now() - new Date(selectedRecord.created_at).getTime();
+                            const timeRemainingMs = (120 * 60 * 1000) - timeElapsed;
+                            const timeRemainingMins = Math.floor(timeRemainingMs / (60 * 1000));
+                            const canUserDelete = isOwner && timeRemainingMins > 0;
 
-                        if (canUserDelete && !devMode) {
-                            return (
-                                <div className="mt-4 pt-4 border-t border-rose-100 animate-in fade-in slide-in-from-top-2">
-                                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between bg-rose-50 p-3 rounded-lg border border-rose-200 gap-3">
+                            if (canUserDelete && !devMode) {
+                                return (
+                                    <div className="mt-4 pt-4 border-t border-[#171717]/8">
+                                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between bg-[#FEF2F2] px-4 py-3 rounded-lg border border-[#DC2626]/20 gap-3">
+                                            <div>
+                                                <p className="text-[13px] font-semibold text-[#991B1B]">Hapus riwayat ini</p>
+                                                <p className="text-[12px] text-[#B91C1C] mt-0.5 tabular-nums">
+                                                    Opsi ini tersedia selama {timeRemainingMins} menit ke depan dan akan menghapus data permanen
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleUserDelete(selectedRecord)}
+                                                disabled={deleteLoading}
+                                                className="h-9 px-3.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation whitespace-nowrap cursor-pointer"
+                                            >
+                                                <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>{deleteLoading ? 'Menghapus…' : 'Hapus permanen'}</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            }
+                            return null;
+                        })()}
+
+                        {devMode && (
+                            <div className="mt-4 pt-4 border-t border-[#171717]/8">
+                                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between bg-[#FEF2F2] px-4 py-3 rounded-lg border border-[#DC2626]/20 gap-3">
+                                    <div className="flex items-start gap-2.5">
+                                        <AlertTriangle size={16} strokeWidth={1.5} className="text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
                                         <div>
-                                            <p className="text-xs font-bold text-rose-700 flex items-center gap-1">
-                                                Hapus Data Ini
-                                            </p>
-                                            <p className="text-[10px] text-rose-600 mt-0.5">
-                                                Tombol ini akan hilang dalam {timeRemainingMins} menit. Jika ditekan, data riwayat ini akan dihapus permanen.
+                                            <p className="text-[13px] font-semibold text-[#991B1B]">DevMode: Hapus record Supabase</p>
+                                            <p className="text-[12px] text-[#B91C1C] mt-0.5">
+                                                Hanya menghapus record dari database Supabase. Backup lokal tidak terpengaruh
                                             </p>
                                         </div>
-                                        <button
-                                            onClick={() => handleUserDelete(selectedRecord)}
-                                            disabled={deleteLoading}
-                                            className="px-4 py-2 bg-rose-600 text-white rounded-lg text-xs font-bold hover:bg-rose-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 touch-manipulation whitespace-nowrap w-full sm:w-auto justify-center"
-                                        >
-                                            {deleteLoading ? 'Menghapus...' : (
-                                                <>
-                                                    <FiTrash2 className="w-4 h-4" />
-                                                    HAPUS PERMANEN
-                                                </>
-                                            )}
-                                        </button>
                                     </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handlePermanentDelete(selectedRecord)}
+                                        disabled={deleteLoading}
+                                        className="h-9 px-3.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation whitespace-nowrap cursor-pointer"
+                                    >
+                                        <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                                        <span>{deleteLoading ? 'Menghapus…' : 'Hapus permanen'}</span>
+                                    </button>
                                 </div>
-                            );
-                        }
-                        return null;
-                    })()}
-                    
-                    {devMode && (
-                        <div className="mt-4 pt-4 border-t border-red-100 animate-in fade-in slide-in-from-top-2">
-                            <div className="flex items-center justify-between bg-red-50 p-3 rounded-lg border border-red-200">
-                                <div>
-                                    <p className="text-xs font-bold text-red-700 flex items-center gap-1">
-                                        ⚠️ DEV MODE: DANGER ZONE
-                                    </p>
-                                    <p className="text-[10px] text-red-600 mt-0.5">
-                                        Menghapus record ini HANYA dari Supabase database. File backup di localhost tidak terpengaruh.
-                                    </p>
-                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Stats Summary */}
+                    <div className="border-t border-[#171717]/8 pt-5 mb-5">
+                        <p className="text-[13px] font-semibold text-[#171717] mb-3">Hasil perbandingan</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="bg-[#ECFDF5]/60 border border-[#16A34A]/20 rounded-lg p-3.5">
+                                <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#15803D] tabular-nums">{selectedRecord.matched_count}</div>
+                                <div className="text-[12px] font-medium text-[#15803D]/80 mt-0.5">Match</div>
+                            </div>
+                            <div className="bg-[#FFFBEB]/70 border border-[#D97706]/25 rounded-lg p-3.5">
+                                <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#B45309] tabular-nums">{selectedRecord.unmatched_excel_count}</div>
+                                <div className="text-[12px] font-medium text-[#B45309]/85 mt-0.5">Excel only</div>
+                            </div>
+                            <div className="bg-[#FEF2F2]/70 border border-[#DC2626]/20 rounded-lg p-3.5">
+                                <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#DC2626] tabular-nums">{selectedRecord.unmatched_pdf_count}</div>
+                                <div className="text-[12px] font-medium text-[#DC2626]/85 mt-0.5">PDF only</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Tabs & AWB Lists */}
+                    <div className="border border-[#171717]/10 rounded-xl overflow-hidden">
+                        <div className="px-4 py-2.5 bg-[#FAFAFA] border-b border-[#171717]/8 flex flex-wrap items-center justify-between gap-2">
+                            <div className="inline-flex items-center gap-1">
                                 <button
-                                    onClick={() => handlePermanentDelete(selectedRecord)}
-                                    disabled={deleteLoading}
-                                    className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-bold hover:bg-red-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 touch-manipulation"
+                                    type="button"
+                                    onClick={() => setActiveTab('matched')}
+                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
+                                        activeTab === 'matched' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
+                                    }`}
                                 >
-                                    {deleteLoading ? 'Menghapus...' : (
-                                        <>
-                                            <FiTrash2 className="w-4 h-4" />
-                                            HAPUS PERMANEN
-                                        </>
-                                    )}
+                                    Match ({selectedRecord.matched_awbs?.length || 0})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('unmatched_excel')}
+                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
+                                        activeTab === 'unmatched_excel' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
+                                    }`}
+                                >
+                                    Excel only ({selectedRecord.unmatched_excel_awbs?.length || 0})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveTab('unmatched_pdf')}
+                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
+                                        activeTab === 'unmatched_pdf' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
+                                    }`}
+                                >
+                                    PDF only ({selectedRecord.unmatched_pdf_awbs?.length || 0})
+                                </button>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                {copyMessage && (
+                                    <span className="text-[12px] text-[#15803D] font-medium">{copyMessage}</span>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const list = activeTab === 'matched' ? selectedRecord.matched_awbs :
+                                            activeTab === 'unmatched_excel' ? selectedRecord.unmatched_excel_awbs :
+                                                selectedRecord.unmatched_pdf_awbs;
+                                        copyToClipboard(list || [], activeTab);
+                                    }}
+                                    className="h-8 px-2.5 text-[#525252] hover:text-[#171717] hover:bg-white border border-transparent hover:border-[#171717]/12 rounded-md transition-colors duration-150 inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer"
+                                    title="Salin daftar"
+                                >
+                                    <Copy size={14} strokeWidth={1.5} aria-hidden="true" />
+                                    <span>Salin</span>
                                 </button>
                             </div>
                         </div>
-                    )}
-                </div>
 
-                {/* Stats Summary */}
-                <div className="bg-slate-50 rounded-lg p-4 mb-6">
-                    <p className="text-xs text-slate-500 mb-3">Hasil Perbandingan</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div className="bg-white rounded-md p-3 shadow-sm">
-                            <div className="text-xl font-semibold text-emerald-600">{selectedRecord.matched_count}</div>
-                            <div className="text-xs text-slate-500">Match</div>
-                        </div>
-                        <div className="bg-white rounded-md p-3 shadow-sm">
-                            <div className="text-xl font-semibold text-amber-600">{selectedRecord.unmatched_excel_count}</div>
-                            <div className="text-xs text-slate-500">Excel Only</div>
-                        </div>
-                        <div className="bg-white rounded-md p-3 shadow-sm">
-                            <div className="text-xl font-semibold text-rose-600">{selectedRecord.unmatched_pdf_count}</div>
-                            <div className="text-xs text-slate-500">PDF Only</div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Tabs & AWB Lists */}
-                <div className="mb-4">
-                    <div className="flex items-center justify-between">
-                        <div className="flex gap-1">
-                            <button
-                                onClick={() => setActiveTab('matched')}
-                                className={`px-3 py-1.5 text-sm rounded-md transition-colors ${activeTab === 'matched' ? 'bg-slate-100 text-slate-800' : 'text-slate-500 hover:text-slate-700'}`}
-                            >
-                                Match ({selectedRecord.matched_awbs?.length || 0})
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('unmatched_excel')}
-                                className={`px-3 py-1.5 text-sm rounded-md transition-colors ${activeTab === 'unmatched_excel' ? 'bg-slate-100 text-slate-800' : 'text-slate-500 hover:text-slate-700'}`}
-                            >
-                                Excel Only ({selectedRecord.unmatched_excel_awbs?.length || 0})
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('unmatched_pdf')}
-                                className={`px-3 py-1.5 text-sm rounded-md transition-colors ${activeTab === 'unmatched_pdf' ? 'bg-slate-100 text-slate-800' : 'text-slate-500 hover:text-slate-700'}`}
-                            >
-                                PDF Only ({selectedRecord.unmatched_pdf_awbs?.length || 0})
-                            </button>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            {copyMessage && (
-                                <span className="text-xs text-emerald-600">{copyMessage}</span>
-                            )}
-                            <button
-                                onClick={() => {
-                                    const list = activeTab === 'matched' ? selectedRecord.matched_awbs :
-                                        activeTab === 'unmatched_excel' ? selectedRecord.unmatched_excel_awbs :
-                                            selectedRecord.unmatched_pdf_awbs;
-                                    copyToClipboard(list || [], activeTab);
-                                }}
-                                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors"
-                                title="Salin daftar"
-                            >
-                                <FiCopy className="w-4 h-4" />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <div className="bg-white rounded-lg shadow-sm overflow-hidden">
-                    <div className="max-h-48 overflow-y-auto">
-                        <div className="divide-y divide-slate-50">
+                        <div className="max-h-56 overflow-y-auto bg-white">
                             {(() => {
                                 const list = activeTab === 'matched' ? selectedRecord.matched_awbs :
                                     activeTab === 'unmatched_excel' ? selectedRecord.unmatched_excel_awbs :
                                         selectedRecord.unmatched_pdf_awbs;
 
-                                if (!list || list.length === 0) {
-                                    return <p className="text-slate-400 text-xs py-6 text-center">Tidak ada data</p>;
+                                if (detailLoading && list === undefined) {
+                                    return <p className="text-[#737373] text-[13px] py-8 text-center">Memuat daftar AWB…</p>;
                                 }
-                                
+
+                                if (!list || list.length === 0) {
+                                    return <p className="text-[#737373] text-[13px] py-8 text-center">Tidak ada data pada tab ini</p>;
+                                }
+
                                 return (
-                                    <div className="space-y-1 py-2">
+                                    <div className="divide-y divide-[#171717]/6">
                                         {activeTab === 'matched' && list.length > 0 && typeof list[0] === 'object' && (
-                                            <div className="grid grid-cols-2 gap-4 px-4 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                            <div className="grid grid-cols-2 gap-4 px-4 py-2 text-[12px] font-medium text-[#525252] bg-[#FAFAFA] sticky top-0 border-b border-[#171717]/8">
                                                 <div>AWB / Resi</div>
                                                 <div>ID Pesanan</div>
                                             </div>
@@ -990,9 +1127,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                             const idPesanan = isObj ? item.id_pesanan : null;
 
                                             return (
-                                                <div key={idx} className="grid grid-cols-2 gap-4 text-xs py-2 px-4 font-mono text-slate-600 hover:bg-slate-50 transition-colors">
-                                                    <div>{awbStr || '-'}</div>
-                                                    {idPesanan && <div className="text-slate-800 font-bold">{idPesanan}</div>}
+                                                <div key={idx} className="grid grid-cols-2 gap-4 text-[12px] py-2 px-4 font-['IBM_Plex_Mono',monospace] text-[#525252] hover:bg-[#FAFAFA] transition-colors duration-150 tabular-nums">
+                                                    <div className="truncate">{awbStr || '-'}</div>
+                                                    {idPesanan && <div className="text-[#171717] font-medium truncate">{idPesanan}</div>}
                                                 </div>
                                             );
                                         })}
@@ -1002,7 +1139,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                         </div>
                     </div>
                 </div>
-            </div >
+            </div>
         );
     }
 
@@ -1011,123 +1148,120 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
     const totalPages = Math.ceil(totalRecords / rowsPerPage);
 
     return (
-        <div className="space-y-6 animate-in fade-in duration-300">
-            {/* Ultra Premium Header Banner */}
-            <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 lg:p-8 shadow-xl shadow-slate-900/15 border border-slate-800/80 relative overflow-hidden">
-                {/* Decorative Glowing Orbs */}
-                <div className="absolute -top-12 -right-12 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="flex items-start md:items-center gap-6">
-                        <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 text-indigo-300 shadow-xl shadow-indigo-500/20 flex-shrink-0 mr-1">
-                            <FiDatabase className="w-7 h-7 text-white" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-3">
-                                <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight" onClick={handleHeaderClick}>
-                                    Riwayat Proses Label {devMode && '🔓'}
-                                </h2>
-                                <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-sm">
-                                    {totalRecords.toLocaleString()} Data
-                                </span>
-                            </div>
-                            <p className="text-xs lg:text-sm font-medium text-slate-300 mt-1">
-                                {selectedDate ? `Arsip riwayat pengolahan label pada ${new Date(selectedDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}` : 'Semua arsip riwayat pencocokan & pemisahan label pengiriman'}
-                            </p>
-                        </div>
+        <div className="space-y-6">
+            {/* Header Halaman */}
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
+                <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                            Arsip Batch
+                        </span>
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#525252] tabular-nums">
+                            {totalRecords.toLocaleString('id-ID')} rekaman
+                        </span>
                     </div>
-
-                    <div className="flex items-center gap-3 flex-wrap">
-                        {/* Refresh */}
-                        <button
-                            onClick={() => {
-                                setRefreshing(true);
-                                setRefreshTrigger(t => t + 1);
-                                setTimeout(() => setRefreshing(false), 1200);
-                            }}
-                            className="bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white text-xs font-bold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer group"
-                            title="Refresh Data"
-                        >
-                            <FiRefreshCcw className={`w-4 h-4 text-indigo-300 group-hover:rotate-180 transition-transform ${refreshing ? 'animate-spin' : ''}`} />
-                            <span>Refresh</span>
-                        </button>
-
-                        {/* Unmatched Filter Toggle */}
-                        <button
-                            onClick={() => {
-                                setHasUnmatched(prev => !prev);
-                                setCurrentPage(1);
-                            }}
-                            className={`text-xs font-bold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer ${
-                                hasUnmatched 
-                                ? 'bg-amber-500 text-white border border-amber-400 shadow-amber-500/30' 
-                                : 'bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md'
-                            }`}
-                        >
-                            <FiAlertCircle className="w-4 h-4 text-amber-300" />
-                            <span>{hasUnmatched ? 'Unmatched Filter: ON' : 'Ada Unmatched'}</span>
-                        </button>
-                    </div>
+                    <h1
+                        className="text-[28px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#171717] flex flex-wrap items-center gap-2.5 cursor-pointer"
+                        onClick={handleHeaderClick}
+                    >
+                        <span>Riwayat Proses Label</span>
+                        {devMode && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20 font-['IBM_Plex_Mono',monospace] text-[11px] font-medium">
+                                <Unlock size={12} strokeWidth={1.5} aria-hidden="true" />
+                                DevMode
+                            </span>
+                        )}
+                    </h1>
+                    <p className="mt-1 text-[14px] text-[#525252]">
+                        {selectedDate
+                            ? `Arsip pengolahan label pada ${new Date(selectedDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}`
+                            : 'Cari riwayat batch berdasarkan file Excel, PDF, AWB resi, atau tanggal untuk mengunduh ulang file'}
+                    </p>
                 </div>
 
-                {/* Sub Description */}
-                <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300 font-normal">
-                    <span>Filter dan cari data riwayat berdasarkan nama file Excel, PDF, AWB resi, atau tanggal.</span>
-                    <span className="hidden sm:inline-block text-[11px] text-indigo-400 font-medium">⚡ Real-time sync & auto backup</span>
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setRefreshing(true);
+                            setRefreshTrigger(t => t + 1);
+                            setTimeout(() => setRefreshing(false), 1200);
+                        }}
+                        className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+                        title="Muat ulang data riwayat"
+                    >
+                        <RefreshCw size={15} strokeWidth={1.5} className={`text-[#525252] ${refreshing ? 'animate-spin text-blue-600' : ''}`} aria-hidden="true" />
+                        <span>Refresh</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setHasUnmatched(prev => !prev);
+                            setCurrentPage(1);
+                        }}
+                        className={`h-9 px-3.5 rounded-lg text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
+                            hasUnmatched
+                                ? 'bg-[#FFFBEB] text-[#B45309] border-[#D97706]/35'
+                                : 'bg-white hover:bg-[#F4F4F5] text-[#525252] hover:text-[#171717] border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+                        }`}
+                    >
+                        <AlertTriangle size={15} strokeWidth={1.5} className={hasUnmatched ? 'text-[#D97706]' : 'text-[#737373]'} aria-hidden="true" />
+                        <span>{hasUnmatched ? 'Filter unmatched: Aktif' : 'Hanya unmatched'}</span>
+                    </button>
                 </div>
             </div>
 
-            {/* Filter & Search Controls Container */}
-            <div className="bg-white rounded-3xl border-2 border-slate-200/90 shadow-lg p-5 lg:p-6 space-y-4">
+            {/* Filter & Search Controls */}
+            <div className="bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-5 space-y-4">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
                     {/* Search Input Bar */}
-                    <div className="lg:col-span-7 flex flex-col gap-2">
-                        <div className="relative flex items-stretch gap-2">
-                            <div className="relative flex-1">
-                                <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
-                                {isMultiSearch ? (
-                                    <textarea
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        placeholder="Input banyak ID/AWB (pisah baris/koma)..."
-                                        className="w-full bg-slate-50/60 border-2 border-slate-300 rounded-2xl pl-12 pr-10 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100 shadow-xs resize-none h-24 transition-all outline-none"
-                                    />
-                                ) : (
-                                    <input
-                                        type="text"
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        placeholder={`Cari ${searchCategory === 'all' ? 'nama file, PDF, atau AWB' : searchCategory === 'excel' ? 'nama Excel' : searchCategory === 'pdf' ? 'nama PDF' : 'AWB'}...`}
-                                        className="w-full bg-slate-50/60 border-2 border-slate-300 rounded-2xl pl-12 pr-10 py-3.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100 shadow-xs transition-all outline-none"
-                                    />
-                                )}
-                                {searchQuery && (
-                                    <button
-                                        onClick={() => setSearchQuery('')}
-                                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-rose-600 bg-slate-200/60 hover:bg-slate-300/80 rounded-full transition-colors"
-                                    >
-                                        <FiX className="w-3.5 h-3.5" />
-                                    </button>
-                                )}
-                            </div>
-                            <button
-                                onClick={() => setIsMultiSearch(!isMultiSearch)}
-                                className={`px-4 py-2 rounded-2xl text-[11px] font-black uppercase tracking-wider transition-all border shadow-xs active:scale-95 touch-manipulation cursor-pointer ${
-                                    isMultiSearch 
-                                    ? 'bg-indigo-600 text-white border-indigo-700 shadow-indigo-500/20' 
-                                    : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
-                                }`}
-                                title={isMultiSearch ? "Pindah ke cari satuan" : "Pindah ke cari banyak sekaligus"}
-                            >
-                                {isMultiSearch ? 'Multi' : 'Single'}
-                            </button>
+                    <div className="lg:col-span-7 flex items-start gap-2">
+                        <div className="relative flex-1">
+                            <Search size={16} strokeWidth={1.5} className="absolute left-3.5 top-3 text-[#737373] pointer-events-none" aria-hidden="true" />
+                            {isMultiSearch ? (
+                                <textarea
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Masukkan beberapa ID pesanan atau AWB (pisahkan dengan baris baru/koma)…"
+                                    className="w-full bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg pl-10 pr-9 py-2.5 text-[13px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 resize-none h-24 outline-none transition-colors duration-150"
+                                />
+                            ) : (
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder={`Cari ${searchCategory === 'all' ? 'nama file, PDF, atau AWB' : searchCategory === 'excel' ? 'nama Excel' : searchCategory === 'pdf' ? 'nama PDF' : 'AWB'}…`}
+                                    className="w-full h-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg pl-10 pr-9 text-[13px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
+                                />
+                            )}
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery('')}
+                                    aria-label="Hapus pencarian"
+                                    className="absolute right-2 top-2 w-6 h-6 rounded text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150 cursor-pointer"
+                                >
+                                    <X size={14} strokeWidth={1.5} aria-hidden="true" />
+                                </button>
+                            )}
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => setIsMultiSearch(!isMultiSearch)}
+                            className={`h-10 px-3.5 rounded-lg text-[12px] font-medium transition-colors duration-150 border shrink-0 cursor-pointer ${
+                                isMultiSearch
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-white text-[#525252] border-[#171717]/15 hover:bg-[#FAFAFA] hover:text-[#171717]'
+                            }`}
+                            title={isMultiSearch ? 'Pindah ke pencarian tunggal' : 'Pindah ke pencarian banyak sekaligus'}
+                        >
+                            {isMultiSearch ? 'Multi-ID' : 'Single'}
+                        </button>
                     </div>
 
                     {/* Category Dropdown & Date Picker */}
                     <div className="lg:col-span-5 grid grid-cols-2 gap-3">
-                        {/* Category Dropdown */}
                         <div className="relative">
                             <select
                                 value={searchCategory}
@@ -1135,27 +1269,26 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                     setSearchCategory(e.target.value as any);
                                     setCurrentPage(1);
                                 }}
-                                className="w-full h-full bg-slate-50/60 border-2 border-slate-300 rounded-2xl pl-4 pr-9 py-3 text-sm font-extrabold text-slate-800 focus:bg-white focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100 shadow-xs appearance-none cursor-pointer outline-none"
+                                className="w-full h-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg pl-3.5 pr-8 text-[13px] font-medium text-[#171717] focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 appearance-none cursor-pointer outline-none"
                             >
-                                <option value="all">Semua Kategori</option>
+                                <option value="all">Semua kategori</option>
                                 <option value="excel">Nama Excel</option>
                                 <option value="pdf">Nama PDF</option>
                                 <option value="awb">AWB / Order ID</option>
                             </select>
-                            <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
-                                <FiChevronDown className="w-4 h-4" />
+                            <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[#737373]">
+                                <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
                             </div>
                         </div>
 
-                        {/* Date Picker */}
                         <div
-                            className="relative bg-slate-50/60 border-2 border-slate-300 rounded-2xl px-4 py-3 shadow-xs hover:border-indigo-400 transition-colors cursor-pointer group flex items-center justify-between"
+                            className="relative h-10 bg-[#FAFAFA] hover:bg-white border border-[#171717]/20 rounded-lg px-3.5 hover:border-[#171717]/35 transition-colors duration-150 cursor-pointer flex items-center justify-between gap-2"
                             onClick={() => (document.getElementById('date-picker-history') as any)?.showPicker()}
                         >
                             <div className="flex items-center gap-2 min-w-0">
-                                <FiCalendar className="w-4 h-4 text-indigo-600 flex-shrink-0" />
-                                <span className="text-xs sm:text-sm font-extrabold text-slate-800 truncate">
-                                    {selectedDate ? new Date(selectedDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Pilih Tanggal'}
+                                <Calendar size={15} strokeWidth={1.5} className="text-blue-600 shrink-0" aria-hidden="true" />
+                                <span className="text-[13px] font-medium text-[#171717] truncate">
+                                    {selectedDate ? new Date(selectedDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Semua tanggal'}
                                 </span>
                             </div>
                             <input
@@ -1170,13 +1303,15 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             />
                             {selectedDate && (
                                 <button
+                                    type="button"
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         setSelectedDate('');
                                     }}
-                                    className="bg-slate-200/80 hover:bg-rose-500 hover:text-white rounded-full p-1 text-slate-500 transition-colors z-10"
+                                    aria-label="Hapus filter tanggal"
+                                    className="w-5 h-5 rounded hover:bg-[#F4F4F5] text-[#737373] hover:text-[#171717] grid place-items-center transition-colors z-10 cursor-pointer"
                                 >
-                                    <FiX className="w-3 h-3" />
+                                    <X size={13} strokeWidth={1.5} aria-hidden="true" />
                                 </button>
                             )}
                         </div>
@@ -1184,140 +1319,155 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                 </div>
 
                 {/* Sub Option Bar */}
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between pt-3 border-t border-[#171717]/8">
                     {!isMultiSearch && (
-                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                            <div 
-                                onClick={() => setExactMatch(!exactMatch)}
-                                className={`w-10 h-5 rounded-full transition-all relative p-0.5 cursor-pointer ${exactMatch ? 'bg-indigo-600 shadow-xs shadow-indigo-500/30' : 'bg-slate-300'}`}
+                        <button
+                            type="button"
+                            onClick={() => setExactMatch(!exactMatch)}
+                            className="inline-flex items-center gap-2.5 cursor-pointer select-none"
+                        >
+                            <span
+                                className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-150 flex items-center ${
+                                    exactMatch ? 'bg-blue-600' : 'bg-[#171717]/20'
+                                }`}
                             >
-                                <div className={`w-4 h-4 rounded-full bg-white shadow-md transform transition-transform ${exactMatch ? 'translate-x-5' : 'translate-x-0'}`} />
-                            </div>
-                            <span className="text-xs font-bold text-slate-700">
-                                Pencocokan Persis (Exact Match)
+                                <span
+                                    className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                                        exactMatch ? 'translate-x-4' : 'translate-x-0'
+                                    }`}
+                                />
                             </span>
-                        </label>
+                            <span className="text-[13px] font-medium text-[#525252]">
+                                Pencocokan persis (Exact match)
+                            </span>
+                        </button>
                     )}
 
                     {loading && (
-                        <div className="flex items-center gap-2 text-indigo-600 ml-auto">
-                            <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                            <span className="text-xs font-bold">Memuat Data...</span>
+                        <div className="flex items-center gap-2 text-blue-600 ml-auto">
+                            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                            <span className="text-[12px] font-medium">Memuat data…</span>
                         </div>
                     )}
                 </div>
             </div>
 
             {quickCardToast && (
-                <div className="fixed bottom-6 right-6 z-[99999] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold animate-in fade-in slide-in-from-bottom-2">
-                    <FiCheckCircle className="w-4 h-4 text-emerald-400" />
+                <div className="fixed bottom-6 right-6 z-[99999] bg-[#171717] text-white px-4 py-2.5 rounded-xl shadow-[0_8px_24px_rgba(0,0,0,0.16)] flex items-center gap-2 text-[13px] font-medium">
+                    <CheckCircle2 size={16} strokeWidth={1.5} className="text-[#4ADE80] shrink-0" aria-hidden="true" />
                     <span>{quickCardToast}</span>
                 </div>
             )}
 
             {/* List / Cards Container */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-lg p-6">
+            <div className="bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-5">
                 {loading ? (
                     <div className="flex flex-col items-center justify-center py-16">
-                        <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-4" />
-                        <p className="text-sm font-extrabold text-slate-700">Mengambil data riwayat...</p>
+                        <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-3" />
+                        <p className="text-[13px] font-medium text-[#525252]">Mengambil data riwayat…</p>
                     </div>
                 ) : history.length === 0 ? (
-                    <div className="p-12 text-center text-slate-400">
-                        <div className="w-16 h-16 rounded-3xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4 border border-slate-200">
-                            <FiDatabase className="w-8 h-8" />
+                    <div className="py-12 px-4 text-center">
+                        <div className="w-12 h-12 rounded-xl bg-[#FAFAFA] border border-[#171717]/10 text-[#737373] grid place-items-center mx-auto mb-3">
+                            <Database size={22} strokeWidth={1.5} aria-hidden="true" />
                         </div>
-                        <h4 className="text-base font-extrabold text-slate-800">Tidak Ada Data Riwayat</h4>
-                        <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto leading-relaxed">
+                        <h3 className="text-[15px] font-semibold text-[#171717]">Tidak ada data riwayat</h3>
+                        <p className="text-[13px] text-[#737373] mt-1 max-w-md mx-auto leading-relaxed">
                             {hasUnmatched
-                                ? '✅ Semua proses pada periode ini 100% cocok (tidak ada data unmatched).'
+                                ? 'Semua proses pada periode ini sudah 100% cocok (tidak ada unmatched)'
                                 : searchQuery
-                                    ? 'Tidak ada arsip riwayat yang cocok dengan kata kunci pencarian Anda.'
-                                    : 'Belum ada arsip riwayat pada tanggal yang dipilih.'}
+                                    ? 'Tidak ada arsip riwayat yang cocok dengan kata kunci pencarian Anda'
+                                    : 'Belum ada arsip riwayat pada tanggal yang dipilih'}
                         </p>
                     </div>
                 ) : (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                         {history.map((record) => (
                             <div
                                 key={record.id}
-                                onClick={() => setSelectedRecord(record)}
-                                className="bg-slate-50/70 hover:bg-white border-2 border-slate-200/80 hover:border-indigo-300 rounded-2xl p-4.5 transition-all duration-300 shadow-xs hover:shadow-md cursor-pointer group flex flex-col md:flex-row md:items-center justify-between gap-4"
+                                onClick={() => loadRecordDetails(record, false)}
+                                className="bg-white hover:bg-[#FAFAFA] border border-[#171717]/10 hover:border-blue-600/35 rounded-xl p-4 transition-colors duration-150 cursor-pointer flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                             >
-                                <div className="flex items-start gap-4 min-w-0 flex-1">
-                                    <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100 flex-shrink-0 group-hover:scale-105 transition-transform">
-                                        <FaFileExcel className="w-5 h-5 text-emerald-600" />
+                                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                                    <div className="w-10 h-10 rounded-lg bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D] grid place-items-center shrink-0">
+                                        <FileSpreadsheet size={18} strokeWidth={1.5} aria-hidden="true" />
                                     </div>
                                     <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-2.5 flex-wrap mb-1">
-                                            <h4 className="font-extrabold text-slate-900 text-sm group-hover:text-indigo-600 transition-colors truncate">
+                                        <div className="flex items-center gap-2 flex-wrap mb-1">
+                                            <h4 className="font-semibold text-[#171717] text-[14px] truncate" title={record.excel_filename}>
                                                 {record.excel_filename}
                                             </h4>
-                                            <span className="bg-slate-200/80 text-slate-700 text-[10px] font-extrabold px-2 py-0.5 rounded-md">
+                                            <span className="font-['IBM_Plex_Mono',monospace] bg-[#F4F4F5] text-[#525252] border border-[#171717]/8 text-[11px] font-medium px-2 py-0.5 rounded tabular-nums shrink-0">
                                                 {new Date(record.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                                             </span>
                                         </div>
 
-                                        {record.pdf_filenames && record.pdf_filenames.slice(0, 2).map((pdf, idx) => (
-                                            <p key={idx} className="text-xs font-semibold text-slate-500 truncate" title={pdf}>
-                                                📄 {pdf}
-                                            </p>
-                                        ))}
-                                        {record.pdf_filenames && record.pdf_filenames.length > 2 && (
-                                            <p className="text-[11px] text-indigo-500 font-bold mt-0.5">+ {record.pdf_filenames.length - 2} file PDF lainnya</p>
-                                        )}
+                                        <div className="space-y-0.5">
+                                            {record.pdf_filenames && record.pdf_filenames.slice(0, 2).map((pdf, idx) => (
+                                                <p key={idx} className="text-[12px] font-['IBM_Plex_Mono',monospace] text-[#525252] truncate flex items-center gap-1.5" title={pdf}>
+                                                    <FileText size={13} strokeWidth={1.5} className="text-[#BE123C] shrink-0" aria-hidden="true" />
+                                                    <span className="truncate">{pdf}</span>
+                                                </p>
+                                            ))}
+                                            {record.pdf_filenames && record.pdf_filenames.length > 2 && (
+                                                <p className="font-['IBM_Plex_Mono',monospace] text-[11px] text-blue-600 font-medium pt-0.5">
+                                                    + {record.pdf_filenames.length - 2} file PDF lainnya
+                                                </p>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center gap-2 self-end md:self-center flex-shrink-0 flex-wrap">
+                                <div className="flex items-center gap-2 self-end lg:self-center shrink-0 flex-wrap">
                                     {/* Quick Actions per Card */}
                                     {record.pdf_filenames && record.pdf_filenames.length > 0 && (
                                         <button
+                                            type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 navigator.clipboard.writeText(record.pdf_filenames.join('\n'));
-                                                setQuickCardToast(`✓ ${record.pdf_filenames.length} nama file PDF berhasil disalin`);
+                                                setQuickCardToast(`${record.pdf_filenames.length} nama file PDF berhasil disalin`);
                                                 setTimeout(() => setQuickCardToast(null), 2500);
                                             }}
                                             title="Salin semua nama file PDF di proses ini"
-                                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-xl text-xs font-bold transition-all border border-blue-200 shadow-xs flex items-center gap-1 cursor-pointer"
+                                            className="h-8 px-2.5 bg-white hover:bg-[#FFF1F2] text-[#BE123C] rounded-lg text-[12px] font-medium transition-colors duration-150 border border-[#E11D48]/25 inline-flex items-center gap-1.5 cursor-pointer"
                                         >
-                                            <FaFilePdf className="w-3.5 h-3.5" />
+                                            <FileText size={14} strokeWidth={1.5} aria-hidden="true" />
                                             <span className="hidden sm:inline">Salin PDF</span>
                                         </button>
                                     )}
 
-                                    {record.matched_awbs && record.matched_awbs.length > 0 && (
+                                    {(record.matched_count > 0 || (record.matched_awbs && record.matched_awbs.length > 0)) && (
                                         <button
+                                            type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                setSelectedRecord(record);
-                                                setShowMatchedModal(true);
+                                                loadRecordDetails(record, true);
                                             }}
-                                            title="Lihat & Salin Data Resi/Pesanan Berhasil Diproses"
-                                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-xl text-xs font-bold transition-all border border-emerald-200 shadow-xs flex items-center gap-1 cursor-pointer"
+                                            title="Lihat & salin data resi/pesanan"
+                                            className="h-8 px-2.5 bg-white hover:bg-[#F4F4F5] text-[#171717] rounded-lg text-[12px] font-medium transition-colors duration-150 border border-[#171717]/15 inline-flex items-center gap-1.5 cursor-pointer font-['IBM_Plex_Mono',monospace] tabular-nums"
                                         >
-                                            <FiClipboard className="w-3.5 h-3.5" />
-                                            <span className="hidden sm:inline">Data Resi ({record.matched_awbs.length})</span>
+                                            <ClipboardList size={14} strokeWidth={1.5} aria-hidden="true" />
+                                            <span className="hidden sm:inline">Resi ({record.matched_awbs?.length ?? record.matched_count})</span>
                                         </button>
                                     )}
 
-                                    <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold px-3 py-1.5 rounded-xl shadow-xs">
-                                        {record.matched_count} Match
+                                    <span className="bg-[#ECFDF5] text-[#15803D] border border-[#16A34A]/20 text-[12px] font-medium px-2.5 py-1 rounded-md font-['IBM_Plex_Mono',monospace] tabular-nums">
+                                        {record.matched_count} match
                                     </span>
                                     {record.unmatched_excel_count > 0 && (
-                                        <span className="bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold px-3 py-1.5 rounded-xl shadow-xs">
-                                            {record.unmatched_excel_count} Excel Only
+                                        <span className="bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25 text-[12px] font-medium px-2.5 py-1 rounded-md font-['IBM_Plex_Mono',monospace] tabular-nums">
+                                            {record.unmatched_excel_count} Excel
                                         </span>
                                     )}
                                     {record.unmatched_pdf_count > 0 && (
-                                        <span className="bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold px-3 py-1.5 rounded-xl shadow-xs">
-                                            {record.unmatched_pdf_count} PDF Only
+                                        <span className="bg-[#FEF2F2] text-[#DC2626] border border-[#DC2626]/20 text-[12px] font-medium px-2.5 py-1 rounded-md font-['IBM_Plex_Mono',monospace] tabular-nums">
+                                            {record.unmatched_pdf_count} PDF
                                         </span>
                                     )}
 
-                                    <div className="w-8 h-8 rounded-xl bg-slate-100 group-hover:bg-indigo-600 group-hover:text-white text-slate-400 flex items-center justify-center transition-colors">
-                                        <FiChevronRight className="w-5 h-5" />
+                                    <div className="w-8 h-8 rounded-lg bg-[#FAFAFA] border border-[#171717]/8 text-[#737373] grid place-items-center">
+                                        <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
                                     </div>
                                 </div>
                             </div>
@@ -1325,18 +1475,20 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
                         {/* Pagination Controls */}
                         {(totalPages > 1 || totalRecords > 0) && (
-                            <div className="pt-4 flex items-center justify-between border-t border-slate-200/80 gap-3 flex-wrap">
+                            <div className="pt-4 mt-4 flex items-center justify-between border-t border-[#171717]/8 gap-3 flex-wrap">
                                 <button
+                                    type="button"
                                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                                     disabled={currentPage === 1}
-                                    className="px-4 py-2 text-xs font-extrabold bg-slate-100 hover:bg-indigo-600 hover:text-white rounded-xl text-slate-700 transition-colors disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 shadow-xs cursor-pointer"
+                                    className="h-9 px-3.5 text-[13px] font-medium bg-white hover:bg-[#F4F4F5] border border-[#171717]/12 rounded-lg text-[#171717] transition-colors duration-150 disabled:opacity-40 disabled:pointer-events-none inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                    <FiChevronLeft className="w-4 h-4" /> Prev
+                                    <ChevronLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+                                    <span>Prev</span>
                                 </button>
 
                                 <div className="flex items-center gap-3">
-                                    <span className="text-xs font-extrabold text-slate-700">
-                                        Halaman {currentPage} dari {totalPages || 1}
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#525252] tabular-nums">
+                                        Halaman {currentPage} / {totalPages || 1}
                                     </span>
                                     <select
                                         value={rowsPerPage}
@@ -1344,7 +1496,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                             setRowsPerPage(Number(e.target.value));
                                             setCurrentPage(1);
                                         }}
-                                        className="text-xs font-bold py-1.5 pl-3 pr-7 border-2 border-slate-300 rounded-xl bg-white text-slate-800 focus:outline-none focus:border-indigo-600 cursor-pointer"
+                                        className="h-9 text-[12px] font-medium pl-3 pr-7 border border-[#171717]/15 rounded-lg bg-white text-[#171717] focus:outline-none focus:border-blue-600 cursor-pointer font-['IBM_Plex_Mono',monospace]"
                                     >
                                         {PAGE_SIZE_OPTIONS.map(n => (
                                             <option key={n} value={n}>{n} / hal</option>
@@ -1353,11 +1505,13 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                 </div>
 
                                 <button
+                                    type="button"
                                     onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                                     disabled={currentPage === totalPages || totalPages === 0}
-                                    className="px-4 py-2 text-xs font-extrabold bg-slate-100 hover:bg-indigo-600 hover:text-white rounded-xl text-slate-700 transition-colors disabled:opacity-40 disabled:pointer-events-none flex items-center gap-1.5 shadow-xs cursor-pointer"
+                                    className="h-9 px-3.5 text-[13px] font-medium bg-white hover:bg-[#F4F4F5] border border-[#171717]/12 rounded-lg text-[#171717] transition-colors duration-150 disabled:opacity-40 disabled:pointer-events-none inline-flex items-center gap-1.5 cursor-pointer"
                                 >
-                                    Next <FiChevronRight className="w-4 h-4" />
+                                    <span>Next</span>
+                                    <ChevronRight size={15} strokeWidth={1.5} aria-hidden="true" />
                                 </button>
                             </div>
                         )}

@@ -22,7 +22,7 @@ import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLoca
 import { saveUploadTesToFirebase } from './utils/firebaseUpload';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
-import { Activity, Building2, Bell as LucideBell } from 'lucide-react';
+import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight } from 'lucide-react';
 import ProfilMenu from './components/ProfilMenu';
 import Profil from './components/Profil';
 import Settings from './components/Settings';
@@ -3932,7 +3932,7 @@ const App: React.FC = () => {
 
 
     return (
-        <div className="min-h-screen bg-[#f4f7fe]">
+        <div className="min-h-screen bg-[#FAFAFA] text-[#171717]">
 
             {/* SYSTEM UPDATE MODAL (Z-INDEX TERTINGGI, UN-CLICKABLE BACKDROP) */}
             {showUpdateModal && systemUpdate && (
@@ -4191,79 +4191,98 @@ const App: React.FC = () => {
                 excelAwbs={unmatchedWarningData2?.excelAwbs || []}
                 pdfAwbs={unmatchedWarningData2?.pdfAwbs || []}
             />
-            <header className="sticky top-0 z-30 border-b border-[#243252] shadow-lg backdrop-blur-md bg-[#0B1224] text-white">
-                <div className="mx-auto px-4 sm:px-6 lg:px-8 min-h-[4rem] flex items-center justify-between gap-3 lg:gap-6 w-full max-w-full 2xl:max-w-[1720px]">
+            <header className="sticky top-0 z-30 border-b border-[#171717]/10 bg-white text-[#171717]">
+                <div className="mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 w-full max-w-full 2xl:max-w-[1600px]">
                     {/* Left: Logo + Gudang + DB Mode */}
-                    <div className="flex items-center gap-2.5 sm:gap-4 flex-shrink-0">
-                        {/* Logo/Title */}
-                        <div 
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                        {/* Logo */}
+                        <div
                             className="flex items-center gap-2.5 cursor-pointer select-none"
                             onClick={() => {
                                 setActiveMenu('dashboard' as any);
                                 window.history.pushState({}, '', '?menu=dashboard');
                             }}
                         >
-                            <span className="w-10 h-10 rounded-[11px] bg-blue-700 grid place-items-center text-white shadow-md flex-shrink-0">
-                                <Activity size={22} aria-hidden="true" />
+                            <span className="w-8 h-8 rounded-lg bg-blue-600 grid place-items-center text-white flex-shrink-0">
+                                <Activity size={18} strokeWidth={1.5} aria-hidden="true" />
                             </span>
-                            <div className="hidden sm:block">
-                                <h1 className="text-sm lg:text-base font-extrabold text-white tracking-tight leading-none">Label Flow</h1>
-                                <p className="text-[11px] text-slate-400 font-normal leading-tight mt-1">Proses label otomatis</p>
-                            </div>
+                            <span className="hidden sm:inline text-[15px] font-semibold text-[#171717] tracking-tight leading-none">
+                                Label Flow
+                            </span>
                         </div>
 
                         {/* Active Warehouse Switcher / Badge */}
                         {accessibleWarehouses.length > 1 ? (
-                            <div className="hidden sm:flex items-center gap-2 h-10 px-3.5 rounded-[10px] border border-[#243252] bg-[#111B33] text-sm font-semibold shadow-inner flex-shrink-0 hover:border-blue-400 transition-colors" title="Pilih Gudang Aktif">
-                                <Building2 size={16} className="text-blue-300" aria-hidden="true" />
+                            <div
+                                className="hidden sm:flex items-center gap-2 h-9 px-3 rounded-lg border border-[#171717]/10 bg-[#FAFAFA] hover:border-[#171717]/20 text-[13px] font-medium text-[#171717] flex-shrink-0 transition-colors duration-150"
+                                title="Pilih Gudang Aktif"
+                            >
+                                <Building2 size={16} strokeWidth={1.5} className="text-[#525252] shrink-0" aria-hidden="true" />
                                 <select
                                     value={activeWarehouseId || ''}
                                     onChange={(e) => handleSelectWarehouse(e.target.value)}
-                                    className="bg-transparent text-white font-bold text-xs border-none outline-none cursor-pointer focus:ring-0 py-0 pr-2"
+                                    className="bg-transparent text-[#171717] font-medium text-[13px] border-none outline-none cursor-pointer focus:ring-0 py-0 pr-1"
                                 >
                                     {accessibleWarehouses.map(w => (
-                                        <option key={w.id} value={w.id} className="bg-slate-900 text-white font-medium">
+                                        <option key={w.id} value={w.id} className="bg-white text-[#171717]">
                                             {w.name}
                                         </option>
                                     ))}
                                 </select>
                             </div>
                         ) : accessibleWarehouses.length === 1 ? (
-                            <div className="hidden sm:flex items-center gap-2 h-10 px-3.5 rounded-[10px] border border-[#243252] bg-[#111B33] text-sm font-semibold text-white select-none shadow-inner flex-shrink-0" title="Gudang aktif untuk akun ini">
-                                <Building2 size={16} className="text-blue-300" aria-hidden="true" />
+                            <div
+                                className="hidden sm:flex items-center gap-2 h-9 px-3 rounded-lg border border-[#171717]/10 bg-[#FAFAFA] text-[13px] font-medium text-[#171717] select-none flex-shrink-0"
+                                title="Gudang aktif untuk akun ini"
+                            >
+                                <Building2 size={16} strokeWidth={1.5} className="text-[#525252] shrink-0" aria-hidden="true" />
                                 <span className="truncate max-w-[140px]">{accessibleWarehouses[0].name}</span>
                             </div>
                         ) : null}
 
                         {/* DB Mode Toggle (Desktop) */}
                         <div
-                            className="hidden md:flex items-center p-1 rounded-[10px] border border-[#243252] bg-[#111B33] cursor-pointer select-none flex-shrink-0"
+                            className="hidden md:flex items-center h-9 p-1 rounded-lg border border-[#171717]/10 bg-[#F4F4F5] cursor-pointer select-none flex-shrink-0 gap-0.5"
                             onClick={() => handleDbSwitchClick(dbMode === 'cloud' ? 'local' : 'cloud')}
                             title={dbMode === 'cloud' ? "Mode Cloud: Cek Supabase (Prioritas) -> Local" : "Mode Local: Cek Local DB Saja"}
                         >
                             <button
                                 type="button"
-                                className={`h-8 px-3 rounded-lg text-xs font-bold uppercase tracking-wide transition-colors ${
-                                    dbMode === 'cloud' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white'
+                                className={`h-7 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                                    dbMode === 'cloud'
+                                        ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                        : 'text-[#737373] hover:text-[#171717]'
                                 }`}
                             >
-                                Cloud
+                                <span
+                                    className={`w-1.5 h-1.5 rounded-full ${dbMode === 'cloud' ? 'bg-blue-600' : 'bg-transparent'}`}
+                                    aria-hidden="true"
+                                />
+                                <span>Cloud</span>
                             </button>
                             <button
                                 type="button"
-                                className={`h-8 px-3 rounded-lg text-xs font-bold uppercase tracking-wide transition-colors ${
-                                    dbMode === 'local' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-300 hover:text-white'
+                                className={`h-7 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                                    dbMode === 'local'
+                                        ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                        : 'text-[#737373] hover:text-[#171717]'
                                 }`}
                             >
-                                Local
+                                <span
+                                    className={`w-1.5 h-1.5 rounded-full ${dbMode === 'local' ? 'bg-[#16A34A]' : 'bg-transparent'}`}
+                                    aria-hidden="true"
+                                />
+                                <span>Local</span>
                             </button>
                         </div>
                     </div>
 
-                    {/* Right: Desktop Navigation + Notification + Profile */}
-                    <div className="hidden lg:flex items-center gap-3 xl:gap-5 flex-nowrap min-w-0">
-                        {/* Nav links */}
-                        <nav aria-label="Menu utama" className="flex items-center gap-1 xl:gap-2 flex-nowrap overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] py-1">
+                    {/* Right: Desktop Navigation + Profile */}
+                    <div className="hidden lg:flex items-center gap-4 flex-nowrap min-w-0">
+                        <nav
+                            aria-label="Menu utama"
+                            className="flex items-center gap-1 flex-nowrap overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+                        >
                             {menuOrder.filter(menuId => {
                                 if (menuId === 'bulkUploadQueue') return devMode;
                                 if (hiddenMenus.includes(menuId)) return false;
@@ -4278,38 +4297,31 @@ const App: React.FC = () => {
                                     <a
                                         key={menuId}
                                         href={`?menu=${menuId}`}
-                                        onClick={(e) => { 
-                                            e.preventDefault(); 
-                                            setActiveMenu(menuId as any); 
-                                            if (menuId === 'history') setHistoryKey(prev => prev + 1); 
-                                            window.history.pushState({}, '', `?menu=${menuId}`); 
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            setActiveMenu(menuId as any);
+                                            if (menuId === 'history') setHistoryKey(prev => prev + 1);
+                                            window.history.pushState({}, '', `?menu=${menuId}`);
                                         }}
-                                        className={`h-10 px-3.5 rounded-lg text-[14.5px] font-semibold transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                                            isActive 
-                                                ? 'bg-white/10 text-white shadow-[inset_0_-2px_0_#3B82F6]' 
-                                                : 'text-slate-300 hover:text-white hover:bg-white/5'
+                                        className={`relative h-9 px-3 rounded-lg text-[14px] transition-colors duration-150 whitespace-nowrap flex items-center outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/25 ${
+                                            isActive
+                                                ? 'bg-blue-50/80 text-blue-700 font-medium'
+                                                : 'text-[#525252] font-normal hover:text-[#171717] hover:bg-[#FAFAFA]'
                                         }`}
                                     >
                                         <span>{def.label}</span>
+                                        {isActive && (
+                                            <span
+                                                aria-hidden="true"
+                                                className="pointer-events-none absolute inset-x-2.5 bottom-0.5 h-[2px] rounded-full bg-blue-600"
+                                            />
+                                        )}
                                     </a>
                                 );
                             })}
                         </nav>
 
-                        {/* Right notification bell + User Profile */}
-                        <div className="flex items-center gap-2 pl-3 border-l border-slate-800 flex-shrink-0">
-                            {/* Notification Bell */}
-                            <button
-                                type="button"
-                                aria-label="Notifikasi"
-                                onClick={() => {}}
-                                className="relative w-11 h-11 grid place-items-center rounded-full text-slate-300 hover:bg-white/5 hover:text-white transition-colors flex-shrink-0"
-                            >
-                                <LucideBell size={20} aria-hidden="true" />
-                                <span className="absolute top-2.5 right-3 w-2 h-2 rounded-full bg-red-500 ring-2 ring-[#0B1224]" />
-                            </button>
-
-                            {/* User Profile Menu */}
+                        <div className="pl-3 border-l border-[#171717]/10 flex-shrink-0">
                             <ProfilMenu
                                 user={user}
                                 onLogout={handleLogout}
@@ -4323,155 +4335,158 @@ const App: React.FC = () => {
 
                     {/* Mobile Controls Right (< lg) */}
                     <div className="flex items-center gap-2 lg:hidden">
-                        {/* Compact Gudang Icon/Badge on mobile header if available */}
                         {accessibleWarehouses.length > 0 && (
-                            <div className="flex sm:hidden items-center gap-1 px-2 py-1 rounded-lg bg-[#131b2e] border border-blue-500/30 text-[10px] text-blue-400 font-bold max-w-[120px] truncate">
-                                <span>🏢</span>
+                            <div className="flex sm:hidden items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#FAFAFA] border border-[#171717]/10 text-[12px] text-[#171717] font-medium max-w-[136px] truncate">
+                                <Building2 size={14} strokeWidth={1.5} className="text-[#525252] shrink-0" aria-hidden="true" />
                                 <span className="truncate">{warehouses.find(w => w.id === activeWarehouseId)?.name || 'Gudang'}</span>
                             </div>
                         )}
 
-                        {/* Mobile Hamburger Button */}
                         <button
+                            type="button"
                             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                            className="p-2 rounded-lg transition-colors touch-manipulation min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/60"
+                            className="w-9 h-9 rounded-lg border border-[#171717]/10 bg-white hover:bg-[#FAFAFA] flex items-center justify-center text-[#525252] hover:text-[#171717] transition-colors duration-150 touch-manipulation"
                             aria-label="Toggle menu"
                         >
                             {mobileMenuOpen ? (
-                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        ) : (
-                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                            </svg>
-                        )}
-                    </button>
+                                <LucideX size={18} strokeWidth={1.5} aria-hidden="true" />
+                            ) : (
+                                <Menu size={18} strokeWidth={1.5} aria-hidden="true" />
+                            )}
+                        </button>
+                    </div>
                 </div>
-            </div>
 
-            {/* Mobile Menu Drawer - Slide in from right */}
-            {mobileMenuOpen && (
+                {/* Mobile Menu Drawer */}
+                {mobileMenuOpen && (
                     <div className="lg:hidden fixed inset-0 z-50" onClick={() => setMobileMenuOpen(false)}>
-                        <div className="absolute inset-0 bg-black bg-opacity-50" />
+                        <div className="absolute inset-0 bg-[#171717]/40 backdrop-blur-xs" />
                         <div
-                            className="absolute right-0 top-0 h-full w-72 overflow-y-auto"
-                            style={{backgroundColor: '#0f172a', borderLeft: '1px solid #1e293b', boxShadow: '-8px 0 30px rgba(0,0,0,0.5)'}}
+                            className="absolute right-0 top-0 h-full w-72 overflow-y-auto bg-white border-l border-[#171717]/10 shadow-[0_8px_32px_rgba(0,0,0,0.12)]"
                             onClick={(e) => e.stopPropagation()}
                         >
                             {/* Mobile Menu Header */}
-                            <div className="p-4 flex items-center justify-between" style={{borderBottom: '1px solid #1e293b'}}>
+                            <div className="h-16 px-4 flex items-center justify-between border-b border-[#171717]/10">
                                 <div className="flex items-center gap-2.5">
-                                    <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{background: 'linear-gradient(135deg, #2563eb, #6366f1)'}}>
-                                        <FiActivity className="w-4 h-4 text-white" />
-                                    </div>
-                                    <h2 className="font-bold" style={{color: '#f1f5f9'}}>Menu</h2>
+                                    <span className="w-8 h-8 rounded-lg bg-blue-600 grid place-items-center text-white">
+                                        <Activity size={18} strokeWidth={1.5} aria-hidden="true" />
+                                    </span>
+                                    <h2 className="text-[15px] font-semibold text-[#171717]">Menu</h2>
                                 </div>
                                 <button
+                                    type="button"
                                     onClick={() => setMobileMenuOpen(false)}
-                                    className="p-2 rounded-lg transition-colors touch-manipulation"
-                                    style={{color: '#64748b'}}
-                                    onMouseEnter={e => (e.currentTarget.style.backgroundColor = '#1e293b')}
-                                    onMouseLeave={e => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                    aria-label="Tutup menu"
+                                    className="w-8 h-8 rounded-lg text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] flex items-center justify-center transition-colors duration-150"
                                 >
-                                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                    </svg>
+                                    <LucideX size={18} strokeWidth={1.5} aria-hidden="true" />
                                 </button>
                             </div>
 
                             {/* Mobile Menu Items */}
-                            <nav className="p-3">
+                            <nav className="p-4 space-y-4">
                                 {/* Warehouse Switcher (Mobile) */}
                                 {accessibleWarehouses.length > 0 && (
-                                    <div className="mb-3 pb-3" style={{borderBottom: '1px solid #1e293b'}}>
-                                        <p className="text-xs font-semibold uppercase tracking-wider mb-2 px-1" style={{color: '#475569'}}>Gudang Aktif</p>
+                                    <div className="pb-4 border-b border-[#171717]/10">
+                                        <p className="text-[12px] font-medium text-[#737373] mb-2">Gudang aktif</p>
                                         {accessibleWarehouses.length > 1 ? (
                                             <select
                                                 value={activeWarehouseId || ''}
                                                 onChange={(e) => handleSelectWarehouse(e.target.value)}
-                                                className="w-full p-2.5 rounded-xl text-xs font-bold bg-[#1e293b] text-white border border-blue-500/40 outline-none"
+                                                className="w-full h-10 px-3 rounded-lg text-[13px] font-medium bg-[#FAFAFA] text-[#171717] border border-[#171717]/12 outline-none"
                                             >
                                                 {accessibleWarehouses.map(w => (
-                                                    <option key={w.id} value={w.id} className="bg-slate-900 text-white">
+                                                    <option key={w.id} value={w.id}>
                                                         {w.name}
                                                     </option>
                                                 ))}
                                             </select>
                                         ) : (
-                                            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#1e293b] border border-slate-800 text-xs font-bold text-blue-400">
-                                                <span>🏢</span>
-                                                <span>{accessibleWarehouses[0].name}</span>
+                                            <div className="flex items-center gap-2 h-10 px-3 rounded-lg bg-[#FAFAFA] border border-[#171717]/10 text-[13px] font-medium text-[#171717]">
+                                                <Building2 size={16} strokeWidth={1.5} className="text-[#525252] shrink-0" aria-hidden="true" />
+                                                <span className="truncate">{accessibleWarehouses[0].name}</span>
                                             </div>
                                         )}
                                     </div>
                                 )}
 
                                 {/* DB Mode Toggle (Mobile) */}
-                                <div className="mb-3 pb-3" style={{borderBottom: '1px solid #1e293b'}}>
-                                    <p className="text-xs font-semibold uppercase tracking-wider mb-2 px-1" style={{color: '#475569'}}>Database Mode</p>
+                                <div className="pb-4 border-b border-[#171717]/10">
+                                    <p className="text-[12px] font-medium text-[#737373] mb-2">Mode database</p>
                                     <div
-                                        className="flex items-center gap-1 p-1 rounded-xl cursor-pointer select-none"
-                                        style={{backgroundColor: '#1e293b', border: '1px solid #334155'}}
+                                        className="flex items-center gap-1 p-1 rounded-lg bg-[#F4F4F5] border border-[#171717]/10 cursor-pointer select-none"
                                         onClick={() => handleDbSwitchClick(dbMode === 'cloud' ? 'local' : 'cloud')}
                                     >
-                                        <div className="flex items-center justify-center gap-1.5 flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-all duration-200"
-                                            style={dbMode === 'cloud' ? {backgroundColor: '#2563eb', color: 'white', boxShadow: '0 1px 3px rgba(37,99,235,0.4)'} : {color: '#64748b'}}>
-                                            <FiGlobe className="w-3.5 h-3.5" />
-                                            Cloud
+                                        <div
+                                            className={`flex items-center justify-center gap-1.5 flex-1 h-8 rounded-md text-[12px] font-medium transition-colors duration-150 ${
+                                                dbMode === 'cloud'
+                                                    ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                                    : 'text-[#737373]'
+                                            }`}
+                                        >
+                                            <span className={`w-1.5 h-1.5 rounded-full ${dbMode === 'cloud' ? 'bg-blue-600' : 'bg-transparent'}`} />
+                                            <span>Cloud</span>
                                         </div>
-                                        <div className="flex items-center justify-center gap-1.5 flex-1 px-3 py-2 rounded-lg text-xs font-bold transition-all duration-200"
-                                            style={dbMode === 'local' ? {backgroundColor: '#059669', color: 'white', boxShadow: '0 1px 3px rgba(5,150,105,0.4)'} : {color: '#64748b'}}>
-                                            <FiDatabase className="w-3.5 h-3.5" />
-                                            Local
+                                        <div
+                                            className={`flex items-center justify-center gap-1.5 flex-1 h-8 rounded-md text-[12px] font-medium transition-colors duration-150 ${
+                                                dbMode === 'local'
+                                                    ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                                    : 'text-[#737373]'
+                                            }`}
+                                        >
+                                            <span className={`w-1.5 h-1.5 rounded-full ${dbMode === 'local' ? 'bg-[#16A34A]' : 'bg-transparent'}`} />
+                                            <span>Local</span>
                                         </div>
                                     </div>
                                 </div>
 
-                                {menuOrder.filter(menuId => {
-                                    if (menuId === 'bulkUploadQueue') return devMode;
-                                    if (hiddenMenus.includes(menuId)) return false;
-                                    if (menuId === 'profil') return false;
-                                    if (!MENU_DEFINITIONS[menuId]) return false;
-                                    if (menuId === 'admin' && !(user?.role === 'main' || user?.role === 'admin' || user?.role === 'developer')) return false;
-                                    return true;
-                                }).map(menuId => {
-                                    const def = MENU_DEFINITIONS[menuId];
-                                    const Icon = def.icon || FiLayout; // fallback icon
+                                {/* Navigation list */}
+                                <div className="space-y-1">
+                                    {menuOrder.filter(menuId => {
+                                        if (menuId === 'bulkUploadQueue') return devMode;
+                                        if (hiddenMenus.includes(menuId)) return false;
+                                        if (menuId === 'profil') return false;
+                                        if (!MENU_DEFINITIONS[menuId]) return false;
+                                        if (menuId === 'admin' && !(user?.role === 'main' || user?.role === 'admin' || user?.role === 'developer')) return false;
+                                        return true;
+                                    }).map(menuId => {
+                                        const def = MENU_DEFINITIONS[menuId];
+                                        const Icon = def.icon || LayoutGrid;
+                                        const isActive = activeMenu === menuId;
 
-                                    return (
-                                        <a
-                                            key={menuId}
-                                            href={`?menu=${menuId}`}
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                setActiveMenu(menuId as any);
-                                                if (menuId === 'history') setHistoryKey(prev => prev + 1);
-                                                window.history.pushState({}, '', `?menu=${menuId}`);
-                                                setMobileMenuOpen(false);
-                                            }}
-                                            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-all min-h-[44px]"
-                                            style={activeMenu === menuId
-                                                ? {backgroundColor: '#1e40af', color: 'white'}
-                                                : {color: '#94a3b8'}}
-                                            onMouseEnter={e => { if (activeMenu !== menuId) (e.currentTarget as HTMLElement).style.cssText += ';background-color:#1e293b;color:#e2e8f0'; }}
-                                            onMouseLeave={e => { if (activeMenu !== menuId) { (e.currentTarget as HTMLElement).style.backgroundColor = ''; (e.currentTarget as HTMLElement).style.color = '#94a3b8'; } }}
-                                        >
-                                            <Icon className="w-5 h-5" />
-                                            {def.label}
-                                        </a>
-                                    );
-                                })}
+                                        return (
+                                            <a
+                                                key={menuId}
+                                                href={`?menu=${menuId}`}
+                                                onClick={(e) => {
+                                                    e.preventDefault();
+                                                    setActiveMenu(menuId as any);
+                                                    if (menuId === 'history') setHistoryKey(prev => prev + 1);
+                                                    window.history.pushState({}, '', `?menu=${menuId}`);
+                                                    setMobileMenuOpen(false);
+                                                }}
+                                                className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${
+                                                    isActive
+                                                        ? 'bg-[#F4F4F5] text-[#171717] font-medium'
+                                                        : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
+                                                }`}
+                                            >
+                                                <Icon className="w-4 h-4 text-[#737373] shrink-0" />
+                                                <span>{def.label}</span>
+                                            </a>
+                                        );
+                                    })}
+                                </div>
 
                                 {/* Profil & Settings (Mobile) */}
-                                <div className="mt-2 pt-3" style={{borderTop: '1px solid #1e293b'}}>
-                                    <div className="flex items-center gap-3 mb-3 px-1 py-2 rounded-xl" style={{backgroundColor: '#1e293b'}}>
-                                        <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0" style={{background: 'linear-gradient(135deg, #2563eb, #6366f1)'}}>
-                                            <FiUser className="w-4 h-4 text-white" />
-                                        </div>
+                                <div className="pt-4 border-t border-[#171717]/10 space-y-1">
+                                    <div className="flex items-center gap-3 mb-3 px-3 py-2.5 rounded-lg bg-[#FAFAFA] border border-[#171717]/8">
+                                        <span className="w-8 h-8 rounded-md bg-blue-600 flex items-center justify-center flex-shrink-0 text-white">
+                                            <LucideUser size={16} strokeWidth={1.5} aria-hidden="true" />
+                                        </span>
                                         <div className="min-w-0">
-                                            <p className="text-sm font-semibold truncate" style={{color: '#f1f5f9'}}>{user?.full_name || user?.username}</p>
-                                            <p className="text-[10px] uppercase font-bold tracking-wider" style={{color: '#475569'}}>{user?.role}</p>
+                                            <p className="text-[13px] font-medium text-[#171717] truncate">{user?.full_name || user?.username}</p>
+                                            <p className="text-[11px] text-[#737373] capitalize">{user?.role}</p>
                                         </div>
                                     </div>
 
@@ -4483,13 +4498,14 @@ const App: React.FC = () => {
                                             window.history.pushState({}, '', '?menu=profil');
                                             setMobileMenuOpen(false);
                                         }}
-                                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-all min-h-[44px] mb-1"
-                                        style={activeMenu === 'profil' ? {backgroundColor: '#1e40af', color: 'white'} : {color: '#94a3b8'}}
-                                        onMouseEnter={e => { if (activeMenu !== 'profil') (e.currentTarget as HTMLElement).style.cssText += ';background-color:#1e293b;color:#e2e8f0'; }}
-                                        onMouseLeave={e => { if (activeMenu !== 'profil') { (e.currentTarget as HTMLElement).style.backgroundColor = ''; (e.currentTarget as HTMLElement).style.color = '#94a3b8'; } }}
+                                        className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${
+                                            activeMenu === 'profil'
+                                                ? 'bg-[#F4F4F5] text-[#171717] font-medium'
+                                                : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
+                                        }`}
                                     >
-                                        <FiUser className="w-4 h-4" />
-                                        Profil Saya
+                                        <LucideUser size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
+                                        <span>Profil Saya</span>
                                     </a>
                                     <a
                                         href="?menu=settings"
@@ -4499,13 +4515,14 @@ const App: React.FC = () => {
                                             window.history.pushState({}, '', '?menu=settings');
                                             setMobileMenuOpen(false);
                                         }}
-                                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-all min-h-[44px]"
-                                        style={activeMenu === 'settings' ? {backgroundColor: '#1e40af', color: 'white'} : {color: '#94a3b8'}}
-                                        onMouseEnter={e => { if (activeMenu !== 'settings') (e.currentTarget as HTMLElement).style.cssText += ';background-color:#1e293b;color:#e2e8f0'; }}
-                                        onMouseLeave={e => { if (activeMenu !== 'settings') { (e.currentTarget as HTMLElement).style.backgroundColor = ''; (e.currentTarget as HTMLElement).style.color = '#94a3b8'; } }}
+                                        className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${
+                                            activeMenu === 'settings'
+                                                ? 'bg-[#F4F4F5] text-[#171717] font-medium'
+                                                : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
+                                        }`}
                                     >
-                                        <FiSettings className="w-4 h-4" />
-                                        Pengaturan
+                                        <LucideSettings size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
+                                        <span>Pengaturan</span>
                                     </a>
                                 </div>
                             </nav>
@@ -5193,398 +5210,420 @@ const App: React.FC = () => {
                         </div>
                     </div>
                 ) : (activeMenu === 'uploadTest' || activeMenu === 'uploadTestMsku') ? (
-                    <div className="space-y-6 animate-in fade-in duration-300">
-                        {/* Ultra Premium Header Banner */}
-                        <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white rounded-3xl p-6 lg:p-8 shadow-xl shadow-slate-900/15 border border-slate-800/80 relative overflow-hidden">
-                            {/* Decorative Glowing Orbs */}
-                            <div className="absolute -top-12 -right-12 w-48 h-48 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-                            <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                                <div className="flex items-start md:items-center gap-6">
-                                    <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 text-blue-300 shadow-xl shadow-blue-500/20 flex-shrink-0 mr-1">
-                                        <FiUploadCloud className="w-7 h-7 text-white" />
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center gap-3">
-                                            <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-                                                {activeMenu === 'uploadTestMsku' ? 'Upload Label (+ Total MSKU)' : 'Upload Label'}
-                                            </h2>
-                                            <span className="bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-sm">
-                                                Versi 2.4
-                                            </span>
-                                        </div>
-                                        <p className="text-xs lg:text-sm font-medium text-slate-300 mt-1">
-                                            {activeMenu === 'uploadTestMsku' ? 'Upload Label dengan ekstra halaman rekap Total MSKU' : 'Halaman uji coba sistem (cloned from Upload 2)'}
-                                        </p>
-                                    </div>
+                    <div className="space-y-6">
+                        {/* Header Halaman + Status Kesiapan Batch */}
+                        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
+                            <div>
+                                <div className="inline-flex items-center gap-2 mb-1.5">
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                                        {activeMenu === 'uploadTestMsku' ? 'Batch + Rekap MSKU' : 'Batch Label'}
+                                    </span>
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#737373]">
+                                        3 langkah pemrosesan
+                                    </span>
                                 </div>
-
-                                <button 
-                                    onClick={() => showToast('Gunakan file Excel Ginee & PDF label pengiriman.')}
-                                    className="bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white text-xs font-bold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer group"
-                                >
-                                    <FiBookOpen className="w-4 h-4 text-blue-400 group-hover:scale-110 transition-transform" />
-                                    <span>Panduan Upload</span>
-                                </button>
+                                <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#171717]">
+                                    {activeMenu === 'uploadTestMsku' ? 'Upload Label (+ Total MSKU)' : 'Upload Label'}
+                                </h1>
+                                <p className="mt-1 text-[14px] text-[#525252]">
+                                    {activeMenu === 'uploadTestMsku'
+                                        ? 'Cocokkan Excel Ginee dengan PDF resi beserta halaman rekap Total MSKU'
+                                        : 'Cocokkan ekspor pesanan Ginee dengan file PDF resi asli untuk dicetak sesuai kode rak gudang'}
+                                </p>
                             </div>
 
-                            {/* Sub Description inside header */}
-                            <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300 font-normal">
-                                <span>Upload file Excel Ginee dan PDF label pengiriman untuk diproses otomatis secara presisi.</span>
-                                <span className="hidden sm:inline-block text-[11px] text-blue-400 font-medium">⚡ Resi matched & split otomatis</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center gap-1.5 bg-white border border-[#171717]/10 rounded-lg px-2.5 py-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] font-['IBM_Plex_Mono',monospace] text-[11px]">
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${testExcelFile ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#F4F4F5] text-[#737373]'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${testExcelFile ? 'bg-[#16A34A]' : 'bg-[#A3A3A3]'}`} />
+                                        01 Excel
+                                    </span>
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${testPdfFiles.length > 0 ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#F4F4F5] text-[#737373]'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${testPdfFiles.length > 0 ? 'bg-[#16A34A]' : 'bg-[#A3A3A3]'}`} />
+                                        02 PDF ({testPdfFiles.length})
+                                    </span>
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${pickerName.trim() ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#F4F4F5] text-[#737373]'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${pickerName.trim() ? 'bg-[#16A34A]' : 'bg-[#A3A3A3]'}`} />
+                                        03 Picker
+                                    </span>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => showToast('Gunakan file Excel Ginee (template Berdasarkan Produk) & PDF resi asli.')}
+                                    className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+                                >
+                                    <BookOpen size={15} strokeWidth={1.5} className="text-blue-600" aria-hidden="true" />
+                                    <span>Panduan format</span>
+                                </button>
                             </div>
                         </div>
 
-                        {/* Lock Warning */}
+                        {/* Lock Banner */}
                         {testIsLocked && (
-                            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between text-xs font-medium text-amber-900 shadow-sm">
-                                <span className="flex items-center gap-2">
-                                    <FiCheckCircle className="w-4 h-4 text-amber-600" />
-                                    Proses selesai. Klik Reset untuk memulai upload baru.
+                            <div className="rounded-xl border border-[#D97706]/30 bg-[#FFFBEB] px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#171717]">
+                                <span className="inline-flex items-center gap-2 font-medium">
+                                    <LucideCheckCircle2 size={16} strokeWidth={1.5} className="text-[#B45309] shrink-0" aria-hidden="true" />
+                                    <span>Proses selesai. Reset formulir terlebih dahulu untuk mengunggah batch baru</span>
                                 </span>
                                 <button
+                                    type="button"
                                     onClick={resetTestForm}
-                                    className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold cursor-pointer transition-colors shadow-sm"
+                                    className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#2E2E2E] text-white text-[13px] font-medium cursor-pointer transition-colors duration-150"
                                 >
-                                    Reset Form
+                                    Reset form
                                 </button>
                             </div>
                         )}
 
-                        {/* 2 Column Upload Cards Grid - Perfectly Aligned Heights */}
+                        {/* 2-Column Upload Cards */}
                         <div className={`grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch ${testIsLocked ? 'opacity-50 pointer-events-none' : ''}`}>
-                            {/* Card 1: File Excel Ginee */}
-                            <section className="bg-white rounded-3xl border border-slate-200/80 shadow-lg shadow-slate-200/40 p-6 flex flex-col justify-between hover:shadow-xl hover:border-emerald-300/80 transition-all duration-300 group h-full">
-                                <div className="flex flex-col h-full justify-between">
-                                    <div>
-                                        <div className="flex items-center justify-between mb-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 shadow-sm group-hover:scale-105 transition-transform">
-                                                    <FaFileExcel className="w-5 h-5 text-emerald-600" />
-                                                </div>
-                                                <div>
-                                                    <h3 className="text-base font-extrabold text-slate-800">File Excel Ginee</h3>
-                                                    <p className="text-[11px] text-slate-500">Format data pesanan Ginee</p>
-                                                </div>
-                                            </div>
-                                            <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-extrabold px-3 py-1 rounded-xl shadow-xs">.xlsx</span>
-                                        </div>
-
-                                        {/* Red Alert Note */}
-                                        <div className="bg-gradient-to-r from-red-50 to-rose-50 border border-red-200/80 rounded-2xl p-4 mb-4 flex items-start gap-3 text-red-600 shadow-xs">
-                                            <FiAlertTriangle className="w-4.5 h-4.5 text-red-600 flex-shrink-0 mt-0.5 animate-bounce" />
-                                            <div>
-                                                <p className="text-[11px] font-black uppercase tracking-wide text-red-700 mb-0.5">PERHATIAN: FORMAT EXPORT GINEE</p>
-                                                <p className="text-[11px] text-red-600 font-medium leading-relaxed">
-                                                    Ekspor file dari Ginee menggunakan opsi <span className="font-bold underline decoration-red-300">"Berdasarkan Produk (Baris terpisah untuk pesanan dengan beberapa produk di dalamnya)"</span> dengan template default.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="mt-auto">
-                                        <FileDropzone
-                                            label="Excel Ginee (.xlsx)"
-                                            accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                            onFilesSelected={handleTestExcelSelect}
-                                            selectedFileCount={testExcelFile ? 1 : 0}
-                                            icon={<FaFileExcel className="w-9 h-9 text-emerald-500" />}
-                                        />
-                                    </div>
-                                </div>
-                            </section>
-
-                            {/* Card 2: File PDF Labels */}
-                            <section className="bg-white rounded-3xl border border-slate-200/80 shadow-lg shadow-slate-200/40 p-6 flex flex-col justify-between hover:shadow-xl hover:border-rose-300/80 transition-all duration-300 group h-full">
-                                <div className="flex flex-col h-full justify-between">
-                                    <div>
-                                        <div className="flex items-center justify-between mb-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100 shadow-sm group-hover:scale-105 transition-transform">
-                                                    <FaFilePdf className="w-5 h-5 text-rose-600" />
-                                                </div>
-                                                <div>
-                                                    <h3 className="text-base font-extrabold text-slate-800">File PDF Labels</h3>
-                                                    <p className="text-[11px] text-slate-500">Label resi cetakan PDF</p>
-                                                </div>
-                                            </div>
-                                            <span className="bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-extrabold px-3 py-1 rounded-xl shadow-xs">.pdf</span>
-                                        </div>
-
-                                        {/* Info Alert Note */}
-                                        <div className="bg-gradient-to-r from-indigo-50 to-violet-50 border border-indigo-200/80 rounded-2xl p-4 mb-4 flex items-start gap-3 text-indigo-600 shadow-xs">
-                                            <FiInfo className="w-4.5 h-4.5 text-indigo-600 flex-shrink-0 mt-0.5 animate-pulse" />
-                                            <div>
-                                                <p className="text-[11px] font-black uppercase tracking-wide text-indigo-700 mb-0.5">TIPS: KUALITAS PDF LABELS</p>
-                                                <p className="text-[11px] text-indigo-600 font-medium leading-relaxed">
-                                                    Gunakan file PDF cetakan <span className="font-bold underline decoration-indigo-300">ASLI</span> hasil unduhan sistem. Jangan gunakan hasil scan atau gambar agar pemotongan resi berjalan akurat dan presisi sempurna.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="mt-auto">
-                                        <FileDropzone
-                                            label="Label Pengiriman (.pdf)"
-                                            accept=".pdf"
-                                            multiple={true}
-                                            onFilesSelected={handleTestPdfSelect}
-                                            selectedFileCount={testPdfFiles.length}
-                                            icon={<FaFilePdf className="w-10 h-10 text-rose-500" />}
-                                        />
-                                    </div>
-                                </div>
-                            </section>
-                        </div>
-
-                        {/* Tips Banner Row */}
-                        <div className="bg-gradient-to-r from-blue-50 via-indigo-50/70 to-sky-50 border border-blue-200/70 rounded-2xl p-4 flex items-center justify-between text-blue-950 shadow-sm">
-                            <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0 shadow-md shadow-blue-500/20">
-                                    <FiFileText className="w-4.5 h-4.5" />
-                                </div>
-                                <p className="text-xs font-medium text-slate-700">
-                                    <span className="font-bold text-blue-900">Tips Penting:</span> Pastikan data pada file Excel sudah benar sebelum diupload untuk mengoptimalkan keakuratan pencocokan resi.
-                                </p>
-                            </div>
-                            <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 bg-blue-100/80 px-2.5 py-1 rounded-lg">
-                                <FiZap className="w-3.5 h-3.5" /> 100% Otomatis
-                            </span>
-                        </div>
-
-                        {/* Ultra Premium MSKU Option Toggle Card */}
-                        <div 
-                            onClick={() => !testIsLocked && setIncludeGlobalMsku(!includeGlobalMsku)}
-                            className={`bg-white rounded-3xl border-2 ${includeGlobalMsku ? 'border-blue-500/80 ring-4 ring-blue-500/10 shadow-md' : 'border-slate-200/90 shadow-sm'} p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 hover:border-blue-400 hover:shadow-lg cursor-pointer select-none group ${testIsLocked ? 'opacity-50 pointer-events-none' : ''}`}
-                        >
-                            <div className="flex items-start sm:items-center gap-4">
-                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-transform group-hover:scale-105 flex-shrink-0 ${includeGlobalMsku ? 'bg-blue-50 text-blue-600 border-blue-200 shadow-sm' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>
-                                    <FiLayers className="w-6 h-6" />
-                                </div>
+                            {/* Card 1: Excel Ginee */}
+                            <section className="rounded-xl bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 flex flex-col justify-between">
                                 <div>
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors">
-                                            Sertakan Halaman Rekap Keseluruhan (+ Total MSKU)
+                                    <div className="flex items-center justify-between gap-3 mb-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="w-10 h-10 rounded-lg bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D] grid place-items-center shrink-0">
+                                                <FileSpreadsheet size={18} strokeWidth={1.5} aria-hidden="true" />
+                                            </span>
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold text-[#15803D]">01</span>
+                                                    <h2 className="text-[15px] font-semibold text-[#171717]">File Excel Ginee</h2>
+                                                </div>
+                                                <p className="text-[12px] text-[#737373]">Data pesanan &amp; daftar SKU</p>
+                                            </div>
+                                        </div>
+                                        <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#15803D] bg-[#ECFDF5] border border-[#16A34A]/20 px-2.5 py-1 rounded-md">
+                                            .xlsx
                                         </span>
                                     </div>
-                                    <p className="text-xs text-slate-500 font-medium mt-0.5 leading-relaxed">
-                                        Menambahkan halaman ekstra ringkasan total pesanan & rincian MSKU di bagian akhir PDF.
-                                    </p>
-                                </div>
-                            </div>
 
-                            {/* Right iOS Toggle Switch & Status Pill */}
-                            <div className="flex items-center gap-3 self-end sm:self-center flex-shrink-0">
-                                <span className={`text-[11px] font-extrabold px-3 py-1 rounded-full transition-colors ${includeGlobalMsku ? 'bg-blue-100 text-blue-700 border border-blue-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
-                                    {includeGlobalMsku ? '✓ AKTIF' : 'OFF'}
-                                </span>
-                                <div className={`w-14 h-8 rounded-full transition-colors duration-300 p-1 relative flex items-center ${includeGlobalMsku ? 'bg-blue-600 shadow-md shadow-blue-500/30' : 'bg-slate-300'}`}>
-                                    <div className={`w-6 h-6 rounded-full bg-white shadow-md transform transition-transform duration-300 ${includeGlobalMsku ? 'translate-x-6' : 'translate-x-0'}`} />
+                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#78350F]">
+                                        <AlertTriangle size={15} strokeWidth={1.5} className="text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>
+                                            Ekspor Ginee dengan opsi <span className="font-semibold text-[#451A03]">“Berdasarkan Produk (Baris terpisah)”</span> pada template default
+                                        </span>
+                                    </div>
                                 </div>
-                            </div>
+
+                                <FileDropzone
+                                    label="Excel Ginee (.xlsx)"
+                                    accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                    onFilesSelected={handleTestExcelSelect}
+                                    selectedFileCount={testExcelFile ? 1 : 0}
+                                    icon={<FileSpreadsheet size={22} strokeWidth={1.5} aria-hidden="true" />}
+                                    tone="emerald"
+                                />
+                            </section>
+
+                            {/* Card 2: PDF Labels */}
+                            <section className="rounded-xl bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 flex flex-col justify-between">
+                                <div>
+                                    <div className="flex items-center justify-between gap-3 mb-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="w-10 h-10 rounded-lg bg-[#FFF1F2] border border-[#E11D48]/20 text-[#BE123C] grid place-items-center shrink-0">
+                                                <LucideFileText size={18} strokeWidth={1.5} aria-hidden="true" />
+                                            </span>
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold text-[#BE123C]">02</span>
+                                                    <h2 className="text-[15px] font-semibold text-[#171717]">File PDF Resi</h2>
+                                                </div>
+                                                <p className="text-[12px] text-[#737373]">Label pengiriman asli marketplace</p>
+                                            </div>
+                                        </div>
+                                        <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#BE123C] bg-[#FFF1F2] border border-[#E11D48]/20 px-2.5 py-1 rounded-md">
+                                            .pdf
+                                        </span>
+                                    </div>
+
+                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-blue-600/70 bg-blue-50/50 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#334155]">
+                                        <LucideFileText size={15} strokeWidth={1.5} className="text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>
+                                            Gunakan PDF cetakan <span className="font-semibold text-[#171717]">asli</span> unduhan sistem (bukan hasil scan atau foto) agar pemotongan presisi
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <FileDropzone
+                                    label="Label Pengiriman (.pdf)"
+                                    accept=".pdf"
+                                    multiple={true}
+                                    onFilesSelected={handleTestPdfSelect}
+                                    selectedFileCount={testPdfFiles.length}
+                                    icon={<LucideFileText size={22} strokeWidth={1.5} aria-hidden="true" />}
+                                    tone="rose"
+                                />
+                            </section>
                         </div>
 
-                        {/* Action Control Panel - High Contrast Clear Border & Spacious Form */}
-                        <div className="mt-8 bg-white rounded-3xl border-2 border-slate-200 shadow-xl p-6 sm:p-8 lg:p-10 flex flex-col items-center">
-                            {(testStatus === ProcessStatus.IDLE || testStatus === ProcessStatus.ERROR) && !testIsLocked && (
-                                <div className="w-full max-w-lg flex flex-col items-center">
-                                    <div className="mb-6 w-full">
-                                        <label className="block text-xs font-black text-slate-800 mb-2.5 uppercase tracking-wider">
-                                            Nama Picker / Operator <span className="text-rose-500">*</span>
-                                        </label>
-                                        <div className="relative w-full">
-                                            <input
-                                                type="text"
-                                                value={pickerName}
-                                                onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        if (pickerName.trim()) {
+                        {/* Panel Kontrol: Step 03 Konfigurasi & Eksekusi */}
+                        <section className="rounded-xl bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden divide-y divide-[#171717]/8">
+                            <div className="px-6 py-3 bg-[#FAFAFA] flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                                        03
+                                    </span>
+                                    <span className="text-[13px] font-semibold text-[#171717]">Konfigurasi batch &amp; eksekusi</span>
+                                </div>
+                                <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#525252] tabular-nums">
+                                    {`${(testExcelFile ? 1 : 0) + (testPdfFiles.length > 0 ? 1 : 0) + (pickerName.trim() ? 1 : 0)}/3 syarat siap`}
+                                </span>
+                            </div>
+
+                            {/* Opsi Tambahan MSKU */}
+                            <div
+                                onClick={() => !testIsLocked && setIncludeGlobalMsku(!includeGlobalMsku)}
+                                className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 ${
+                                    includeGlobalMsku ? 'bg-blue-50/40 hover:bg-blue-50/60' : 'hover:bg-[#FAFAFA]'
+                                } ${testIsLocked ? 'opacity-50 pointer-events-none' : ''}`}
+                            >
+                                <div className="flex items-start sm:items-center gap-3">
+                                    <span className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 border transition-colors duration-150 ${
+                                        includeGlobalMsku
+                                            ? 'bg-blue-600 border-blue-600 text-white'
+                                            : 'bg-[#FAFAFA] border-[#171717]/12 text-[#525252]'
+                                    }`}>
+                                        <Layers size={17} strokeWidth={1.5} aria-hidden="true" />
+                                    </span>
+                                    <div>
+                                        <p className="text-[14px] font-medium text-[#171717]">
+                                            Sertakan halaman rekap keseluruhan (+ Total MSKU)
+                                        </p>
+                                        <p className="text-[12px] text-[#525252]">
+                                            Menambahkan ringkasan total pesanan &amp; rincian MSKU di halaman akhir PDF
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-3 ml-auto">
+                                    <span className={`font-['IBM_Plex_Mono',monospace] text-[12px] font-medium ${includeGlobalMsku ? 'text-blue-700' : 'text-[#737373]'}`}>
+                                        {includeGlobalMsku ? 'Aktif' : 'Nonaktif'}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={includeGlobalMsku}
+                                        aria-label="Sertakan halaman rekap MSKU"
+                                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center ${
+                                            includeGlobalMsku ? 'bg-blue-600' : 'bg-[#171717]/20'
+                                        }`}
+                                    >
+                                        <span
+                                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                                                includeGlobalMsku ? 'translate-x-5' : 'translate-x-0'
+                                            }`}
+                                        />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Form Nama Picker & Aksi */}
+                            <div className="p-6">
+                                {(testStatus === ProcessStatus.IDLE || testStatus === ProcessStatus.ERROR) && !testIsLocked && (
+                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                                        <div className="md:col-span-7">
+                                            <label htmlFor="picker-name-test" className="block text-[13px] font-medium text-[#171717] mb-2">
+                                                Nama picker / operator <span className="text-[#DC2626]">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <input
+                                                    id="picker-name-test"
+                                                    type="text"
+                                                    value={pickerName}
+                                                    onChange={(e) => setPickerName(e.target.value.toUpperCase())}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter' && pickerName.trim()) {
                                                             startTestProcessing();
                                                         }
-                                                    }
-                                                }}
-                                                placeholder="Masukkan nama picker..."
-                                                className="w-full px-5 py-3.5 bg-slate-50/60 border-2 border-slate-300 rounded-2xl text-sm font-extrabold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-100 transition-all outline-none shadow-xs pr-12"
-                                                required
-                                            />
-                                            {pickerName && (
+                                                    }}
+                                                    placeholder="Contoh: SULAIMAN"
+                                                    className="w-full h-11 px-4 pr-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg text-[14px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
+                                                    required
+                                                />
+                                                {pickerName && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPickerName('')}
+                                                        aria-label="Hapus nama picker"
+                                                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150"
+                                                    >
+                                                        <LucideX size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="md:col-span-5">
+                                            <button
+                                                id="btn-process-test"
+                                                type="button"
+                                                onClick={() => startTestProcessing()}
+                                                disabled={!testExcelFile || testPdfFiles.length === 0 || !pickerName.trim()}
+                                                className={`w-full h-11 px-5 rounded-lg font-medium text-[14px] inline-flex items-center justify-center gap-2 transition-colors duration-150 ${
+                                                    !testExcelFile || testPdfFiles.length === 0 || !pickerName.trim()
+                                                        ? 'bg-[#E5E5E5] text-[#525252] border border-[#171717]/12 cursor-not-allowed'
+                                                        : 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer'
+                                                }`}
+                                            >
+                                                <span>Proses label pengiriman</span>
+                                                <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {(testStatus === ProcessStatus.UPLOADING || testStatus === ProcessStatus.PROCESSING) && (
+                                    <div className="flex items-center justify-center gap-2.5 py-2 text-[14px] text-[#525252]">
+                                        <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                                        <span>Sedang memproses label pengiriman…</span>
+                                    </div>
+                                )}
+
+                                {testStatus === ProcessStatus.COMPLETED && (
+                                    <div className="flex flex-col gap-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+                                            <span className="inline-flex items-center gap-2 text-[14px] font-medium text-[#15803D]">
+                                                <LucideCheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>PDF selesai diproses dan otomatis terunduh</span>
+                                            </span>
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <button
                                                     type="button"
-                                                    onClick={() => setPickerName('')}
-                                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 bg-slate-200/60 hover:bg-slate-300/80 rounded-full p-1 transition-colors focus:outline-none"
+                                                    onClick={resetTestForm}
+                                                    className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#FAFAFA] text-[#171717] text-[13px] font-medium transition-colors duration-150"
                                                 >
-                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
+                                                    Proses baru
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDownloadPackingList(
+                                                        testExcelFile?.name || 'unknown.xlsx',
+                                                        processingTime || new Date().toISOString(),
+                                                        lastProcessedPdfName || (testPdfFiles.length > 0 ? testPdfFiles[0].name.replace(/\.pdf$/i, '') : undefined)
+                                                    )}
+                                                    className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#2E2E2E] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150"
+                                                >
+                                                    <ClipboardList size={16} strokeWidth={1.5} aria-hidden="true" />
+                                                    <span>Packing List</span>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            {testProcessStats?.matched_with_awb && testProcessStats.matched_with_awb.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowMatchedModalTest(true)}
+                                                    className="h-9 px-4 rounded-lg bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#16A34A]/20 text-[#15803D] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums"
+                                                >
+                                                    <span>Lihat data berhasil ({testProcessStats.matched_with_awb.length})</span>
+                                                </button>
+                                            )}
+
+                                            {testUndoTimer > 0 && testLastHistoryId && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (window.confirm(`Apakah Anda yakin ingin membatalkan dan menghapus permanen data yang baru diproses?\n\nTindakan ini menghapus data dari history, database, dan folder backup server.\nWaktu tersisa: ${testUndoTimer} detik.`)) {
+                                                            setShowUndoPinModal(true);
+                                                        }
+                                                    }}
+                                                    disabled={testIsUndoing}
+                                                    className="h-9 px-4 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#DC2626]/20 text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums ml-auto"
+                                                >
+                                                    <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                    <span>{testIsUndoing ? 'Membatalkan…' : `Batalkan & hapus (${testUndoTimer}s)`}</span>
                                                 </button>
                                             )}
                                         </div>
                                     </div>
-
-                                    <button
-                                        id="btn-process-test"
-                                        onClick={() => startTestProcessing()}
-                                        disabled={!testExcelFile || testPdfFiles.length === 0 || !pickerName.trim()}
-                                        className={`w-full py-4 px-8 rounded-2xl font-extrabold text-base tracking-wide transition-all duration-300 flex items-center justify-center gap-3 shadow-lg cursor-pointer transform hover:-translate-y-0.5 ${(!testExcelFile || testPdfFiles.length === 0 || !pickerName.trim())
-                                            ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none border border-slate-200'
-                                            : 'bg-[rgb(var(--theme-600))] hover:bg-[rgb(var(--theme-700))] text-white shadow-[rgb(var(--theme-600))]/30 hover:shadow-xl hover:shadow-[rgb(var(--theme-600))]/40'
-                                            }`}
-                                    >
-                                        <FiZap className="w-5 h-5" />
-                                        <span>Proses Label Pengiriman</span>
-                                    </button>
-                                </div>
-                            )}
-
-                            {(testStatus === ProcessStatus.UPLOADING || testStatus === ProcessStatus.PROCESSING) && (
-                                <div className="flex items-center gap-2 text-gray-600 text-sm">
-                                    <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-                                    <span>Memproses...</span>
-                                </div>
-                            )}
-
-                            {testStatus === ProcessStatus.COMPLETED && (
-                                <div className="flex flex-col items-center gap-3">
-                                    <span className="text-green-600 font-medium">✓ Selesai! PDF sudah terdownload.</span>
-                                    <div className="flex gap-4">
-                                        <button
-                                            onClick={resetTestForm}
-                                            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium"
-                                        >
-                                            Proses Baru
-                                        </button>
-                                        <button
-                                            onClick={() => handleDownloadPackingList(
-                                                testExcelFile?.name || 'unknown.xlsx',
-                                                processingTime || new Date().toISOString(),
-                                                lastProcessedPdfName || (testPdfFiles.length > 0 ? testPdfFiles[0].name.replace(/\.pdf$/i, '') : undefined)
-                                            )}
-                                            className="px-4 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-sm font-medium flex items-center gap-2"
-                                        >
-                                            <FiClipboard className="w-4 h-4" />
-                                            Packing List
-                                        </button>
-                                    </div>
-
-                                    {/* Matched Data Result */}
-                                    {testProcessStats?.matched_with_awb && testProcessStats.matched_with_awb.length > 0 && (
-                                        <div className="mt-2 flex justify-center w-full">
-                                            <button 
-                                                onClick={() => setShowMatchedModalTest(true)}
-                                                className="w-full px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-2"
-                                            >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                                                </svg>
-                                                Lihat Data Resi & Pesanan Berhasil ({testProcessStats.matched_with_awb.length})
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    {/* Undo Button */}
-                                    {testUndoTimer > 0 && testLastHistoryId && (
-                                        <button
-                                            onClick={() => {
-                                                if (window.confirm(`⚠️ PERHATIAN!\n\nApakah Anda yakin ingin MEMBATALKAN dan MENGHAPUS PERMANEN data yang baru saja diproses?\n\nTindakan ini akan:\n✗ Menghapus data dari history\n✗ Menghapus data dari database\n✗ Menghapus folder backup di server\n✗ Tidak bisa dibatalkan\n\nWaktu tersisa: ${testUndoTimer} detik\n\nKlik OK untuk lanjut ke verifikasi PIN.`)) {
-                                                    setShowUndoPinModal(true);
-                                                }
-                                            }}
-                                            disabled={testIsUndoing}
-                                            className="w-full mt-6 px-4 py-2 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition-all animate-in fade-in slide-in-from-top-2"
-                                        >
-                                            {testIsUndoing ? (
-                                                <span>Membatalkan...</span>
-                                            ) : (
-                                                <>
-                                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
-                                                    </svg>
-                                                    Batalkan & Hapus Permanen ({testUndoTimer}s)
-                                                </>
-                                            )}
-                                        </button>
-                                    )}
-                                </div>
-                            )}
-                        </div>
+                                )}
+                            </div>
+                        </section>
 
                         {/* Progress */}
-                        <div className="max-w-xl mx-auto mt-4">
-                            <ProcessStatusView status={testStatus} progress={testProgress} error={testError} />
-                        </div>
+                        <ProcessStatusView status={testStatus} progress={testProgress} error={testError} />
 
                         {/* Results */}
                         {testProcessStats && (
-                            <div className="mt-8 bg-white border border-gray-200 rounded-lg p-5">
-                                <h3 className="text-sm font-medium text-gray-700 mb-4">Hasil Perbandingan</h3>
+                            <section className="bg-white border border-[#171717]/10 rounded-xl p-6 space-y-5">
+                                <h3 className="text-[15px] font-semibold text-[#171717]">Hasil perbandingan</h3>
 
                                 {/* Stats Grid */}
-                                <div className="grid grid-cols-5 gap-3">
-                                    <div className="text-center p-3 bg-gray-50 rounded-lg">
-                                        <div className="text-2xl font-bold text-green-600">{testProcessStats.matched_count}</div>
-                                        <div className="text-xs text-gray-500 mt-1">Match</div>
+                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                    <div className="p-3.5 bg-[#ECFDF5]/60 border border-[#16A34A]/20 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#15803D] tabular-nums">{testProcessStats.matched_count}</div>
+                                        <div className="text-[12px] font-medium text-[#15803D]/80 mt-1">Match</div>
                                     </div>
-                                    <div className="text-center p-3 bg-gray-50 rounded-lg" title="Halaman lanjutan">
-                                        <div className="text-2xl font-bold text-blue-600">{testProcessStats.continuation_count}</div>
-                                        <div className="text-xs text-gray-500 mt-1">Pretelan</div>
+                                    <div className="p-3.5 bg-[#FAFAFA] border border-[#171717]/10 rounded-lg" title="Halaman lanjutan">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#171717] tabular-nums">{testProcessStats.continuation_count}</div>
+                                        <div className="text-[12px] text-[#525252] mt-1">Pretelan</div>
                                     </div>
-                                    <div className="text-center p-3 bg-gray-50 rounded-lg" title="Duplikat asli">
-                                        <div className="text-2xl font-bold text-purple-600">{testProcessStats.duplicate_count}</div>
-                                        <div className="text-xs text-gray-500 mt-1">Duplikat</div>
+                                    <div className="p-3.5 bg-[#FAFAFA] border border-[#171717]/10 rounded-lg" title="Duplikat asli">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#171717] tabular-nums">{testProcessStats.duplicate_count}</div>
+                                        <div className="text-[12px] text-[#525252] mt-1">Duplikat</div>
                                     </div>
-                                    <div className="text-center p-3 bg-gray-50 rounded-lg">
-                                        <div className="text-2xl font-bold text-amber-600">{testProcessStats.unmatched_excel_count}</div>
-                                        <div className="text-xs text-gray-500 mt-1">Excel Only</div>
+                                    <div className="p-3.5 bg-[#FFFBEB]/70 border border-[#D97706]/25 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#B45309] tabular-nums">{testProcessStats.unmatched_excel_count}</div>
+                                        <div className="text-[12px] font-medium text-[#B45309]/85 mt-1">Excel only</div>
                                     </div>
-                                    <div className="text-center p-3 bg-gray-50 rounded-lg">
-                                        <div className="text-2xl font-bold text-red-600">{testProcessStats.unmatched_pdf_count}</div>
-                                        <div className="text-xs text-gray-500 mt-1">PDF Only</div>
+                                    <div className="p-3.5 bg-[#FEF2F2]/70 border border-[#DC2626]/20 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#DC2626] tabular-nums">{testProcessStats.unmatched_pdf_count}</div>
+                                        <div className="text-[12px] font-medium text-[#DC2626]/85 mt-1">PDF only</div>
                                     </div>
                                 </div>
 
-                                {/* ⚠️ Unmatched Alerts — Upload */}
                                 {testProcessStats.unmatched_pdf_count > 0 && (
-                                    <div className="mt-4 flex items-start gap-3 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
-                                        <svg className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>
+                                    <div className="flex items-start gap-3 bg-[#FEF2F2] border border-[#DC2626]/20 rounded-lg px-4 py-3">
+                                        <AlertTriangle size={18} strokeWidth={1.5} className="text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
                                         <div>
-                                            <p className="text-sm font-semibold text-red-700">⚠️ PDF Only ({testProcessStats.unmatched_pdf_count}) — Label tidak terpakai!</p>
-                                            <p className="text-xs text-red-600 mt-0.5">Ada <strong>{testProcessStats.unmatched_pdf_count}</strong> halaman PDF yang tidak cocok dengan data Excel. Cek kembali apakah ada label yang terlewat atau salah upload.</p>
+                                            <p className="text-[13px] font-semibold text-[#B91C1C]">
+                                                PDF Only ({testProcessStats.unmatched_pdf_count}) — Label tidak terpakai
+                                            </p>
+                                            <p className="text-[12px] text-[#B91C1C]/90 mt-0.5">
+                                                Ada <strong>{testProcessStats.unmatched_pdf_count}</strong> halaman PDF yang tidak cocok dengan Excel. Periksa apakah ada order terlewat atau file PDF tertukar
+                                            </p>
                                         </div>
                                     </div>
                                 )}
                                 {testProcessStats.unmatched_excel_count > 0 && testProcessStats.unmatched_excel_count < 100 && (
-                                    <div className="mt-3 flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-                                        <svg className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /></svg>
+                                    <div className="flex items-start gap-3 bg-[#FFFBEB] border border-[#D97706]/25 rounded-lg px-4 py-3">
+                                        <AlertTriangle size={18} strokeWidth={1.5} className="text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
                                         <div>
-                                            <p className="text-sm font-semibold text-amber-700">⚠️ Excel Only ({testProcessStats.unmatched_excel_count}) — Order tanpa label!</p>
-                                            <p className="text-xs text-amber-600 mt-0.5">Ada <strong>{testProcessStats.unmatched_excel_count}</strong> order di Excel yang tidak memiliki label PDF yang cocok. Pastikan semua file PDF label sudah diupload.</p>
+                                            <p className="text-[13px] font-semibold text-[#92400E]">
+                                                Excel Only ({testProcessStats.unmatched_excel_count}) — Order tanpa label
+                                            </p>
+                                            <p className="text-[12px] text-[#92400E]/90 mt-0.5">
+                                                Ada <strong>{testProcessStats.unmatched_excel_count}</strong> order di Excel yang belum memiliki pasangan PDF resi
+                                            </p>
                                         </div>
                                     </div>
                                 )}
 
-                                {/* Duplicate Details */}
                                 {testProcessStats.duplicate_count > 0 && (
-                                    <div className="mt-4 border border-gray-200 rounded-lg overflow-hidden">
-                                        <div className="px-4 py-2 bg-gray-50 border-b border-gray-200">
-                                            <span className="text-xs font-medium text-gray-600">Detail Duplikat</span>
+                                    <div className="border border-[#171717]/10 rounded-lg overflow-hidden">
+                                        <div className="px-4 py-2.5 bg-[#FAFAFA] border-b border-[#171717]/8">
+                                            <span className="text-[12px] font-medium text-[#525252]">Detail duplikat</span>
                                         </div>
-                                        <div className="max-h-32 overflow-y-auto">
-                                            <table className="w-full text-xs">
-                                                <thead className="bg-gray-50 sticky top-0">
+                                        <div className="max-h-36 overflow-y-auto">
+                                            <table className="w-full text-[12px]">
+                                                <thead className="bg-[#FAFAFA] sticky top-0 border-b border-[#171717]/8">
                                                     <tr>
-                                                        <th className="py-2 px-3 text-left text-gray-500">No</th>
-                                                        <th className="py-2 px-3 text-left text-gray-500">ID Pesanan</th>
-                                                        <th className="py-2 px-3 text-left text-gray-500">AWB</th>
-                                                        <th className="py-2 px-3 text-left text-gray-500">Page</th>
+                                                        <th className="py-2 px-3 text-left font-medium text-[#525252]">No</th>
+                                                        <th className="py-2 px-3 text-left font-medium text-[#525252]">ID Pesanan</th>
+                                                        <th className="py-2 px-3 text-left font-medium text-[#525252]">AWB</th>
+                                                        <th className="py-2 px-3 text-left font-medium text-[#525252]">Halaman</th>
                                                     </tr>
                                                 </thead>
-                                                <tbody className="divide-y divide-gray-100">
+                                                <tbody className="divide-y divide-[#171717]/8">
                                                     {testProcessStats.duplicate_awbs.map((dup, idx) => (
                                                         <tr key={idx}>
-                                                            <td className="py-2 px-3 text-gray-400">{idx + 1}</td>
-                                                            <td className="py-2 px-3 font-mono text-gray-600">{dup.id_pesanan}</td>
-                                                            <td className="py-2 px-3 font-mono text-gray-600">{dup.awb}</td>
-                                                            <td className="py-2 px-3 text-gray-500">{dup.pdf_page}</td>
+                                                            <td className="py-2 px-3 font-['IBM_Plex_Mono',monospace] text-[#737373] tabular-nums">{idx + 1}</td>
+                                                            <td className="py-2 px-3 font-['IBM_Plex_Mono',monospace] text-[#171717] tabular-nums">{dup.id_pesanan}</td>
+                                                            <td className="py-2 px-3 font-['IBM_Plex_Mono',monospace] text-[#525252] tabular-nums">{dup.awb}</td>
+                                                            <td className="py-2 px-3 font-['IBM_Plex_Mono',monospace] text-[#737373] tabular-nums">{dup.pdf_page}</td>
                                                         </tr>
                                                     ))}
                                                 </tbody>
@@ -5593,78 +5632,91 @@ const App: React.FC = () => {
                                     </div>
                                 )}
 
-                                {/* Excel/PDF Only Lists */}
-                                <div className="grid grid-cols-2 gap-4 mt-4">
-                                    <div className="border border-gray-200 rounded-lg overflow-hidden">
-                                        <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                                            <span className="text-xs font-medium text-gray-600">Excel Only ({testProcessStats.unmatched_excel_count})</span>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div className="border border-[#171717]/10 rounded-lg overflow-hidden">
+                                        <div className="px-3.5 py-2.5 bg-[#FAFAFA] border-b border-[#171717]/8 flex items-center justify-between">
+                                            <span className="text-[12px] font-medium text-[#525252] tabular-nums">
+                                                Excel only ({testProcessStats.unmatched_excel_count})
+                                            </span>
                                             {testProcessStats.unmatched_excel_awbs.length > 0 && (
                                                 <button
+                                                    type="button"
                                                     onClick={() => copyToClipboard(testProcessStats.unmatched_excel_awbs, 'Excel Only')}
-                                                    className="text-gray-400 hover:text-gray-600"
+                                                    aria-label="Salin Excel only"
+                                                    className="text-[#737373] hover:text-[#171717] transition-colors duration-150"
                                                 >
-                                                    <FiCopy className="w-3.5 h-3.5" />
+                                                    <LucideCopy size={14} strokeWidth={1.5} aria-hidden="true" />
                                                 </button>
                                             )}
                                         </div>
-                                        <div className="max-h-24 overflow-y-auto">
+                                        <div className="max-h-28 overflow-y-auto">
                                             {testProcessStats.unmatched_excel_awbs.length > 0 ? (
                                                 testProcessStats.unmatched_excel_awbs.map((awb, idx) => (
-                                                    <div key={idx} className="text-xs py-1.5 px-3 font-mono text-gray-600 border-b border-gray-50">
+                                                    <div key={idx} className="text-[12px] py-1.5 px-3.5 font-['IBM_Plex_Mono',monospace] text-[#525252] border-b border-[#171717]/6 tabular-nums">
                                                         {awb}
                                                     </div>
                                                 ))
                                             ) : (
-                                                <p className="text-green-600 text-xs py-3 text-center">✓ Semua match</p>
+                                                <p className="text-[#15803D] text-[12px] py-3 text-center inline-flex items-center justify-center gap-1.5 w-full">
+                                                    <LucideCheck size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                    <span>Semua cocok</span>
+                                                </p>
                                             )}
                                         </div>
                                     </div>
 
-                                    <div className="border border-gray-200 rounded-lg overflow-hidden">
-                                        <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-                                            <span className="text-xs font-medium text-gray-600">PDF Only ({testProcessStats.unmatched_pdf_count})</span>
+                                    <div className="border border-[#171717]/10 rounded-lg overflow-hidden">
+                                        <div className="px-3.5 py-2.5 bg-[#FAFAFA] border-b border-[#171717]/8 flex items-center justify-between">
+                                            <span className="text-[12px] font-medium text-[#525252] tabular-nums">
+                                                PDF only ({testProcessStats.unmatched_pdf_count})
+                                            </span>
                                             {testProcessStats.unmatched_pdf_awbs.length > 0 && (
                                                 <button
+                                                    type="button"
                                                     onClick={() => copyToClipboard(testProcessStats.unmatched_pdf_awbs, 'PDF Only')}
-                                                    className="text-gray-400 hover:text-gray-600"
+                                                    aria-label="Salin PDF only"
+                                                    className="text-[#737373] hover:text-[#171717] transition-colors duration-150"
                                                 >
-                                                    <FiCopy className="w-3.5 h-3.5" />
+                                                    <LucideCopy size={14} strokeWidth={1.5} aria-hidden="true" />
                                                 </button>
                                             )}
                                         </div>
-                                        <div className="max-h-24 overflow-y-auto">
+                                        <div className="max-h-28 overflow-y-auto">
                                             {testProcessStats.unmatched_pdf_awbs.length > 0 ? (
                                                 testProcessStats.unmatched_pdf_awbs.map((awb, idx) => (
-                                                    <div key={idx} className="text-xs py-1.5 px-3 font-mono text-gray-600 border-b border-gray-50">
+                                                    <div key={idx} className="text-[12px] py-1.5 px-3.5 font-['IBM_Plex_Mono',monospace] text-[#525252] border-b border-[#171717]/6 tabular-nums">
                                                         {awb}
                                                     </div>
                                                 ))
                                             ) : (
-                                                <p className="text-green-600 text-xs py-3 text-center">✓ Semua match</p>
+                                                <p className="text-[#15803D] text-[12px] py-3 text-center inline-flex items-center justify-center gap-1.5 w-full">
+                                                    <LucideCheck size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                    <span>Semua cocok</span>
+                                                </p>
                                             )}
                                         </div>
                                     </div>
                                 </div>
-
-                            </div>
+                            </section>
                         )}
 
                         {/* Modal Data Resi & Pesanan Test */}
                         {showMatchedModalTest && testProcessStats?.matched_with_awb && createPortal(
-                            <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-md z-[99999] flex items-center justify-center p-4" onClick={() => setShowMatchedModalTest(false)}>
-                                <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
-                                    <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                            <div className="fixed inset-0 w-screen h-screen bg-[#171717]/40 backdrop-blur-sm z-[99999] flex items-center justify-center p-4" onClick={() => setShowMatchedModalTest(false)}>
+                                <div className="bg-white rounded-2xl w-full max-w-2xl overflow-hidden border border-[#171717]/10 shadow-[0_16px_40px_rgba(0,0,0,0.14)] flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+                                    <div className="px-6 py-4 border-b border-[#171717]/10 flex flex-wrap justify-between items-center gap-3 bg-[#FAFAFA]">
                                         <div className="flex items-center gap-2.5">
-                                            <h3 className="text-xl font-black text-gray-900">Data Berhasil Diproses</h3>
+                                            <h3 className="text-[16px] font-semibold text-[#171717]">Data berhasil diproses</h3>
                                             {activeWarehouseId && (
-                                                <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
-                                                    <span>🏢</span>
+                                                <span className="px-2.5 py-0.5 rounded-md text-[12px] font-medium bg-white text-[#525252] border border-[#171717]/10 inline-flex items-center gap-1.5">
+                                                    <Building2 size={14} strokeWidth={1.5} aria-hidden="true" />
                                                     <span>{warehouses.find(w => w.id === activeWarehouseId)?.name || 'Gudang'}</span>
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex items-center gap-2">
                                             <button
+                                                type="button"
                                                 onClick={() => {
                                                     const pdfDefaultName = (testProcessStats.pdf_filenames && testProcessStats.pdf_filenames.length > 0)
                                                         ? testProcessStats.pdf_filenames.join(', ')
@@ -5685,47 +5737,47 @@ const App: React.FC = () => {
                                                     navigator.clipboard.writeText(text);
                                                     showToast('Berhasil disalin ke clipboard');
                                                 }}
-                                                className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg font-semibold text-sm transition-colors flex items-center gap-2"
+                                                className="h-9 px-3 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] font-medium text-[13px] transition-colors duration-150 inline-flex items-center gap-1.5"
                                             >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                                                </svg>
-                                                Copy Data
+                                                <LucideCopy size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>Copy data</span>
                                             </button>
                                             <button
+                                                type="button"
                                                 onClick={() => {
                                                     const pdfNames = testProcessStats.pdf_filenames || testPdfFiles.map(f => f.name);
                                                     if (!pdfNames || pdfNames.length === 0) {
-                                                        showToast('⚠️ Tidak ada file PDF pada proses ini');
+                                                        showToast('Tidak ada file PDF pada proses ini');
                                                         return;
                                                     }
                                                     navigator.clipboard.writeText(pdfNames.join('\n'));
-                                                    showToast(`✓ ${pdfNames.length} nama file PDF berhasil disalin`);
+                                                    showToast(`${pdfNames.length} nama file PDF berhasil disalin`);
                                                 }}
-                                                className="px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg font-semibold text-sm transition-colors flex items-center gap-2"
+                                                className="h-9 px-3 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] font-medium text-[13px] transition-colors duration-150 inline-flex items-center gap-1.5 font-['IBM_Plex_Mono',monospace] tabular-nums"
                                             >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                </svg>
-                                                Copy Nama PDF ({testProcessStats.pdf_filenames?.length || testPdfFiles.length})
+                                                <LucideFileText size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>Copy PDF ({testProcessStats.pdf_filenames?.length || testPdfFiles.length})</span>
                                             </button>
-                                            <button onClick={() => setShowMatchedModalTest(false)} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-                                                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                                </svg>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMatchedModalTest(false)}
+                                                aria-label="Tutup"
+                                                className="w-8 h-8 text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] rounded-lg grid place-items-center transition-colors duration-150"
+                                            >
+                                                <LucideX size={16} strokeWidth={1.5} aria-hidden="true" />
                                             </button>
                                         </div>
                                     </div>
-                                    <div className="p-6 overflow-y-auto bg-gray-50/30">
-                                        <table className="w-full text-left border-collapse">
+                                    <div className="p-5 overflow-y-auto">
+                                        <table className="w-full text-left border-collapse text-[13px]">
                                             <thead>
-                                                <tr className="bg-gray-100 text-xs font-bold text-gray-500 uppercase tracking-wider">
-                                                    <th className="p-3 rounded-tl-xl">ID Pesanan</th>
-                                                    <th className="p-3">AWB / Resi</th>
-                                                    <th className="p-3 rounded-tr-xl">Nama File PDF</th>
+                                                <tr className="bg-[#FAFAFA] text-[12px] font-medium text-[#525252] border-b border-[#171717]/10">
+                                                    <th className="p-3 font-medium">ID Pesanan</th>
+                                                    <th className="p-3 font-medium">AWB / Resi</th>
+                                                    <th className="p-3 font-medium">Nama file PDF</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-gray-100">
+                                            <tbody className="divide-y divide-[#171717]/8">
                                                 {testProcessStats.matched_with_awb.map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
@@ -5738,10 +5790,10 @@ const App: React.FC = () => {
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
                                                         : ((testProcessStats.pdf_filenames && testProcessStats.pdf_filenames.length > 0) ? testProcessStats.pdf_filenames.join(', ') : (testPdfFiles.length > 0 ? testPdfFiles.map(f => f.name).join(', ') : '-'));
                                                     return (
-                                                        <tr key={idx} className="bg-white hover:bg-emerald-50 transition-colors">
-                                                            <td className="p-3 font-mono text-sm text-gray-700 font-semibold border-l border-gray-100">{idPesanan}</td>
-                                                            <td className="p-3 font-mono text-sm text-gray-500">{awbStr}</td>
-                                                            <td className="p-3 font-mono text-sm text-indigo-600 font-medium border-r border-gray-100 truncate max-w-xs" title={pdfName}>{pdfName}</td>
+                                                        <tr key={idx} className="bg-white hover:bg-[#FAFAFA] transition-colors duration-150">
+                                                            <td className="p-3 font-['IBM_Plex_Mono',monospace] text-[12px] text-[#171717] font-medium tabular-nums">{idPesanan}</td>
+                                                            <td className="p-3 font-['IBM_Plex_Mono',monospace] text-[12px] text-[#525252] tabular-nums">{awbStr}</td>
+                                                            <td className="p-3 font-['IBM_Plex_Mono',monospace] text-[12px] text-[#525252] truncate max-w-xs" title={pdfName}>{pdfName}</td>
                                                         </tr>
                                                     );
                                                 })}
@@ -5755,39 +5807,6 @@ const App: React.FC = () => {
 
                         {/* PDF Preview */}
                         <FilePreviewTable files={testPdfPreviewList} />
-
-                        {/* Feature Highlights Grid */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4">
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex items-center gap-4 group">
-                                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 flex-shrink-0 group-hover:scale-110 transition-transform shadow-xs">
-                                    <FiCheckCircle className="w-6 h-6 text-blue-600" />
-                                </div>
-                                <div>
-                                    <h5 className="font-extrabold text-slate-800 text-sm">Auto Matching</h5>
-                                    <p className="text-xs text-slate-500 mt-0.5">AWB dicocokkan presisi otomatis</p>
-                                </div>
-                            </div>
-
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex items-center gap-4 group">
-                                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 flex-shrink-0 group-hover:scale-110 transition-transform shadow-xs">
-                                    <FiZap className="w-6 h-6 text-emerald-600" />
-                                </div>
-                                <div>
-                                    <h5 className="font-extrabold text-slate-800 text-sm">Proses Real-time</h5>
-                                    <p className="text-xs text-slate-500 mt-0.5">Pengolahan label super cepat</p>
-                                </div>
-                            </div>
-
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex items-center gap-4 group">
-                                <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100 flex-shrink-0 group-hover:scale-110 transition-transform shadow-xs">
-                                    <FiUploadCloud className="w-6 h-6 text-purple-600" />
-                                </div>
-                                <div>
-                                    <h5 className="font-extrabold text-slate-800 text-sm">Auto Download</h5>
-                                    <p className="text-xs text-slate-500 mt-0.5">Hasil PDF langsung terunduh</p>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 ) : (activeMenu as string) === 'upload2' ? (
                     !isAuthenticatedKembar && !skipPinMenus.includes('upload2') ? (
@@ -7386,412 +7405,468 @@ const App: React.FC = () => {
                         {bulkPdfFiles.length > 0 && <FilePreviewTable files={bulkPdfPreviewList} />}
                     </div>
                 ) : (activeMenu === 'bulkUploadTest' || activeMenu === 'bulkUploadTes' || activeMenu === 'bulkUploadTestMsku') ? (
-                    <div className="space-y-6 animate-in fade-in duration-300">
-                        {/* Ultra Premium Header Banner */}
-                        <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 text-white rounded-3xl p-6 lg:p-8 shadow-xl shadow-slate-900/15 border border-slate-800/80 relative overflow-hidden">
-                            {/* Decorative Glowing Orbs */}
-                            <div className="absolute -top-12 -right-12 w-48 h-48 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none" />
-                            <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                            <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                                <div className="flex items-start md:items-center gap-6">
-                                    <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 text-emerald-300 shadow-xl shadow-emerald-500/20 flex-shrink-0 mr-1">
-                                        <FiUploadCloud className="w-7 h-7 text-white" />
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center gap-3">
-                                            <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-                                                {activeMenu === 'bulkUploadTestMsku' ? 'Upload Massal 2 (+ Total MSKU)' : activeMenu === 'bulkUploadTes' ? 'Upload Massal Label' : 'Upload Massal 2'}
-                                            </h2>
-                                            <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-sm">
-                                                Batch Processing
-                                            </span>
-                                        </div>
-                                        <p className="text-xs lg:text-sm font-medium text-slate-300 mt-1">
-                                            {activeMenu === 'bulkUploadTestMsku' ? 'Upload Massal 2 dengan ekstra halaman rekap Total MSKU' : activeMenu === 'bulkUploadTes' ? 'Pengolahan label pengiriman secara massal/batch (Versi Tes)' : 'Pengolahan label pengiriman secara massal/batch dengan kecepatan pencocokan tinggi'}
-                                        </p>
-                                    </div>
+                    <div className="space-y-6">
+                        {/* Header Halaman + Status Kesiapan Batch */}
+                        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
+                            <div>
+                                <div className="inline-flex items-center gap-2 mb-1.5">
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                                        {activeMenu === 'bulkUploadTestMsku' ? 'Massal + Rekap MSKU' : 'Upload Massal'}
+                                    </span>
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#737373] tabular-nums">
+                                        {bulkTestProcessedCount > 0 ? `${bulkTestProcessedCount} batch selesai` : 'Siap memproses multi-batch'}
+                                    </span>
                                 </div>
-
-                                <button 
-                                    onClick={() => showToast('Gunakan 1 file Excel Ginee & beberapa file PDF label pengiriman batch.')}
-                                    className="bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white text-xs font-bold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer group"
-                                >
-                                    <FiBookOpen className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-                                    <span>Panduan Upload Massal</span>
-                                </button>
+                                <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#171717]">
+                                    {activeMenu === 'bulkUploadTestMsku'
+                                        ? 'Upload Massal 2 (+ Total MSKU)'
+                                        : activeMenu === 'bulkUploadTes'
+                                            ? 'Upload Massal Label'
+                                            : 'Upload Massal 2'}
+                                </h1>
+                                <p className="mt-1 text-[14px] text-[#525252]">
+                                    {activeMenu === 'bulkUploadTestMsku'
+                                        ? 'Cocokkan 1 file Excel Ginee dengan beberapa batch PDF beserta rekap Total MSKU'
+                                        : 'Unggah 1 Excel data utama Ginee sekali, lalu proses file PDF resi secara bertahap per batch'}
+                                </p>
                             </div>
 
-                            {/* Sub Description inside header */}
-                            <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300 font-normal">
-                                <span>Unggah file Excel data utama dan file-file PDF label untuk diproses otomatis secara presisi per batch.</span>
-                                <span className="hidden sm:inline-block text-[11px] text-emerald-400 font-medium">⚡ Batch processing matched & split otomatis</span>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center gap-1.5 bg-white border border-[#171717]/10 rounded-lg px-2.5 py-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] font-['IBM_Plex_Mono',monospace] text-[11px]">
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${bulkTestExcelFile ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#F4F4F5] text-[#737373]'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${bulkTestExcelFile ? 'bg-[#16A34A]' : 'bg-[#A3A3A3]'}`} />
+                                        01 Excel
+                                    </span>
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${bulkTestPdfFiles.length > 0 ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#F4F4F5] text-[#737373]'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${bulkTestPdfFiles.length > 0 ? 'bg-[#16A34A]' : 'bg-[#A3A3A3]'}`} />
+                                        02 PDF ({bulkTestPdfFiles.length})
+                                    </span>
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${pickerName.trim() ? 'bg-[#ECFDF5] text-[#15803D]' : 'bg-[#F4F4F5] text-[#737373]'}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${pickerName.trim() ? 'bg-[#16A34A]' : 'bg-[#A3A3A3]'}`} />
+                                        03 Picker
+                                    </span>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={() => showToast('Gunakan 1 file Excel Ginee & beberapa file PDF label pengiriman batch.')}
+                                    className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+                                >
+                                    <BookOpen size={15} strokeWidth={1.5} className="text-blue-600" aria-hidden="true" />
+                                    <span>Panduan massal</span>
+                                </button>
                             </div>
                         </div>
 
-                        {/* Batch Counter / Reset Area */}
+                        {/* Status Batch / Reset Bar */}
                         {(bulkTestProcessedCount > 0 || bulkTestExcelFile) && (
-                            <div className="bg-emerald-50 border border-emerald-200/90 rounded-2xl p-4 flex items-center justify-between text-xs font-medium text-emerald-950 shadow-sm">
-                                <span className="flex items-center gap-2 font-bold text-emerald-800">
-                                    <FiCheckCircle className="w-4.5 h-4.5 text-emerald-600" />
-                                    {bulkTestProcessedCount > 0 ? `${bulkTestProcessedCount} batch telah berhasil diproses` : 'File Excel data utama telah terupload'}
+                            <div className="rounded-xl border border-[#16A34A]/25 bg-[#ECFDF5]/80 px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] text-[#14532D]">
+                                <span className="inline-flex items-center gap-2 font-medium">
+                                    <LucideCheckCircle2 size={16} strokeWidth={1.5} className="text-[#15803D] shrink-0" aria-hidden="true" />
+                                    <span>
+                                        {bulkTestProcessedCount > 0
+                                            ? `${bulkTestProcessedCount} batch telah selesai diproses menggunakan Excel aktif`
+                                            : 'File Excel data utama sudah terhubung. Unggah PDF batch untuk mulai memproses'}
+                                    </span>
                                 </span>
-                                <button 
-                                    onClick={resetBulkTestUpload} 
-                                    className="text-xs text-red-600 hover:text-white font-extrabold px-4 py-1.5 bg-red-100/80 hover:bg-red-600 rounded-xl transition-all border border-red-200 shadow-xs cursor-pointer"
+                                <button
+                                    type="button"
+                                    onClick={resetBulkTestUpload}
+                                    className="h-9 px-3.5 rounded-lg bg-white hover:bg-[#FEF2F2] text-[#B91C1C] border border-[#DC2626]/25 text-[13px] font-medium cursor-pointer transition-colors duration-150"
                                 >
-                                    Reset Semua
+                                    Reset semua
                                 </button>
                             </div>
                         )}
 
-                        {/* 2 Column Upload Cards Grid - Perfectly Aligned Heights */}
+                        {/* 2-Column Upload Cards */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-                            {/* Card 1: File Excel Data Utama */}
-                            <section className="bg-white rounded-3xl border border-slate-200/80 shadow-lg shadow-slate-200/40 p-6 flex flex-col justify-between hover:shadow-xl hover:border-emerald-300/80 transition-all duration-300 group h-full">
-                                <div className="flex flex-col h-full justify-between">
-                                    <div>
-                                        <div className="flex items-center justify-between mb-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 shadow-sm group-hover:scale-105 transition-transform">
-                                                    <FaFileExcel className="w-5 h-5 text-emerald-600" />
-                                                </div>
-                                                <div>
-                                                    <h3 className="text-base font-extrabold text-slate-800">1. File Excel Data Utama</h3>
-                                                    <p className="text-[11px] text-slate-500">Master data pesanan Ginee</p>
-                                                </div>
-                                            </div>
-                                            <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-extrabold px-3 py-1 rounded-xl shadow-xs">.xlsx</span>
-                                        </div>
-
-                                        {/* Red Alert Note */}
-                                        <div className="bg-gradient-to-r from-red-50 to-rose-50 border border-red-200/80 rounded-2xl p-4 mb-4 flex items-start gap-3 text-red-600 shadow-xs">
-                                            <FiAlertTriangle className="w-4.5 h-4.5 text-red-600 flex-shrink-0 mt-0.5 animate-bounce" />
+                            {/* Card 1: Excel Data Utama */}
+                            <section className="rounded-xl bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 flex flex-col justify-between">
+                                <div>
+                                    <div className="flex items-center justify-between gap-3 mb-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="w-10 h-10 rounded-lg bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D] grid place-items-center shrink-0">
+                                                <FileSpreadsheet size={18} strokeWidth={1.5} aria-hidden="true" />
+                                            </span>
                                             <div>
-                                                <p className="text-[11px] font-black uppercase tracking-wide text-red-700 mb-0.5">PERHATIAN: FORMAT EXPORT GINEE</p>
-                                                <p className="text-[11px] text-red-600 font-medium leading-relaxed">
-                                                    Ekspor file dari Ginee menggunakan opsi <span className="font-bold underline decoration-red-300">"Berdasarkan Produk (Baris terpisah untuk pesanan dengan beberapa produk di dalamnya)"</span> dengan template default.
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold text-[#15803D]">01</span>
+                                                    <h2 className="text-[15px] font-semibold text-[#171717]">File Excel Data Utama</h2>
+                                                </div>
+                                                <p className="text-[12px] text-[#737373]">Master data pesanan Ginee (tetap untuk semua batch)</p>
+                                            </div>
+                                        </div>
+                                        <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#15803D] bg-[#ECFDF5] border border-[#16A34A]/20 px-2.5 py-1 rounded-md">
+                                            .xlsx
+                                        </span>
+                                    </div>
+
+                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#78350F]">
+                                        <AlertTriangle size={15} strokeWidth={1.5} className="text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>
+                                            Ekspor Ginee dengan opsi <span className="font-semibold text-[#451A03]">“Berdasarkan Produk (Baris terpisah)”</span> pada template default
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="mt-auto">
+                                    {!bulkTestExcelFile ? (
+                                        <FileDropzone
+                                            accept=".xlsx,.xls"
+                                            onFilesSelected={handleBulkTestExcelSelect}
+                                            icon={<FileSpreadsheet size={22} strokeWidth={1.5} aria-hidden="true" />}
+                                            label="Excel Ginee (.xlsx, .xls)"
+                                            selectedFileCount={0}
+                                            tone="emerald"
+                                        />
+                                    ) : (
+                                        <div className="rounded-lg border border-[#16A34A]/30 bg-[#ECFDF5]/60 p-4 flex items-center gap-3">
+                                            <div className="w-10 h-10 rounded-lg bg-[#16A34A] text-white grid place-items-center shrink-0">
+                                                <FileSpreadsheet size={18} strokeWidth={1.5} aria-hidden="true" />
+                                            </div>
+                                            <div className="flex-1 min-w-0">
+                                                <p className="text-[13px] font-semibold text-[#171717] truncate">{bulkTestExcelFile.name}</p>
+                                                <p className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#15803D] mt-0.5 tabular-nums">
+                                                    {(bulkTestExcelFile.size / 1024 / 1024).toFixed(2)} MB · Terhubung
                                                 </p>
                                             </div>
+                                            <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2.5 py-1 rounded-md bg-white text-[#15803D] border border-[#16A34A]/25 shrink-0">
+                                                Aktif
+                                            </span>
                                         </div>
-                                    </div>
-
-                                    <div className="mt-auto">
-                                        {!bulkTestExcelFile ? (
-                                            <FileDropzone 
-                                                accept=".xlsx,.xls" 
-                                                onFilesSelected={handleBulkTestExcelSelect} 
-                                                icon={<FaFileExcel className="w-9 h-9 text-emerald-500" />} 
-                                                label="Excel Ginee (.xlsx, .xls)" 
-                                                selectedFileCount={0} 
-                                            />
-                                        ) : (
-                                            <div className="bg-emerald-50/80 border-2 border-emerald-200 rounded-2xl p-4">
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-12 h-12 bg-emerald-600 text-white rounded-xl flex items-center justify-center shadow-md shadow-emerald-500/20">
-                                                        <FaFileExcel className="w-6 h-6" />
-                                                    </div>
-                                                    <div className="flex-1 min-w-0">
-                                                        <p className="font-extrabold text-slate-800 text-sm truncate">{bulkTestExcelFile.name}</p>
-                                                        <p className="text-xs text-emerald-700 font-semibold mt-0.5">{(bulkTestExcelFile.size / 1024 / 1024).toFixed(2)} MB • Ter-upload</p>
-                                                    </div>
-                                                    <span className="bg-emerald-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg">TERHUBUNG</span>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
+                                    )}
                                 </div>
                             </section>
 
                             {/* Card 2: File PDF Labels Batch */}
-                            <section className="bg-white rounded-3xl border border-slate-200/80 shadow-lg shadow-slate-200/40 p-6 flex flex-col justify-between hover:shadow-xl hover:border-rose-300/80 transition-all duration-300 group h-full">
-                                <div className="flex flex-col h-full justify-between">
-                                    <div>
-                                        <div className="flex items-center justify-between mb-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100 shadow-sm group-hover:scale-105 transition-transform">
-                                                    <FaFilePdf className="w-5 h-5 text-rose-600" />
+                            <section className="rounded-xl bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-6 flex flex-col justify-between">
+                                <div>
+                                    <div className="flex items-center justify-between gap-3 mb-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="w-10 h-10 rounded-lg bg-[#FFF1F2] border border-[#E11D48]/20 text-[#BE123C] grid place-items-center shrink-0">
+                                                <LucideFileText size={18} strokeWidth={1.5} aria-hidden="true" />
+                                            </span>
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold text-[#BE123C]">02</span>
+                                                    <h2 className="text-[15px] font-semibold text-[#171717]">File PDF Resi Batch</h2>
                                                 </div>
-                                                <div>
-                                                    <h3 className="text-base font-extrabold text-slate-800">2. File PDF Labels Batch</h3>
-                                                    <p className="text-[11px] text-slate-500">Beberapa file PDF label sekaligus</p>
-                                                </div>
+                                                <p className="text-[12px] text-[#737373]">Beberapa file PDF label untuk batch ini</p>
                                             </div>
-                                            <span className="bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-extrabold px-3 py-1 rounded-xl shadow-xs">.pdf</span>
                                         </div>
+                                        <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#BE123C] bg-[#FFF1F2] border border-[#E11D48]/20 px-2.5 py-1 rounded-md">
+                                            .pdf
+                                        </span>
                                     </div>
 
-                                    <div className="mt-auto">
-                                        <FileDropzone 
-                                            accept=".pdf" 
-                                            onFilesSelected={handleBulkTestPdfSelect} 
-                                            icon={<FaFilePdf className="w-10 h-10 text-rose-500" />} 
-                                            label="File PDF Label (.pdf)" 
-                                            multiple={true} 
-                                            selectedFileCount={bulkTestPdfFiles.length} 
-                                        />
+                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-blue-600/70 bg-blue-50/50 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#334155]">
+                                        <LucideFileText size={15} strokeWidth={1.5} className="text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                        <span>
+                                            Upload PDF label per batch setelah Excel master terhubung. Pastikan tidak ada nama file PDF ganda
+                                        </span>
+                                    </div>
+                                </div>
 
-                                        {/* Duplicate PDF Warning Banner */}
-                                        {(() => {
-                                            const pdfNames = bulkTestPdfFiles.map(f => f.name);
-                                            const duplicates = pdfNames.filter((name, index) => pdfNames.indexOf(name) !== index);
-                                            const uniqueDuplicates = Array.from(new Set(duplicates));
+                                <div className="mt-auto">
+                                    <FileDropzone
+                                        accept=".pdf"
+                                        onFilesSelected={handleBulkTestPdfSelect}
+                                        icon={<LucideFileText size={22} strokeWidth={1.5} aria-hidden="true" />}
+                                        label="File PDF Label (.pdf)"
+                                        multiple={true}
+                                        selectedFileCount={bulkTestPdfFiles.length}
+                                        tone="rose"
+                                    />
 
-                                            if (uniqueDuplicates.length > 0) {
-                                                return (
-                                                    <div className="mt-3 bg-red-50 border border-red-300/80 rounded-2xl p-4 text-xs">
-                                                        <div className="flex items-start gap-2.5">
-                                                            <FiAlertTriangle className="w-4.5 h-4.5 text-red-600 flex-shrink-0 mt-0.5 animate-bounce" />
-                                                            <div className="flex-1">
-                                                                <p className="font-extrabold text-red-800 uppercase tracking-wide">PDF Duplikat Terdeteksi!</p>
-                                                                <p className="text-red-700 mt-0.5">File berikut diupload lebih dari 1x:</p>
-                                                                <ul className="mt-2 space-y-1">
-                                                                    {uniqueDuplicates.map((name, idx) => (
-                                                                        <li key={idx} className="font-mono text-red-700 bg-red-100/90 px-2.5 py-1 rounded-lg border border-red-200 truncate">
-                                                                            {name}
-                                                                        </li>
-                                                                    ))}
-                                                                </ul>
-                                                                <p className="text-red-700 mt-2 font-bold">⚠️ Hapus duplikat dan upload ulang untuk melanjutkan.</p>
-                                                            </div>
+                                    {/* Duplicate PDF Warning Banner */}
+                                    {(() => {
+                                        const pdfNames = bulkTestPdfFiles.map(f => f.name);
+                                        const duplicates = pdfNames.filter((name, index) => pdfNames.indexOf(name) !== index);
+                                        const uniqueDuplicates = Array.from(new Set(duplicates));
+
+                                        if (uniqueDuplicates.length > 0) {
+                                            return (
+                                                <div className="mt-3 rounded-lg bg-[#FEF2F2] border border-[#DC2626]/25 p-3.5 text-[12px]">
+                                                    <div className="flex items-start gap-2.5">
+                                                        <AlertTriangle size={16} strokeWidth={1.5} className="text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+                                                        <div className="flex-1 min-w-0">
+                                                            <p className="font-semibold text-[#991B1B]">PDF duplikat terdeteksi</p>
+                                                            <p className="text-[#B91C1C] mt-0.5">File berikut dipilih lebih dari sekali:</p>
+                                                            <ul className="mt-2 space-y-1">
+                                                                {uniqueDuplicates.map((name, idx) => (
+                                                                    <li key={idx} className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#991B1B] bg-white px-2.5 py-1 rounded border border-[#DC2626]/20 truncate">
+                                                                        {name}
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                            <p className="text-[#991B1B] mt-2 font-medium">Hapus duplikat dan pilih ulang file untuk melanjutkan</p>
                                                         </div>
                                                     </div>
-                                                );
-                                            }
-                                            return null;
-                                        })()}
-                                    </div>
+                                                </div>
+                                            );
+                                        }
+                                        return null;
+                                    })()}
                                 </div>
                             </section>
                         </div>
 
-                        {/* Tips Banner Row */}
-                        <div className="bg-gradient-to-r from-emerald-50 via-teal-50/70 to-sky-50 border border-emerald-200/70 rounded-2xl p-4 flex items-center justify-between text-emerald-950 shadow-sm">
-                            <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-md shadow-emerald-500/20">
-                                    <FiFileText className="w-4.5 h-4.5" />
+                        {/* Panel Kontrol: Step 03 Konfigurasi Batch & Eksekusi */}
+                        <section className="rounded-xl bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden divide-y divide-[#171717]/8">
+                            <div className="px-6 py-3 bg-[#FAFAFA] flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                                        03
+                                    </span>
+                                    <span className="text-[13px] font-semibold text-[#171717]">Konfigurasi batch &amp; eksekusi</span>
                                 </div>
-                                <p className="text-xs font-medium text-slate-700">
-                                    <span className="font-bold text-emerald-900">Tips Massal:</span> Upload 1 file Excel data utama terlebih dahulu, kemudian upload file-file PDF per batch untuk diproses bertahap.
-                                </p>
-                            </div>
-                            <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100/80 px-2.5 py-1 rounded-lg">
-                                <FiZap className="w-3.5 h-3.5" /> Batch Processing
-                            </span>
-                        </div>
-
-                        {/* Ultra Premium MSKU Option Toggle Card */}
-                        <div 
-                            onClick={() => setIncludeGlobalMsku(!includeGlobalMsku)}
-                            className={`bg-white rounded-3xl border-2 ${includeGlobalMsku ? 'border-emerald-500/80 ring-4 ring-emerald-500/10 shadow-md' : 'border-slate-200/90 shadow-sm'} p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 hover:border-emerald-400 hover:shadow-lg cursor-pointer select-none group`}
-                        >
-                            <div className="flex items-start sm:items-center gap-4">
-                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border transition-transform group-hover:scale-105 flex-shrink-0 ${includeGlobalMsku ? 'bg-emerald-50 text-emerald-600 border-emerald-200 shadow-sm' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>
-                                    <FiLayers className="w-6 h-6" />
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-emerald-600 transition-colors">
-                                            Sertakan Halaman Rekap Keseluruhan (+ Total MSKU)
-                                        </span>
-                                    </div>
-                                    <p className="text-xs text-slate-500 font-medium mt-0.5 leading-relaxed">
-                                        Menambahkan halaman ekstra ringkasan total pesanan & rincian MSKU di bagian akhir PDF.
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Right iOS Toggle Switch & Status Pill */}
-                            <div className="flex items-center gap-3 self-end sm:self-center flex-shrink-0">
-                                <span className={`text-[11px] font-extrabold px-3 py-1 rounded-full transition-colors ${includeGlobalMsku ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
-                                    {includeGlobalMsku ? '✓ AKTIF' : 'OFF'}
+                                <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#525252] tabular-nums">
+                                    {`${(bulkTestExcelFile ? 1 : 0) + (bulkTestPdfFiles.length > 0 ? 1 : 0) + (pickerName.trim() ? 1 : 0)}/3 syarat siap`}
                                 </span>
-                                <div className={`w-14 h-8 rounded-full transition-colors duration-300 p-1 relative flex items-center ${includeGlobalMsku ? 'bg-emerald-600 shadow-md shadow-emerald-500/30' : 'bg-slate-300'}`}>
-                                    <div className={`w-6 h-6 rounded-full bg-white shadow-md transform transition-transform duration-300 ${includeGlobalMsku ? 'translate-x-6' : 'translate-x-0'}`} />
-                                </div>
                             </div>
-                        </div>
 
-                        {/* Action Control Panel - High Contrast Clear Border & Spacious Form */}
-                        <div className="mt-8 bg-white rounded-3xl border-2 border-slate-200 shadow-xl p-6 sm:p-8 lg:p-10 flex flex-col items-center">
-                            <div className="w-full max-w-lg flex flex-col items-center">
-                                <div className="mb-6 w-full">
-                                    <label className="block text-xs font-black text-slate-800 mb-2.5 uppercase tracking-wider">
-                                        Nama Picker / Operator <span className="text-rose-500">*</span>
-                                    </label>
-                                    <div className="relative w-full">
-                                        <input
-                                            type="text"
-                                            value={pickerName}
-                                            onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    e.preventDefault();
-                                                    const btn = document.getElementById('btn-process-bulk-test') as HTMLButtonElement;
-                                                    if (btn && !btn.disabled) btn.click();
-                                                }
-                                            }}
-                                            placeholder="Masukkan nama picker..."
-                                            className="w-full px-5 py-3.5 bg-slate-50/60 border-2 border-slate-300 rounded-2xl text-sm font-extrabold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100 transition-all outline-none shadow-xs pr-12"
-                                            required
-                                        />
-                                        {pickerName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setPickerName('')}
-                                                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 bg-slate-200/60 hover:bg-slate-300/80 rounded-full p-1 transition-colors focus:outline-none"
-                                            >
-                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                            </button>
-                                        )}
+                            {/* Opsi Tambahan MSKU */}
+                            <div
+                                onClick={() => setIncludeGlobalMsku(!includeGlobalMsku)}
+                                className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 ${
+                                    includeGlobalMsku ? 'bg-blue-50/40 hover:bg-blue-50/60' : 'hover:bg-[#FAFAFA]'
+                                }`}
+                            >
+                                <div className="flex items-start sm:items-center gap-3">
+                                    <span className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 border transition-colors duration-150 ${
+                                        includeGlobalMsku
+                                            ? 'bg-blue-600 border-blue-600 text-white'
+                                            : 'bg-[#FAFAFA] border-[#171717]/12 text-[#525252]'
+                                    }`}>
+                                        <Layers size={17} strokeWidth={1.5} aria-hidden="true" />
+                                    </span>
+                                    <div>
+                                        <p className="text-[14px] font-medium text-[#171717]">
+                                            Sertakan halaman rekap keseluruhan (+ Total MSKU)
+                                        </p>
+                                        <p className="text-[12px] text-[#525252]">
+                                            Menambahkan ringkasan total pesanan &amp; rincian MSKU di halaman akhir PDF
+                                        </p>
                                     </div>
                                 </div>
 
-                                <button
-                                    id="btn-process-bulk-test"
-                                    onClick={startBulkTestProcessing}
-                                    disabled={!pickerName.trim() || !bulkTestExcelFile || bulkTestPdfFiles.length === 0 || bulkTestStatus === ProcessStatus.PROCESSING || (() => {
-                                        const pdfNames = bulkTestPdfFiles.map(f => f.name);
-                                        return pdfNames.length !== new Set(pdfNames).size;
-                                    })()}
-                                    className={`w-full py-4 px-8 rounded-2xl font-extrabold text-base tracking-wide transition-all duration-300 flex items-center justify-center gap-3 shadow-lg cursor-pointer transform hover:-translate-y-0.5 ${(!pickerName.trim() || !bulkTestExcelFile || bulkTestPdfFiles.length === 0 || (() => {
-                                        const pdfNames = bulkTestPdfFiles.map(f => f.name);
-                                        return pdfNames.length !== new Set(pdfNames).size;
-                                    })())
-                                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none border border-slate-200'
-                                        : bulkTestStatus === ProcessStatus.PROCESSING
-                                            ? 'bg-emerald-100 text-emerald-600 cursor-wait'
-                                            : 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white shadow-emerald-600/30 hover:shadow-xl hover:shadow-emerald-600/40'
+                                <div className="flex items-center gap-3 ml-auto">
+                                    <span className={`font-['IBM_Plex_Mono',monospace] text-[12px] font-medium ${includeGlobalMsku ? 'text-blue-700' : 'text-[#737373]'}`}>
+                                        {includeGlobalMsku ? 'Aktif' : 'Nonaktif'}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={includeGlobalMsku}
+                                        aria-label="Sertakan halaman rekap MSKU"
+                                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center ${
+                                            includeGlobalMsku ? 'bg-blue-600' : 'bg-[#171717]/20'
                                         }`}
-                                >
-                                    {bulkTestStatus === ProcessStatus.PROCESSING ? (
-                                        <>
-                                            <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg>
-                                            <span>Memproses Batch...</span>
-                                        </>
-                                    ) : !pickerName.trim() || !bulkTestExcelFile || bulkTestPdfFiles.length === 0 ? (
-                                        <>
-                                            <FiUploadCloud className="w-5 h-5" />
-                                            <span>Lengkapi File Excel & PDF</span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <FiZap className="w-5 h-5" />
-                                            <span>Proses Batch #{bulkTestProcessedCount + 1}</span>
-                                        </>
-                                    )}
-                                </button>
+                                    >
+                                        <span
+                                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+                                                includeGlobalMsku ? 'translate-x-5' : 'translate-x-0'
+                                            }`}
+                                        />
+                                    </button>
+                                </div>
                             </div>
-                        </div>
+
+                            {/* Form Picker & Tombol Eksekusi Batch */}
+                            <div className="p-6">
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                                    <div className="md:col-span-7">
+                                        <label htmlFor="picker-name-bulk-test" className="block text-[13px] font-medium text-[#171717] mb-2">
+                                            Nama picker / operator <span className="text-[#DC2626]">*</span>
+                                        </label>
+                                        <div className="relative">
+                                            <input
+                                                id="picker-name-bulk-test"
+                                                type="text"
+                                                value={pickerName}
+                                                onChange={(e) => setPickerName(e.target.value.toUpperCase())}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        const btn = document.getElementById('btn-process-bulk-test') as HTMLButtonElement;
+                                                        if (btn && !btn.disabled) btn.click();
+                                                    }
+                                                }}
+                                                placeholder="Contoh: SULAIMAN"
+                                                className="w-full h-11 px-4 pr-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg text-[14px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
+                                                required
+                                            />
+                                            {pickerName && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPickerName('')}
+                                                    aria-label="Hapus nama picker"
+                                                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150"
+                                                >
+                                                    <LucideX size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="md:col-span-5">
+                                        {(() => {
+                                            const pdfNames = bulkTestPdfFiles.map(f => f.name);
+                                            const hasDuplicates = pdfNames.length !== new Set(pdfNames).size;
+                                            const isDisabled = !pickerName.trim() || !bulkTestExcelFile || bulkTestPdfFiles.length === 0 || bulkTestStatus === ProcessStatus.PROCESSING || hasDuplicates;
+                                            return (
+                                                <button
+                                                    id="btn-process-bulk-test"
+                                                    type="button"
+                                                    onClick={startBulkTestProcessing}
+                                                    disabled={isDisabled}
+                                                    className={`w-full h-11 px-5 rounded-lg font-medium text-[14px] inline-flex items-center justify-center gap-2 transition-colors duration-150 ${
+                                                        bulkTestStatus === ProcessStatus.PROCESSING
+                                                            ? 'bg-blue-50 text-blue-700 border border-blue-600/25 cursor-wait'
+                                                            : isDisabled
+                                                                ? 'bg-[#E5E5E5] text-[#525252] border border-[#171717]/12 cursor-not-allowed'
+                                                                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer'
+                                                    }`}
+                                                >
+                                                    {bulkTestStatus === ProcessStatus.PROCESSING ? (
+                                                        <>
+                                                            <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                                                            <span>Memproses batch…</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <span>Proses Batch #{bulkTestProcessedCount + 1}</span>
+                                                            <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                                                        </>
+                                                    )}
+                                                </button>
+                                            );
+                                        })()}
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
 
                         {/* Bulk Stats */}
                         {bulkTestStats && (
-                            <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-6 lg:p-8">
-                                <h4 className="font-extrabold text-slate-900 text-lg mb-4">Hasil Batch #{bulkTestProcessedCount}</h4>
-                                <div className="grid grid-cols-3 gap-4 text-center">
-                                    <div className="bg-emerald-50 rounded-2xl p-4 border border-emerald-100"><p className="text-3xl font-extrabold text-emerald-600">{bulkTestStats.matched_count}</p><p className="text-xs font-bold text-slate-600 mt-1">Matched</p></div>
-                                    <div className="bg-amber-50 rounded-2xl p-4 border border-amber-100"><p className="text-3xl font-extrabold text-amber-600">{bulkTestStats.unmatched_excel_count}</p><p className="text-xs font-bold text-slate-600 mt-1">Excel Only</p></div>
-                                    <div className="bg-rose-50 rounded-2xl p-4 border border-rose-100"><p className="text-3xl font-extrabold text-rose-600">{bulkTestStats.unmatched_pdf_count}</p><p className="text-xs font-bold text-slate-600 mt-1">PDF Only</p></div>
-                                </div>
-
-                                {/* ⚠️ Unmatched Alerts — Upload Massal 2 */}
-                                {bulkTestStats.unmatched_pdf_count > 0 && (
-                                    <div className="mt-4 flex items-start gap-3 bg-red-50 border border-red-200 rounded-2xl px-4 py-3">
-                                        <FiAlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
-                                        <div>
-                                            <p className="text-sm font-extrabold text-red-700">⚠️ PDF Only ({bulkTestStats.unmatched_pdf_count}) — Label tidak terpakai!</p>
-                                            <p className="text-xs text-red-600 mt-0.5">Ada <strong>{bulkTestStats.unmatched_pdf_count}</strong> halaman PDF yang tidak cocok dengan data Excel. Cek kembali file PDF batch ini.</p>
-                                        </div>
-                                    </div>
-                                )}
-                                {bulkTestStats.unmatched_excel_count > 0 && bulkTestStats.unmatched_excel_count < 100 && (
-                                    <div className="mt-3 flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">
-                                        <FiAlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
-                                        <div>
-                                            <p className="text-sm font-semibold text-amber-700">⚠️ Excel Only ({bulkTestStats.unmatched_excel_count}) — Order tanpa label!</p>
-                                            <p className="text-xs text-amber-600 mt-0.5">Ada <strong>{bulkTestStats.unmatched_excel_count}</strong> order di Excel yang tidak memiliki label PDF. Pastikan file PDF batch ini lengkap.</p>
-                                        </div>
-                                    </div>
-                                )}
-                                <div className="mt-6 flex flex-col items-center gap-3 w-full">
-                                    <div className="flex gap-4">
+                            <section className="bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] rounded-xl p-6 space-y-5">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <h3 className="text-[15px] font-semibold text-[#171717]">
+                                        Hasil Batch <span className="font-['IBM_Plex_Mono',monospace] tabular-nums">#{bulkTestProcessedCount}</span>
+                                    </h3>
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <button
+                                            type="button"
                                             onClick={resetBulkTestUpload}
-                                            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium"
+                                            className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#FAFAFA] text-[#171717] text-[13px] font-medium transition-colors duration-150"
                                         >
-                                            Proses Baru
+                                            Proses baru
                                         </button>
                                         <button
+                                            type="button"
                                             onClick={() => handleDownloadPackingList(
                                                 bulkTestExcelFile?.name || 'unknown.xlsx',
                                                 processingTime || new Date().toISOString(),
                                                 lastProcessedPdfName || (bulkTestPdfFiles.length > 0 ? bulkTestPdfFiles[0].name.replace(/\.pdf$/i, '') : undefined)
                                             )}
-                                            className="px-4 py-2 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-sm font-medium flex items-center gap-2"
+                                            className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#2E2E2E] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150"
                                         >
-                                            <FiClipboard className="w-4 h-4" />
-                                            Packing List
+                                            <ClipboardList size={15} strokeWidth={1.5} aria-hidden="true" />
+                                            <span>Packing List</span>
                                         </button>
                                     </div>
+                                </div>
 
-                                    {/* Matched Data Result */}
-                                    {bulkTestStats?.matched_with_awb && bulkTestStats.matched_with_awb.length > 0 && (
-                                        <div className="mt-2 flex justify-center w-full">
-                                            <button 
-                                                onClick={() => setShowMatchedModalBulkTest(true)}
-                                                className="w-full px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-2"
-                                            >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                                                </svg>
-                                                Lihat Data Resi & Pesanan Berhasil ({bulkTestStats.matched_with_awb.length})
-                                            </button>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div className="p-3.5 bg-[#ECFDF5]/60 border border-[#16A34A]/20 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#15803D] tabular-nums">{bulkTestStats.matched_count}</div>
+                                        <div className="text-[12px] font-medium text-[#15803D]/80 mt-1">Match</div>
+                                    </div>
+                                    <div className="p-3.5 bg-[#FFFBEB]/70 border border-[#D97706]/25 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#B45309] tabular-nums">{bulkTestStats.unmatched_excel_count}</div>
+                                        <div className="text-[12px] font-medium text-[#B45309]/85 mt-1">Excel only</div>
+                                    </div>
+                                    <div className="p-3.5 bg-[#FEF2F2]/70 border border-[#DC2626]/20 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#DC2626] tabular-nums">{bulkTestStats.unmatched_pdf_count}</div>
+                                        <div className="text-[12px] font-medium text-[#DC2626]/85 mt-1">PDF only</div>
+                                    </div>
+                                </div>
+
+                                {bulkTestStats.unmatched_pdf_count > 0 && (
+                                    <div className="flex items-start gap-3 bg-[#FEF2F2] border border-[#DC2626]/20 rounded-lg px-4 py-3">
+                                        <AlertTriangle size={18} strokeWidth={1.5} className="text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <div>
+                                            <p className="text-[13px] font-semibold text-[#B91C1C]">
+                                                PDF Only ({bulkTestStats.unmatched_pdf_count}) — Label tidak terpakai
+                                            </p>
+                                            <p className="text-[12px] text-[#B91C1C]/90 mt-0.5">
+                                                Ada <strong>{bulkTestStats.unmatched_pdf_count}</strong> halaman PDF yang tidak cocok dengan data Excel. Periksa kembali file PDF batch ini
+                                            </p>
                                         </div>
+                                    </div>
+                                )}
+                                {bulkTestStats.unmatched_excel_count > 0 && bulkTestStats.unmatched_excel_count < 100 && (
+                                    <div className="flex items-start gap-3 bg-[#FFFBEB] border border-[#D97706]/25 rounded-lg px-4 py-3">
+                                        <AlertTriangle size={18} strokeWidth={1.5} className="text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
+                                        <div>
+                                            <p className="text-[13px] font-semibold text-[#92400E]">
+                                                Excel Only ({bulkTestStats.unmatched_excel_count}) — Order tanpa label
+                                            </p>
+                                            <p className="text-[12px] text-[#92400E]/90 mt-0.5">
+                                                Ada <strong>{bulkTestStats.unmatched_excel_count}</strong> order di Excel yang belum memiliki label PDF pada batch ini
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-3 pt-1">
+                                    {bulkTestStats?.matched_with_awb && bulkTestStats.matched_with_awb.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowMatchedModalBulkTest(true)}
+                                            className="h-9 px-4 rounded-lg bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#16A34A]/20 text-[#15803D] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums"
+                                        >
+                                            <span>Lihat data berhasil ({bulkTestStats.matched_with_awb.length})</span>
+                                        </button>
                                     )}
 
-                                    {/* Undo Button - Bulk */}
                                     {undoTimer > 0 && lastHistoryId && (
                                         <button
+                                            type="button"
                                             onClick={() => {
-                                                if (window.confirm(`⚠️ PERHATIAN!\n\nApakah Anda yakin ingin MEMBATALKAN dan MENGHAPUS PERMANEN data batch ini?\n\nTindakan ini akan:\n✗ Menghapus data dari history\n✗ Menghapus data dari database\n✗ Tidak bisa dibatalkan\n\nWaktu tersisa: ${undoTimer} detik\n\nKlik OK untuk lanjut ke verifikasi PIN.`)) {
+                                                if (window.confirm(`Apakah Anda yakin ingin membatalkan dan menghapus permanen data batch ini?\n\nTindakan ini akan menghapus data dari history, database, dan backup server.\nWaktu tersisa: ${undoTimer} detik.`)) {
                                                     setShowUndoPinModal(true);
                                                 }
                                             }}
                                             disabled={isUndoing}
-                                            className="w-full mt-6 px-4 py-2 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition-all animate-in fade-in slide-in-from-top-2"
+                                            className="h-9 px-4 rounded-lg bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#DC2626]/20 text-[#B91C1C] text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums ml-auto"
                                         >
-                                            {isUndoing ? (
-                                                <span>Membatalkan...</span>
-                                            ) : (
-                                                <>
-                                                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
-                                                    </svg>
-                                                    Batalkan & Hapus Permanen ({undoTimer}s)
-                                                </>
-                                            )}
+                                            <RotateCcw size={14} strokeWidth={1.5} aria-hidden="true" />
+                                            <span>{isUndoing ? 'Membatalkan…' : `Batalkan & hapus (${undoTimer}s)`}</span>
                                         </button>
                                     )}
                                 </div>
-                            </div>
+                            </section>
                         )}
 
                         {/* Modal Data Resi & Pesanan Bulk Test */}
                         {showMatchedModalBulkTest && bulkTestStats?.matched_with_awb && createPortal(
-                            <div className="fixed top-0 left-0 right-0 bottom-0 w-screen h-screen bg-black/60 backdrop-blur-md z-[99999] flex items-center justify-center p-4" onClick={() => setShowMatchedModalBulkTest(false)}>
-                                <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
-                                    <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+                            <div className="fixed inset-0 w-screen h-screen bg-[#171717]/40 backdrop-blur-sm z-[99999] flex items-center justify-center p-4" onClick={() => setShowMatchedModalBulkTest(false)}>
+                                <div className="bg-white rounded-2xl w-full max-w-2xl overflow-hidden border border-[#171717]/10 shadow-[0_16px_40px_rgba(0,0,0,0.14)] flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+                                    <div className="px-6 py-4 border-b border-[#171717]/10 flex flex-wrap justify-between items-center gap-3 bg-[#FAFAFA]">
                                         <div className="flex items-center gap-2.5">
-                                            <h3 className="text-xl font-black text-gray-900">Data Berhasil Diproses</h3>
+                                            <h3 className="text-[16px] font-semibold text-[#171717]">Data berhasil diproses</h3>
                                             {activeWarehouseId && (
-                                                <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
-                                                    <span>🏢</span>
+                                                <span className="px-2.5 py-0.5 rounded-md text-[12px] font-medium bg-white text-[#525252] border border-[#171717]/10 inline-flex items-center gap-1.5">
+                                                    <Building2 size={14} strokeWidth={1.5} aria-hidden="true" />
                                                     <span>{warehouses.find(w => w.id === activeWarehouseId)?.name || 'Gudang'}</span>
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex items-center gap-2">
                                             <button
+                                                type="button"
                                                 onClick={() => {
                                                     const pdfDefaultName = (bulkTestStats.pdf_filenames && bulkTestStats.pdf_filenames.length > 0)
                                                         ? bulkTestStats.pdf_filenames.join(', ')
@@ -7812,47 +7887,47 @@ const App: React.FC = () => {
                                                     navigator.clipboard.writeText(text);
                                                     showToast('Berhasil disalin ke clipboard');
                                                 }}
-                                                className="px-4 py-2 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg font-semibold text-sm transition-colors flex items-center gap-2"
+                                                className="h-9 px-3 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] font-medium text-[13px] transition-colors duration-150 inline-flex items-center gap-1.5"
                                             >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                                                </svg>
-                                                Copy Data
+                                                <LucideCopy size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>Copy data</span>
                                             </button>
                                             <button
+                                                type="button"
                                                 onClick={() => {
                                                     const pdfNames = bulkTestStats.pdf_filenames || bulkTestPdfFiles.map(f => f.name);
                                                     if (!pdfNames || pdfNames.length === 0) {
-                                                        showToast('⚠️ Tidak ada file PDF pada proses ini');
+                                                        showToast('Tidak ada file PDF pada proses ini');
                                                         return;
                                                     }
                                                     navigator.clipboard.writeText(pdfNames.join('\n'));
-                                                    showToast(`✓ ${pdfNames.length} nama file PDF berhasil disalin`);
+                                                    showToast(`${pdfNames.length} nama file PDF berhasil disalin`);
                                                 }}
-                                                className="px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg font-semibold text-sm transition-colors flex items-center gap-2"
+                                                className="h-9 px-3 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] font-medium text-[13px] transition-colors duration-150 inline-flex items-center gap-1.5 font-['IBM_Plex_Mono',monospace] tabular-nums"
                                             >
-                                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                                </svg>
-                                                Copy Nama PDF ({bulkTestStats.pdf_filenames?.length || bulkTestPdfFiles.length})
+                                                <LucideFileText size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>Copy PDF ({bulkTestStats.pdf_filenames?.length || bulkTestPdfFiles.length})</span>
                                             </button>
-                                            <button onClick={() => setShowMatchedModalBulkTest(false)} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors">
-                                                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                                </svg>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMatchedModalBulkTest(false)}
+                                                aria-label="Tutup"
+                                                className="w-8 h-8 text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] rounded-lg grid place-items-center transition-colors duration-150"
+                                            >
+                                                <LucideX size={16} strokeWidth={1.5} aria-hidden="true" />
                                             </button>
                                         </div>
                                     </div>
-                                    <div className="p-6 overflow-y-auto bg-gray-50/30">
-                                        <table className="w-full text-left border-collapse">
+                                    <div className="p-5 overflow-y-auto">
+                                        <table className="w-full text-left border-collapse text-[13px]">
                                             <thead>
-                                                <tr className="bg-gray-100 text-xs font-bold text-gray-500 uppercase tracking-wider">
-                                                    <th className="p-3 rounded-tl-xl">ID Pesanan</th>
-                                                    <th className="p-3">AWB / Resi</th>
-                                                    <th className="p-3 rounded-tr-xl">Nama File PDF</th>
+                                                <tr className="bg-[#FAFAFA] border-b border-[#171717]/10 text-[12px] font-medium text-[#525252]">
+                                                    <th className="py-2.5 px-3">ID Pesanan</th>
+                                                    <th className="py-2.5 px-3">AWB / Resi</th>
+                                                    <th className="py-2.5 px-3">Nama File PDF</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-gray-100">
+                                            <tbody className="divide-y divide-[#171717]/8">
                                                 {bulkTestStats.matched_with_awb.map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
@@ -7865,10 +7940,10 @@ const App: React.FC = () => {
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
                                                         : ((bulkTestStats.pdf_filenames && bulkTestStats.pdf_filenames.length > 0) ? bulkTestStats.pdf_filenames.join(', ') : (bulkTestPdfFiles.length > 0 ? bulkTestPdfFiles.map(f => f.name).join(', ') : '-'));
                                                     return (
-                                                        <tr key={idx} className="bg-white hover:bg-emerald-50 transition-colors">
-                                                            <td className="p-3 font-mono text-sm text-gray-700 font-semibold border-l border-gray-100">{idPesanan}</td>
-                                                            <td className="p-3 font-mono text-sm text-gray-500">{awbStr}</td>
-                                                            <td className="p-3 font-mono text-sm text-indigo-600 font-medium border-r border-gray-100 truncate max-w-xs" title={pdfName}>{pdfName}</td>
+                                                        <tr key={idx} className="hover:bg-[#FAFAFA] transition-colors duration-150">
+                                                            <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#171717] font-medium tabular-nums">{idPesanan}</td>
+                                                            <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#525252] tabular-nums">{awbStr}</td>
+                                                            <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#525252] truncate max-w-xs" title={pdfName}>{pdfName}</td>
                                                         </tr>
                                                     );
                                                 })}
@@ -7879,45 +7954,6 @@ const App: React.FC = () => {
                             </div>,
                             document.body
                         )}
-
-                        {/* Feature Highlights */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4">
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-md transition-all flex items-start gap-4">
-                                <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 flex-shrink-0 shadow-xs">
-                                    <FiCheckCircle className="w-6 h-6" />
-                                </div>
-                                <div>
-                                    <h4 className="font-extrabold text-slate-800 text-sm">Batch Terstruktur</h4>
-                                    <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
-                                        Data Excel dan PDF dipadankan otomatis dengan verifikasi presisi per batch.
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-md transition-all flex items-start gap-4">
-                                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 flex-shrink-0 shadow-xs">
-                                    <FiZap className="w-6 h-6" />
-                                </div>
-                                <div>
-                                    <h4 className="font-extrabold text-slate-800 text-sm">Proses Kilat</h4>
-                                    <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
-                                        Pengolahan file berukuran besar secara bertahap tanpa membuat browser lambat.
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-sm hover:shadow-md transition-all flex items-start gap-4">
-                                <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100 flex-shrink-0 shadow-xs">
-                                    <FiDownload className="w-6 h-6" />
-                                </div>
-                                <div>
-                                    <h4 className="font-extrabold text-slate-800 text-sm">Auto Download</h4>
-                                    <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
-                                        Hasil olahan label ter-download otomatis lengkap dengan packing list terpisah.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
 
                         {bulkTestPdfFiles.length > 0 && <FilePreviewTable files={bulkTestPdfPreviewList} />}
                     </div>
@@ -8355,48 +8391,7 @@ const App: React.FC = () => {
                         </div>
                     )
                 ) : activeMenu === 'history' ? (
-                    <div className="space-y-8">
-                        {/* Header Section */}
-                        {/* Header Section */}
-                        <div className="flex items-start gap-4">
-                            <div className="w-14 h-14 bg-blue-100 rounded-xl flex items-center justify-center flex-shrink-0">
-                                <svg className="w-7 h-7 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                            </div>
-                            <div>
-                                <h2 className="text-2xl font-bold text-gray-900">Riwayat Proses</h2>
-                                <p className="text-blue-500 text-sm font-medium mt-0.5">Lihat dan kelola data orderan</p>
-                            </div>
-                        </div>
-
-                        {/* Description */}
-                        <p className="text-gray-600 leading-relaxed">
-                            Lihat semua data orderan yang sudah diproses. Anda dapat mengunduh file Excel, PDF asli, PDF hasil, dan Packing List dari setiap riwayat proses.
-                        </p>
-
-                        {/* Order History Component */}
-                        <OrderHistory key={historyKey} user={user} activeWarehouseId={activeWarehouseId} />
-
-                        {/* Feature Highlights */}
-                        <div className="grid grid-cols-3 gap-4">
-                            <div className="bg-white rounded-xl border border-gray-200 p-4 text-center">
-                                <div className="w-10 h-10 bg-green-50 rounded-lg flex items-center justify-center mx-auto mb-3"><svg className="w-5 h-5 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg></div>
-                                <h5 className="font-semibold text-gray-900 text-sm">Riwayat Lengkap</h5>
-                                <p className="text-xs text-gray-500 mt-1">7 hari terakhir tersimpan</p>
-                            </div>
-                            <div className="bg-white rounded-xl border border-gray-200 p-4 text-center">
-                                <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center mx-auto mb-3"><svg className="w-5 h-5 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg></div>
-                                <h5 className="font-semibold text-gray-900 text-sm">Download File</h5>
-                                <p className="text-xs text-gray-500 mt-1">Excel, PDF, Packing List</p>
-                            </div>
-                            <div className="bg-white rounded-xl border border-gray-200 p-4 text-center">
-                                <div className="w-10 h-10 bg-purple-50 rounded-lg flex items-center justify-center mx-auto mb-3"><svg className="w-5 h-5 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg></div>
-                                <h5 className="font-semibold text-gray-900 text-sm">Detail Statistik</h5>
-                                <p className="text-xs text-gray-500 mt-1">Match, duplikat, error</p>
-                            </div>
-                        </div>
-                    </div>
+                    <OrderHistory key={historyKey} user={user} activeWarehouseId={activeWarehouseId} />
                 ) : activeMenu === 'admin' ? (
                     <Admin 
                         user={user as any} 
@@ -8536,8 +8531,8 @@ const App: React.FC = () => {
             )}
 
             {/* Footer */}
-            <footer className="py-6 text-center">
-                <p className="text-gray-400 text-xs">
+            <footer className="py-6 border-t border-[#171717]/8 text-center">
+                <p className="text-[#737373] text-[12px]">
                     © 2026 Label Flow
                 </p>
             </footer>
@@ -8549,7 +8544,7 @@ const App: React.FC = () => {
 };
 
 const MENU_DEFINITIONS: Record<string, { label: string; icon?: any }> = {
-    dashboard: { label: 'Dasbor', icon: FiActivity },
+    dashboard: { label: 'Dasbor', icon: Activity },
     upload: { label: 'Upload' },
     upload2: { label: 'Upload 2' },
     uploadTest: { label: 'Upload Label' },

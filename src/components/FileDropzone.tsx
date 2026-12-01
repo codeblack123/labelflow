@@ -1,6 +1,5 @@
-
 import React, { useState, useRef, DragEvent, useEffect } from 'react';
-import { ICONS } from '../constants';
+import { Check } from 'lucide-react';
 
 interface FileDropzoneProps {
   label: string;
@@ -9,7 +8,35 @@ interface FileDropzoneProps {
   onFilesSelected: (files: FileList | null) => void;
   selectedFileCount: number;
   icon: React.ReactNode;
+  tone?: 'neutral' | 'emerald' | 'rose' | 'blue';
 }
+
+const TONE_STYLES = {
+  neutral: {
+    idleBorder: 'border-[#171717]/20 bg-[#FAFAFA] hover:bg-[#F4F4F5] hover:border-[#171717]/35',
+    dragBorder: 'border-blue-600 bg-blue-50/60',
+    filledBorder: 'border-[#16A34A]/45 bg-[#ECFDF5]/35 hover:bg-[#ECFDF5]/50',
+    iconWell: 'bg-white border border-[#171717]/10 text-[#525252]',
+  },
+  emerald: {
+    idleBorder: 'border-[#16A34A]/30 bg-[#F8FCF9] hover:bg-[#ECFDF5]/60 hover:border-[#16A34A]/55',
+    dragBorder: 'border-[#16A34A] bg-[#ECFDF5]/80',
+    filledBorder: 'border-[#16A34A]/55 bg-[#ECFDF5]/50 hover:bg-[#ECFDF5]/70',
+    iconWell: 'bg-[#ECFDF5] border border-[#16A34A]/20 text-[#15803D]',
+  },
+  rose: {
+    idleBorder: 'border-[#E11D48]/25 bg-[#FFF9FA] hover:bg-[#FFF1F2]/60 hover:border-[#E11D48]/50',
+    dragBorder: 'border-[#E11D48] bg-[#FFF1F2]/80',
+    filledBorder: 'border-[#16A34A]/55 bg-[#ECFDF5]/40 hover:bg-[#ECFDF5]/60',
+    iconWell: 'bg-[#FFF1F2] border border-[#E11D48]/20 text-[#BE123C]',
+  },
+  blue: {
+    idleBorder: 'border-blue-600/25 bg-blue-50/30 hover:bg-blue-50/60 hover:border-blue-600/50',
+    dragBorder: 'border-blue-600 bg-blue-50/80',
+    filledBorder: 'border-[#16A34A]/55 bg-[#ECFDF5]/40 hover:bg-[#ECFDF5]/60',
+    iconWell: 'bg-blue-50 border border-blue-600/20 text-blue-700',
+  },
+} as const;
 
 const FileDropzone: React.FC<FileDropzoneProps> = ({
   label,
@@ -17,13 +44,13 @@ const FileDropzone: React.FC<FileDropzoneProps> = ({
   multiple = false,
   onFilesSelected,
   selectedFileCount,
-  icon
+  icon,
+  tone = 'neutral',
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = `file-upload-${label.replace(/\s+/g, '-').toLowerCase()}`;
 
-  // Reset input when selectedFileCount goes to 0
   useEffect(() => {
     if (selectedFileCount === 0 && inputRef.current) {
       inputRef.current.value = '';
@@ -73,6 +100,8 @@ const FileDropzone: React.FC<FileDropzoneProps> = ({
     }
   };
 
+  const toneStyle = TONE_STYLES[tone];
+
   return (
     <div className="flex flex-col w-full h-full">
       <div
@@ -81,21 +110,21 @@ const FileDropzone: React.FC<FileDropzoneProps> = ({
         onDragOver={handleDragOver}
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
-        className={`
-          flex flex-col items-center justify-center w-full h-32 md:h-48 border-2 border-dashed rounded-lg md:rounded-xl cursor-pointer 
-          transition-all duration-200 group touch-manipulation
-          ${isDragging
-            ? 'border-blue-500 bg-blue-50 scale-[1.02]'
-            : 'border-slate-300 bg-white hover:bg-slate-50 hover:border-blue-400'}
-        `}
+        className={`flex flex-col items-center justify-center w-full h-36 md:h-44 border border-dashed rounded-lg cursor-pointer transition-colors duration-150 touch-manipulation ${
+          isDragging
+            ? toneStyle.dragBorder
+            : selectedFileCount > 0
+              ? toneStyle.filledBorder
+              : toneStyle.idleBorder
+        }`}
       >
-        <div className="flex flex-col items-center justify-center pt-3 pb-4 md:pt-5 md:pb-6">
-          <div className={`mb-2 md:mb-3 transition-transform duration-200 ${isDragging ? 'scale-125' : 'group-hover:scale-110'}`}>
+        <div className="flex flex-col items-center justify-center px-4 text-center">
+          <div className={`w-11 h-11 rounded-lg grid place-items-center mb-3 ${toneStyle.iconWell}`}>
             {icon}
           </div>
-          <p className="mb-1 md:mb-2 text-xs md:text-sm text-slate-700 font-semibold px-2 text-center">{label}</p>
-          <p className="text-[10px] md:text-xs text-slate-500 px-2 text-center">
-            {isDragging ? '📁 Lepaskan file di sini!' : 'Drag & drop atau klik untuk pilih'}
+          <p className="text-[13px] text-[#171717] font-semibold">{label}</p>
+          <p className="mt-1 text-[12px] text-[#525252]">
+            {isDragging ? 'Lepaskan file di sini' : 'Tarik file ke sini atau klik untuk memilih'}
           </p>
         </div>
         <input
@@ -109,13 +138,11 @@ const FileDropzone: React.FC<FileDropzoneProps> = ({
         />
       </div>
 
-      <div className="h-10 mt-2 md:mt-3">
+      <div className="min-h-[36px] mt-2">
         {selectedFileCount > 0 && (
-          <div className="flex items-center h-full text-xs md:text-sm font-medium text-blue-600 bg-blue-50 px-3 rounded-lg border border-blue-100 w-full">
-            <span className="mr-2">
-              {ICONS.CHECK}
-            </span>
-            {selectedFileCount} file terpilih
+          <div className="flex items-center gap-2 h-9 px-3 rounded-lg bg-[#ECFDF5] border border-[#16A34A]/20 text-[13px] font-medium text-[#15803D] font-['IBM_Plex_Mono',monospace] tabular-nums">
+            <Check size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+            <span>{selectedFileCount} file terpilih</span>
           </div>
         )}
       </div>

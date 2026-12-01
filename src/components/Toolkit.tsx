@@ -1,5 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { FiTool, FiLock, FiUnlock, FiX, FiBox, FiPrinter, FiFileText, FiTrash2, FiArrowRight, FiScissors, FiCheckSquare, FiCode, FiTable, FiLayers, FiChevronLeft, FiChevronRight, FiEdit3 } from 'react-icons/fi';
+import {
+    Wrench,
+    Lock,
+    Unlock,
+    X,
+    FileText,
+    Trash2,
+    ArrowRight,
+    Scissors,
+    CheckSquare,
+    Code2,
+    Table2,
+    Layers,
+    ChevronLeft,
+    ChevronRight,
+    SlidersHorizontal,
+    AlertTriangle,
+} from 'lucide-react';
 import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { supabase } from '../supabaseClient';
@@ -29,33 +46,34 @@ interface ToolkitProps {
 
 
 const TOOL_ITEMS = [
-    { id: 'awb-cleaner', title: 'Filter AWB Duplikat', desc: 'Bersihkan data Excel dari resi duplikat atau data cancel berdasarkan list referensi.', icon: FiTrash2, colorType: 'blue', type: 'default' },
-    { id: 'label-splitter-v2', title: 'Bagi Rata Label V.2', badgeText: '(SATUAN)', badgeColor: 'text-red-600', desc: 'Bagi file PDF label panjang menjadi beberapa file kecil untuk dibagi ke tim packing.', icon: FiScissors, colorType: 'red', type: 'default' },
-    { id: 'label-splitter-v3', title: 'Bagi Rata Label V.3', badgeText: '(CAMPUR)', badgeColor: 'text-indigo-600', desc: 'Bagi file PDF label panjang menjadi beberapa file kecil untuk dibagi ke tim packing.', icon: FiScissors, colorType: 'indigo', type: 'default' },
-    { id: 'label-splitter-v4', title: 'Bagi Rata Label V.4', badgeText: '(SATUAN)', badgeColor: 'text-rose-600', desc: 'Copy dari V.2. Membagi file PDF berdasarkan prioritasi satuan.', icon: FiScissors, colorType: 'rose', type: 'highlighted', isNew: true },
-    { id: 'label-splitter-v5', title: 'Bagi Rata Label V.5', badgeText: '(CAMPUR)', badgeColor: 'text-teal-600', desc: 'Logika Kompleks: Deteksi pola MSKU sama (3+ resi) ke batch khusus, sisanya bagi rata beban SKU.', icon: FiScissors, colorType: 'teal', type: 'highlighted', isNew: true },
-    { id: 'extract-pesanan', title: 'Extract Pesanan', desc: 'Ambil nomor pesanan dari data Ginee dengan cepat dan mudah.', icon: FiFileText, colorType: 'indigo', type: 'default' },
-    { id: 'wms-cleaner', title: 'Pembersih ID Paket', desc: 'Hapus karakter @ di depan atau belakang No. Pesanan agar data menjadi bersih.', icon: FiTrash2, colorType: 'orange', type: 'default' },
-    { id: 'ginee-processor', title: 'Ginee Data Processor', desc: 'Extract ID Pesanan dari file Excel Ginee (pretelan vs satuan).', icon: FiTable, colorType: 'blue', type: 'default' },
-    { id: 'verify', title: 'Verify Labels', badgeText: 'New', badgeType: 'pill', badgeColor: 'bg-teal-500', desc: 'Double check dan sinkronisasi antara PDF Asli, Custom, dan data Excel.', icon: FiCheckSquare, colorType: 'teal', type: 'default', isNew: true },
-    { id: 'packing-list', title: 'Packing List Excel', badgeText: 'New', badgeType: 'pill', badgeColor: 'bg-green-500', desc: 'Upload file Excel (Packing List) untuk melihat daftar list secara rapi dan cepat.', icon: FiTable, colorType: 'teal', type: 'default', isNew: true },
-    { id: 'orderan-kilat-10k', title: 'Orderan Kilat', badgeText: '(VIP >10K)', badgeColor: 'text-amber-600', desc: 'Filter file Excel Ginee, khusus menyisakan pesanan yang mengandung MSKU berharga tinggi (VIP >10K).', icon: FiFileText, colorType: 'amber', type: 'vip' },
-    { id: 'orderan-kilat-20k', title: 'Orderan Kilat', badgeText: '(VIP >20K)', badgeColor: 'text-purple-600', desc: 'Filter file Excel Ginee, khusus menyisakan pesanan yang mengandung MSKU berharga tinggi (VIP >20K).', icon: FiFileText, colorType: 'purple', type: 'vip' },
-    { id: 'orderan-kilat-50k', title: 'Orderan Kilat', badgeText: '(VIP >50K)', badgeColor: 'text-rose-600', desc: 'Filter file Excel Ginee, khusus menyisakan pesanan yang mengandung MSKU berharga tinggi (VIP >50K).', icon: FiFileText, colorType: 'rose', type: 'vip' },
-    { id: 'pdf-merger', title: 'Gabung Label Asli', badgeText: 'Baru', badgeType: 'pill', badgeColor: 'bg-blue-500', desc: 'Gabungkan 2 atau lebih file PDF resi asli menjadi satu file PDF utuh.', icon: FiLayers, colorType: 'blue', type: 'default', isNew: true }
+    { id: 'awb-cleaner', title: 'Filter AWB Duplikat', desc: 'Bersihkan data Excel dari resi duplikat atau data cancel berdasarkan list referensi', icon: Trash2, colorType: 'blue', type: 'default' },
+    { id: 'label-splitter-v2', title: 'Bagi Rata Label V.2', badgeText: 'Satuan', badgeColor: 'text-[#BE123C]', desc: 'Bagi file PDF label panjang menjadi beberapa file kecil untuk tim packing', icon: Scissors, colorType: 'red', type: 'default' },
+    { id: 'label-splitter-v3', title: 'Bagi Rata Label V.3', badgeText: 'Campur', badgeColor: 'text-indigo-700', desc: 'Bagi file PDF label panjang menjadi beberapa file kecil untuk tim packing', icon: Scissors, colorType: 'indigo', type: 'default' },
+    { id: 'label-splitter-v4', title: 'Bagi Rata Label V.4', badgeText: 'Satuan', badgeColor: 'text-[#BE123C]', desc: 'Turunan V.2 untuk membagi file PDF berdasarkan prioritas satuan', icon: Scissors, colorType: 'rose', type: 'highlighted', isNew: true },
+    { id: 'label-splitter-v5', title: 'Bagi Rata Label V.5', badgeText: 'Campur', badgeColor: 'text-teal-700', desc: 'Deteksi pola MSKU sama (3+ resi) ke batch khusus, sisanya bagi rata beban SKU', icon: Scissors, colorType: 'teal', type: 'highlighted', isNew: true },
+    { id: 'extract-pesanan', title: 'Extract Pesanan', desc: 'Ambil nomor pesanan dari data Ginee dengan cepat', icon: FileText, colorType: 'indigo', type: 'default' },
+    { id: 'wms-cleaner', title: 'Pembersih ID Paket', desc: 'Hapus karakter @ di depan atau belakang No. Pesanan agar data bersih', icon: Trash2, colorType: 'orange', type: 'default' },
+    { id: 'ginee-processor', title: 'Ginee Data Processor', desc: 'Extract ID Pesanan dari file Excel Ginee (pretelan vs satuan)', icon: Table2, colorType: 'blue', type: 'default' },
+    { id: 'verify', title: 'Verify Labels', badgeText: 'Baru', badgeType: 'pill', badgeColor: 'bg-[#0F766E]', desc: 'Cek silang dan sinkronisasi antara PDF asli, custom, dan data Excel', icon: CheckSquare, colorType: 'teal', type: 'default', isNew: true },
+    { id: 'packing-list', title: 'Packing List Excel', badgeText: 'Baru', badgeType: 'pill', badgeColor: 'bg-[#15803D]', desc: 'Upload file Excel packing list untuk meninjau daftar barang dengan cepat', icon: Table2, colorType: 'emerald', type: 'default', isNew: true },
+    { id: 'orderan-kilat-10k', title: 'Orderan Kilat', badgeText: 'VIP >10K', badgeColor: 'text-[#B45309]', desc: 'Filter Excel Ginee, khusus menyisakan pesanan dengan MSKU bernilai >10K', icon: FileText, colorType: 'amber', type: 'vip' },
+    { id: 'orderan-kilat-20k', title: 'Orderan Kilat', badgeText: 'VIP >20K', badgeColor: 'text-purple-700', desc: 'Filter Excel Ginee, khusus menyisakan pesanan dengan MSKU bernilai >20K', icon: FileText, colorType: 'purple', type: 'vip' },
+    { id: 'orderan-kilat-50k', title: 'Orderan Kilat', badgeText: 'VIP >50K', badgeColor: 'text-[#BE123C]', desc: 'Filter Excel Ginee, khusus menyisakan pesanan dengan MSKU bernilai >50K', icon: FileText, colorType: 'rose', type: 'vip' },
+    { id: 'pdf-merger', title: 'Gabung Label Asli', badgeText: 'Baru', badgeType: 'pill', badgeColor: 'bg-blue-600', desc: 'Gabungkan 2 atau lebih file PDF resi asli menjadi satu file PDF utuh', icon: Layers, colorType: 'blue', type: 'default', isNew: true }
 ];
 
-const getColorClasses = (color) => {
+const getColorClasses = (color: string) => {
     switch (color) {
-        case 'blue': return { borderActive: 'border-blue-100 hover:border-blue-300', iconBg: 'bg-blue-50 group-hover:bg-blue-100', iconText: 'text-blue-600' };
-        case 'red': return { borderActive: 'border-red-100 hover:border-red-300', iconBg: 'bg-red-50 group-hover:bg-red-100', iconText: 'text-red-600' };
-        case 'indigo': return { borderActive: 'border-indigo-100 hover:border-indigo-300', iconBg: 'bg-indigo-50 group-hover:bg-indigo-100', iconText: 'text-indigo-600' };
-        case 'rose': return { borderActive: 'bg-rose-50/70 border-rose-400 hover:border-rose-500 hover:bg-rose-50', iconBg: 'bg-rose-50 group-hover:bg-rose-100', iconText: 'text-rose-600' };
-        case 'teal': return { borderActive: 'bg-teal-50/70 border-teal-400 hover:border-teal-500 hover:bg-teal-50', iconBg: 'bg-teal-50 group-hover:bg-teal-100', iconText: 'text-teal-600' };
-        case 'orange': return { borderActive: 'border-orange-100 hover:border-orange-300', iconBg: 'bg-orange-50 group-hover:bg-orange-100', iconText: 'text-orange-600' };
-        case 'amber': return { borderActive: 'bg-amber-50/70 border-amber-400 hover:border-amber-500 hover:bg-amber-50', iconBg: 'bg-amber-50 group-hover:bg-amber-100', iconText: 'text-amber-600' };
-        case 'purple': return { borderActive: 'bg-purple-50/70 border-purple-400 hover:border-purple-500 hover:bg-purple-50', iconBg: 'bg-purple-50 group-hover:bg-purple-100', iconText: 'text-purple-600' };
-        default: return { borderActive: 'border-gray-200', iconBg: 'bg-gray-100', iconText: 'text-gray-600' };
+        case 'blue': return { borderActive: 'border-[#171717]/12 hover:border-blue-600/40', iconBg: 'bg-blue-50 border-blue-600/20', iconText: 'text-blue-700' };
+        case 'emerald': return { borderActive: 'border-[#171717]/12 hover:border-[#16A34A]/45', iconBg: 'bg-[#ECFDF5] border-[#16A34A]/20', iconText: 'text-[#15803D]' };
+        case 'red': return { borderActive: 'border-[#171717]/12 hover:border-[#E11D48]/40', iconBg: 'bg-[#FFF1F2] border-[#E11D48]/20', iconText: 'text-[#BE123C]' };
+        case 'indigo': return { borderActive: 'border-[#171717]/12 hover:border-indigo-500/40', iconBg: 'bg-indigo-50 border-indigo-200', iconText: 'text-indigo-700' };
+        case 'rose': return { borderActive: 'border-[#E11D48]/25 hover:border-[#E11D48]/50', iconBg: 'bg-[#FFF1F2] border-[#E11D48]/20', iconText: 'text-[#BE123C]' };
+        case 'teal': return { borderActive: 'border-teal-600/25 hover:border-teal-600/50', iconBg: 'bg-teal-50 border-teal-200', iconText: 'text-teal-700' };
+        case 'orange': return { borderActive: 'border-[#171717]/12 hover:border-orange-500/45', iconBg: 'bg-orange-50 border-orange-200', iconText: 'text-orange-700' };
+        case 'amber': return { borderActive: 'border-[#D97706]/30 hover:border-[#D97706]/55', iconBg: 'bg-[#FFFBEB] border-[#D97706]/25', iconText: 'text-[#B45309]' };
+        case 'purple': return { borderActive: 'border-purple-500/25 hover:border-purple-500/50', iconBg: 'bg-purple-50 border-purple-200', iconText: 'text-purple-700' };
+        default: return { borderActive: 'border-[#171717]/12 hover:border-[#171717]/25', iconBg: 'bg-[#FAFAFA] border-[#171717]/10', iconText: 'text-[#525252]' };
     }
 };
 
@@ -243,7 +261,7 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
 
     const openTool = (toolKey: any) => {
         if (lockedFeatures.has(toolKey)) {
-            showToast?.('🔒 Fitur ini sedang dikunci oleh Admin');
+            showToast?.('Fitur ini sedang dikunci oleh Admin');
             return;
         }
         setActiveTool(toolKey);
@@ -347,30 +365,23 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
 
     if (!isAuthenticated && !isSkipped) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-[65vh] py-10 animate-in fade-in zoom-in-95 duration-300">
-                <div className="w-full max-w-md bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white rounded-3xl border border-slate-800/80 shadow-2xl shadow-slate-900/40 p-8 sm:p-10 relative overflow-hidden">
-                    {/* Decorative Orbs */}
-                    <div className="absolute -top-12 -right-12 w-44 h-44 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-                    <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                    <div className="relative z-10 text-center mb-8">
-                        <div className="mx-auto w-16 h-16 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center mb-5 border border-white/20 text-blue-300 shadow-xl shadow-blue-500/20 relative group">
-                            <FiTool className="w-8 h-8 text-white group-hover:rotate-12 transition-transform duration-300" />
-                            <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 rounded-full border-2 border-slate-900 flex items-center justify-center shadow-xs">
-                                <FiLock className="w-2.5 h-2.5 text-white" />
-                            </div>
+            <div className="flex flex-col items-center justify-center min-h-[60vh] py-10">
+                <div className="w-full max-w-md bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-8">
+                    <div className="text-center mb-6">
+                        <div className="mx-auto w-12 h-12 rounded-xl bg-blue-50 border border-blue-600/20 text-blue-600 grid place-items-center mb-4">
+                            <Wrench size={22} strokeWidth={1.5} aria-hidden="true" />
                         </div>
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-black text-white mb-2.5 uppercase tracking-wider backdrop-blur-sm">
-                            <span>AUTENTIKASI KEAMANAN TOOLKIT</span>
-                        </div>
-                        <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Toolkit Access</h2>
-                        <p className="text-slate-300 mt-2 text-xs sm:text-sm font-medium leading-relaxed">
-                            Masukkan PIN 4-digit untuk membuka akses alat bantu operasional
+                        <span className="font-['IBM_Plex_Mono',monospace] inline-block text-[11px] font-medium px-2.5 py-0.5 rounded bg-[#F4F4F5] text-[#525252] border border-[#171717]/8 mb-2.5">
+                            Autentikasi Toolkit
+                        </span>
+                        <h1 className="text-[22px] font-semibold tracking-[-0.015em] text-[#171717]">Masuk Toolkit Operasional</h1>
+                        <p className="text-[13px] text-[#525252] mt-1 leading-relaxed">
+                            Masukkan PIN 4 digit untuk membuka akses alat bantu operasional
                         </p>
                     </div>
 
-                    <form onSubmit={handleLogin} className="space-y-6 relative z-10">
-                        <div className="relative">
+                    <form onSubmit={handleLogin} className="space-y-4">
+                        <div>
                             <input
                                 type="password"
                                 value={pin}
@@ -381,7 +392,7 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
                                         handleLogin(e as any);
                                     }
                                 }}
-                                className="w-full bg-slate-800/80 border-2 border-slate-700/80 rounded-2xl py-4 px-6 text-center text-3xl font-mono tracking-[0.6em] font-extrabold text-white placeholder:text-slate-600 focus:bg-slate-800 focus:border-white focus:ring-4 focus:ring-white/20 shadow-inner transition-all outline-none"
+                                className="w-full h-14 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-xl px-4 text-center text-[24px] font-['IBM_Plex_Mono',monospace] tracking-[0.5em] font-semibold text-[#171717] placeholder:text-[#A3A3A3] focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
                                 placeholder="••••"
                                 maxLength={4}
                                 autoFocus
@@ -389,19 +400,18 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
                         </div>
 
                         {error && (
-                            <div className="flex items-center justify-center gap-2 text-rose-300 text-xs font-extrabold bg-rose-500/20 border border-rose-500/30 py-3 px-4 rounded-2xl backdrop-blur-sm animate-shake">
-                                <FiX className="w-4 h-4 flex-shrink-0 text-rose-400" /> 
+                            <div className="flex items-center justify-center gap-2 text-[#B91C1C] text-[13px] font-medium bg-[#FEF2F2] border border-[#DC2626]/20 py-2.5 px-3.5 rounded-lg">
+                                <AlertTriangle size={15} strokeWidth={1.5} className="text-[#DC2626] shrink-0" aria-hidden="true" />
                                 <span>{error}</span>
                             </div>
                         )}
 
                         <button
                             type="submit"
-                            className="w-full py-4 text-white rounded-2xl font-extrabold text-sm shadow-lg transition-all duration-300 hover:opacity-90 active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer border border-white/20"
-                            style={{ backgroundColor: 'rgb(var(--theme-600))' }}
+                            className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-[14px] transition-colors duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
                             <span>Masuk Toolkit</span>
-                            <FiArrowRight className="w-4 h-4" />
+                            <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
                         </button>
                     </form>
                 </div>
@@ -410,81 +420,78 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
     }
 
     return (
-        <div className="space-y-6 animate-in fade-in duration-300 pb-12">
-            {/* Ultra Premium Header Banner */}
-            <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white rounded-3xl p-6 lg:p-8 shadow-xl shadow-slate-900/15 border border-slate-800/80 relative overflow-hidden">
-                {/* Decorative Glowing Orbs */}
-                <div className="absolute -top-12 -right-12 w-48 h-48 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="flex items-start md:items-center gap-6">
-                        <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 text-blue-300 shadow-xl shadow-blue-500/20 flex-shrink-0 mr-1">
-                            <FiTool className="w-7 h-7 text-white" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-3">
-                                <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-                                    Toolkit Operasional
-                                </h2>
-                                <span className="bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-sm">
-                                    13 Tools
-                                </span>
-                            </div>
-                            <p className="text-xs lg:text-sm font-medium text-slate-300 mt-1">
-                                Kumpulan alat bantu kerja harian admin & pengolahan data otomatis
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 flex-wrap">
+        <div className="space-y-6 pb-12">
+            {/* Header Halaman */}
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
+                <div>
+                    <div className="inline-flex items-center gap-2 mb-1.5">
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                            Alat Bantu
+                        </span>
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#525252] tabular-nums">
+                            {TOOL_ITEMS.length} utilitas tersedia
+                        </span>
                         {devMode && (
-                            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-500/20 border border-purple-400/30 text-purple-300 rounded-2xl text-xs font-bold backdrop-blur-sm">
-                                <FiCode className="w-3.5 h-3.5" />
-                                Dev Mode
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-50 border border-purple-200 text-purple-700 rounded font-['IBM_Plex_Mono',monospace] text-[11px] font-medium">
+                                <Code2 size={12} strokeWidth={1.5} aria-hidden="true" />
+                                DevMode
                             </span>
                         )}
-                        {!activeTool && (
-                            <button
-                                onClick={saveOrderToDatabase} 
-                                disabled={isSavingOrder}
-                                className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer ${
-                                    isEditingOrder 
-                                    ? 'bg-blue-600 text-white border border-blue-500 shadow-blue-500/30' 
-                                    : 'bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md'
-                                }`}
-                            >
-                                <FiEdit3 className="w-4 h-4 text-blue-300" />
-                                <span>{isSavingOrder ? 'Menyimpan...' : (isEditingOrder ? 'Selesai Mengatur' : 'Atur Urutan')}</span>
-                            </button>
-                        )}
-
-                        {activeTool && (
-                            <button
-                                onClick={() => setActiveTool(null)}
-                                className="bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white text-xs font-extrabold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                                <FiChevronLeft className="w-4 h-4 text-blue-300" />
-                                <span>Ke Menu Utama Toolkit</span>
-                            </button>
-                        )}
-
-                        <button
-                            onClick={handleLogout}
-                            className="bg-rose-500/20 hover:bg-rose-600 border border-rose-400/30 text-rose-200 hover:text-white text-xs font-extrabold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            <FiUnlock className="w-4 h-4" />
-                            <span>Keluar</span>
-                        </button>
                     </div>
+                    <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#171717]">
+                        Toolkit Operasional
+                    </h1>
+                    <p className="mt-1 text-[14px] text-[#525252]">
+                        {activeTool
+                            ? 'Jalankan utilitas pengolahan data di bawah, atau kembali ke daftar alat'
+                            : 'Kumpulan utilitas filter resi, pemecah PDF label, penggabung resi, dan pengolahan data Excel'}
+                    </p>
                 </div>
 
-                {/* Sub Description */}
-                <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300 font-normal">
-                    <span>Klik pada salah satu alat di bawah untuk mulai memproses data.</span>
-                    <span className="hidden sm:inline-block text-[11px] text-blue-400 font-medium">⚡ Resi filter, splitter, & merger otomatis</span>
+                <div className="flex flex-wrap items-center gap-2">
+                    {!activeTool && (
+                        <button
+                            type="button"
+                            onClick={saveOrderToDatabase}
+                            disabled={isSavingOrder}
+                            className={`h-9 px-3.5 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer border ${
+                                isEditingOrder
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-white hover:bg-[#F4F4F5] text-[#171717] border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+                            }`}
+                        >
+                            <SlidersHorizontal size={15} strokeWidth={1.5} aria-hidden="true" />
+                            <span>{isSavingOrder ? 'Menyimpan…' : (isEditingOrder ? 'Selesai mengatur' : 'Atur urutan')}</span>
+                        </button>
+                    )}
+
+                    {activeTool && (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTool(null)}
+                            className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717] text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+                        >
+                            <ChevronLeft size={15} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Daftar alat</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="h-9 px-3.5 rounded-lg border border-[#DC2626]/25 bg-white hover:bg-[#FEF2F2] text-[#B91C1C] text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer"
+                    >
+                        <Unlock size={15} strokeWidth={1.5} aria-hidden="true" />
+                        <span>Kunci toolkit</span>
+                    </button>
                 </div>
             </div>
+
+            {isEditingOrder && !activeTool && (
+                <div className="rounded-xl bg-blue-50/70 border border-blue-600/20 px-4 py-3 text-[13px] text-[#1E3A8A] flex items-center justify-between gap-3">
+                    <span>Mode atur urutan aktif. Geser kartu atau gunakan panah kiri/kanan pada kartu, lalu klik “Selesai mengatur”.</span>
+                </div>
+            )}
 
             {/* Active Tool View */}
             {activeTool === 'awb-cleaner' ? (
@@ -520,10 +527,9 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
             ) : activeTool === 'packing-list' ? (
                 <ToolkitPackingList showToast={showToast as any} activeWarehouseId={activeWarehouseId} user={user} />
             ) : (
-                /* Dashboard View */
+                /* Tools Grid */
                 <>
-                    {/* ====== MAIN TOOLS GRID ====== */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                         {toolOrder.map((id, index) => {
                             const item = TOOL_ITEMS.find(t => t.id === id);
                             if (!item) return null;
@@ -531,80 +537,88 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
                             const colors = getColorClasses(item.colorType);
                             const Icon = item.icon;
 
-                            if (item.type === 'vip') {
-                                return (
-                                    <div 
-                                        key={item.id}
-                                        onClick={() => !isEditingOrder && openTool(item.id)}
-                                        className={`bg-white border-2 border-amber-200/80 rounded-3xl p-6 ${isEditingOrder ? 'cursor-default' : 'cursor-pointer hover:shadow-xl hover:-translate-y-1 hover:border-amber-400'} transition-all duration-300 group relative overflow-hidden flex flex-col justify-between shadow-lg shadow-amber-500/5`}
-                                    >
-                                        <div className="absolute -right-6 -top-6 w-24 h-24 bg-gradient-to-br from-amber-100 to-amber-200 rounded-full opacity-40 group-hover:scale-150 transition-transform duration-500 ease-out"></div>
-                                        <div>
-                                            <div className="flex items-center justify-between mb-4 relative z-10">
-                                                <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center border border-amber-200 shadow-sm group-hover:scale-110 transition-transform">
-                                                    <Icon className="w-6 h-6" />
-                                                </div>
-                                                <span className="bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider">
-                                                    VIP FEATURE
-                                                </span>
-                                            </div>
-                                            <h3 className="text-lg font-extrabold text-slate-900 relative z-10 group-hover:text-amber-600 transition-colors">
-                                                {item.title} {item.badgeText && <span className="text-amber-600 text-xs ml-1 font-bold">{item.badgeText}</span>}
-                                            </h3>
-                                            <p className="text-xs text-slate-500 font-medium mt-2 leading-relaxed relative z-10">
-                                                {item.desc}
-                                            </p>
-                                        </div>
-                                        {!isEditingOrder && (
-                                            <div className="mt-5 pt-3 border-t border-amber-100 flex items-center justify-between text-xs font-black text-amber-700 relative z-10 group-hover:translate-x-1 transition-transform">
-                                                <span>Buka Alat</span>
-                                                <FiArrowRight className="w-4 h-4" />
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            }
-
                             return (
                                 <div
                                     key={item.id}
+                                    draggable={isEditingOrder}
+                                    onDragStart={(e) => handleDragStart(e, index)}
+                                    onDragOver={(e) => handleDragOver(e, index)}
+                                    onDragEnd={handleDragEnd}
                                     onClick={() => !isEditingOrder && openTool(item.id)}
-                                    className={`p-6 rounded-3xl border-2 bg-white shadow-lg shadow-slate-200/30 transition-all duration-300 group relative overflow-hidden flex flex-col justify-between ${isEditingOrder ? 'cursor-default' : 'cursor-pointer hover:shadow-xl hover:-translate-y-1'} ${isLocked
-                                        ? 'border-slate-200 bg-slate-50 opacity-60 cursor-not-allowed shadow-none'
-                                        : `${colors.borderActive}`
+                                    className={`p-5 rounded-xl border bg-white shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-colors duration-150 flex flex-col justify-between ${
+                                        isEditingOrder
+                                            ? 'border-blue-600/30 cursor-grab active:cursor-grabbing'
+                                            : isLocked
+                                                ? 'border-[#171717]/10 bg-[#FAFAFA] opacity-60 cursor-not-allowed shadow-none'
+                                                : `cursor-pointer ${colors.borderActive}`
                                     }`}
                                 >
                                     <div>
-                                        <div className="flex items-center justify-between mb-4">
-                                            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border border-slate-100 transition-transform group-hover:scale-110 shadow-xs ${colors.iconBg}`}>
-                                                <Icon className={`w-6 h-6 ${colors.iconText}`} />
+                                        <div className="flex items-center justify-between gap-3 mb-3.5">
+                                            <div className={`w-10 h-10 rounded-lg border grid place-items-center shrink-0 ${colors.iconBg}`}>
+                                                <Icon size={18} strokeWidth={1.5} className={colors.iconText} aria-hidden="true" />
                                             </div>
-                                            {isLocked ? (
-                                                <div className="bg-slate-100 p-1.5 rounded-full border border-slate-200"><FiLock className="w-4 h-4 text-slate-400" /></div>
-                                            ) : (
-                                                item.isNew && (
-                                                    <div className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider ${item.colorType === 'teal' ? 'bg-teal-500 text-white shadow-xs' : item.colorType === 'rose' ? 'bg-rose-500 text-white shadow-xs' : 'bg-blue-500 text-white shadow-xs'}`}>Baru</div>
-                                                )
-                                            )}
+                                            <div className="flex items-center gap-1.5">
+                                                {item.type === 'vip' && (
+                                                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-[#FFFBEB] text-[#B45309] border border-[#D97706]/25">
+                                                        VIP
+                                                    </span>
+                                                )}
+                                                {isLocked ? (
+                                                    <span className="inline-flex items-center gap-1 font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-[#F4F4F5] text-[#737373] border border-[#171717]/10">
+                                                        <Lock size={11} strokeWidth={1.5} aria-hidden="true" />
+                                                        Terkunci
+                                                    </span>
+                                                ) : (
+                                                    item.badgeText && (
+                                                        <span className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded border ${
+                                                            item.badgeType === 'pill'
+                                                                ? `${item.badgeColor} text-white border-transparent`
+                                                                : 'bg-[#FAFAFA] border-[#171717]/10 ' + (item.badgeColor || 'text-[#525252]')
+                                                        }`}>
+                                                            {item.badgeText}
+                                                        </span>
+                                                    )
+                                                )}
+                                            </div>
                                         </div>
 
-                                        <h3 className="font-extrabold text-slate-900 text-base group-hover:text-blue-600 transition-colors">
-                                            {item.title} 
-                                            {item.badgeText && item.badgeType === 'pill' ? (
-                                                <span className={`text-[10px] text-white px-2 py-0.5 rounded-full ml-1 font-bold ${item.badgeColor}`}>{item.badgeText}</span>
-                                            ) : item.badgeText ? (
-                                                <span className={`font-bold text-sm ml-1 ${item.badgeColor}`}>{item.badgeText}</span>
-                                            ) : null}
-                                        </h3>
-                                        <p className="text-xs text-slate-500 font-medium mt-2 leading-relaxed">
+                                        <h2 className="font-semibold text-[#171717] text-[15px] leading-snug">
+                                            {item.title}
+                                        </h2>
+                                        <p className="text-[13px] text-[#525252] mt-1.5 leading-relaxed">
                                             {item.desc}
                                         </p>
                                     </div>
 
-                                    {!isEditingOrder && (
-                                        <div className={`mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold ${colors.iconText} group-hover:translate-x-1 transition-transform`}>
-                                            <span>Buka Alat</span>
-                                            <FiArrowRight className="w-4 h-4" />
+                                    {isEditingOrder ? (
+                                        <div className="mt-4 pt-3 border-t border-[#171717]/8 flex items-center justify-between text-[12px] text-[#525252]">
+                                            <span className="font-['IBM_Plex_Mono',monospace] tabular-nums">Posisi #{index + 1}</span>
+                                            <div className="flex items-center gap-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); moveItem(index, -1); }}
+                                                    disabled={index === 0}
+                                                    aria-label="Geser mundur"
+                                                    className="w-7 h-7 rounded border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] disabled:opacity-35 grid place-items-center cursor-pointer"
+                                                >
+                                                    <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); moveItem(index, 1); }}
+                                                    disabled={index === toolOrder.length - 1}
+                                                    aria-label="Geser maju"
+                                                    className="w-7 h-7 rounded border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] disabled:opacity-35 grid place-items-center cursor-pointer"
+                                                >
+                                                    <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className={`mt-4 pt-3 border-t border-[#171717]/8 flex items-center justify-between text-[13px] font-medium ${isLocked ? 'text-[#737373]' : colors.iconText}`}>
+                                            <span>{isLocked ? 'Akses dibatasi' : 'Buka alat'}</span>
+                                            <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
                                         </div>
                                     )}
                                 </div>
@@ -612,34 +626,36 @@ const Toolkit: React.FC<ToolkitProps> = ({ showToast, skipPin, activeWarehouseId
                         })}
                     </div>
 
-                    {/* ====== DEV MODE TOOLS ====== */}
+                    {/* Dev Mode Tools */}
                     {devMode && (
-                        <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-300 mt-8">
-                            <div className="flex items-center gap-3">
-                                <div className="h-px flex-1 bg-purple-200"></div>
-                                <span className="flex items-center gap-2 text-xs font-extrabold text-purple-700 uppercase tracking-widest bg-purple-50 px-4 py-1.5 rounded-full border border-purple-200">
-                                    <FiCode className="w-3.5 h-3.5" />
-                                    Dev Tools – Alat Tersembunyi
-                                </span>
-                                <div className="h-px flex-1 bg-purple-200"></div>
+                        <div className="space-y-3 pt-4 border-t border-[#171717]/10">
+                            <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-purple-700 bg-purple-50 px-2.5 py-1 rounded-md border border-purple-200 font-['IBM_Plex_Mono',monospace]">
+                                <Code2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                                <span>DevTools</span>
                             </div>
 
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 <div
                                     onClick={() => setActiveTool('label-splitter' as any)}
-                                    className="bg-white p-6 rounded-3xl border-2 border-purple-200 shadow-lg hover:shadow-xl cursor-pointer transition-all hover:border-purple-400 group relative overflow-hidden flex flex-col justify-between"
+                                    className="bg-white p-5 rounded-xl border border-purple-200 hover:border-purple-400 shadow-[0_1px_3px_rgba(0,0,0,0.04)] cursor-pointer transition-colors duration-150 flex flex-col justify-between"
                                 >
-                                    <div className="flex items-center justify-between mb-4">
-                                        <div className="w-12 h-12 bg-purple-50 rounded-2xl flex items-center justify-center border border-purple-100 group-hover:scale-110 transition-transform">
-                                            <FiScissors className="w-6 h-6 text-purple-600" />
+                                    <div>
+                                        <div className="flex items-center justify-between mb-3.5">
+                                            <div className="w-10 h-10 bg-purple-50 border border-purple-200 rounded-lg grid place-items-center text-purple-700">
+                                                <Scissors size={18} strokeWidth={1.5} aria-hidden="true" />
+                                            </div>
+                                            <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded">
+                                                DevMode
+                                            </span>
                                         </div>
-                                        <span className="text-[10px] font-black bg-purple-100 text-purple-700 px-2.5 py-1 rounded-full uppercase">Dev Mode</span>
+                                        <h2 className="font-semibold text-[#171717] text-[15px]">Bagi Rata Label V.1</h2>
+                                        <p className="text-[13px] text-[#525252] mt-1.5 leading-relaxed">
+                                            Bagi file PDF label panjang menjadi beberapa file kecil untuk tim packing
+                                        </p>
                                     </div>
-                                    <h3 className="font-extrabold text-slate-900 text-base">Bagi Rata Label V.1</h3>
-                                    <p className="text-xs text-slate-500 font-medium mt-2 leading-relaxed">Bagi file PDF label panjang menjadi beberapa file kecil untuk dibagi ke tim packing.</p>
-                                    <div className="mt-5 pt-3 border-t border-purple-100 flex items-center justify-between text-xs font-extrabold text-purple-600 group-hover:translate-x-1 transition-transform">
-                                        <span>Buka Alat</span>
-                                        <FiArrowRight className="w-4 h-4" />
+                                    <div className="mt-4 pt-3 border-t border-[#171717]/8 flex items-center justify-between text-[13px] font-medium text-purple-700">
+                                        <span>Buka alat</span>
+                                        <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
                                     </div>
                                 </div>
                             </div>

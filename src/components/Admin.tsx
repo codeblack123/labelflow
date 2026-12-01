@@ -1,5 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FiSettings, FiLock, FiUnlock, FiX, FiDatabase, FiLayers, FiTrendingDown, FiTrash2, FiBell, FiUser, FiUsers, FiPackage, FiLayout, FiMessageSquare, FiTerminal, FiWifi, FiCheckCircle, FiUploadCloud, FiCopy } from 'react-icons/fi';
+import {
+    Settings,
+    Lock,
+    Unlock,
+    Database,
+    Layers,
+    TrendingDown,
+    Trash2,
+    Bell,
+    User,
+    Users,
+    Package,
+    LayoutGrid,
+    MessageSquare,
+    Terminal,
+    Wifi,
+    CheckCircle2,
+    UploadCloud,
+    Copy,
+    AlertTriangle,
+    ArrowRight,
+} from 'lucide-react';
 import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { supabase } from '../supabaseClient';
@@ -58,12 +79,12 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                     const newState = !devMode;
                     setDevMode(newState);
                     localStorage.setItem('global_devmode', newState.toString());
-                    showToast && showToast(newState ? '🚀 Dev Mode: Fitur Pengembang Aktif' : '🔒 Dev Mode: Fitur Pengembang Nonaktif');
+                    showToast && showToast(newState ? 'Dev Mode: Fitur pengembang aktif' : 'Dev Mode: Fitur pengembang nonaktif');
                     devBufferRef.current = '';
                     // Trigger global sync for App.tsx if they share same storage
                     window.dispatchEvent(new Event('storage'));
                 } else {
-                    showToast && showToast('❌ Akses ditolak. Mode ini hanya untuk Developer.');
+                    showToast && showToast('Akses ditolak. Mode ini hanya untuk Developer.');
                     devBufferRef.current = '';
                 }
             }
@@ -75,45 +96,45 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
     // Menu Categories
     const categories = [
         {
-            title: 'Konten & Database',
+            title: 'Konten & database',
             items: [
-                { id: 'database', label: 'Database SKU', icon: FiDatabase },
-                { id: 'grouping', label: 'Grouping / Packing', icon: FiLayers },
-                { id: 'priority', label: 'Atur Urutan Akhir', icon: FiTrendingDown },
-                { id: 'labelPriority', label: 'Urutan Akhir Label', icon: FiTrendingDown },
-                { id: 'bulky', label: 'SKU Besar (Bulky)', icon: FiPackage },
-                { id: 'formatting', label: 'Format Packing List', icon: FiSettings },
-                { id: 'labelSettings', label: 'Format Label', icon: FiLayout },
-                { id: 'skuBundling', label: 'Database SKU Bundling', icon: FiPackage },
-                { id: 'barangKhusus', label: 'Data Barang Khusus', icon: FiDatabase },
-                { id: 'skuVip10k', label: 'SKU VIP (>10K)', icon: FiDatabase },
-                { id: 'skuVip20k', label: 'SKU VIP (>20K)', icon: FiDatabase },
-                { id: 'skuVip50k', label: 'SKU VIP (>50K)', icon: FiDatabase },
+                { id: 'database', label: 'Database SKU', icon: Database },
+                { id: 'grouping', label: 'Grouping / Packing', icon: Layers },
+                { id: 'priority', label: 'Atur Urutan Akhir', icon: TrendingDown },
+                { id: 'labelPriority', label: 'Urutan Akhir Label', icon: TrendingDown },
+                { id: 'bulky', label: 'SKU Besar (Bulky)', icon: Package },
+                { id: 'formatting', label: 'Format Packing List', icon: Settings },
+                { id: 'labelSettings', label: 'Format Label', icon: LayoutGrid },
+                { id: 'skuBundling', label: 'Database SKU Bundling', icon: Package },
+                { id: 'barangKhusus', label: 'Data Barang Khusus', icon: Database },
+                { id: 'skuVip10k', label: 'SKU VIP (>10K)', icon: Database },
+                { id: 'skuVip20k', label: 'SKU VIP (>20K)', icon: Database },
+                { id: 'skuVip50k', label: 'SKU VIP (>50K)', icon: Database },
             ]
         },
         {
-            title: 'Manajemen Data',
+            title: 'Manajemen data',
             items: [
-                { id: 'pdfHistoryExtractor', label: 'Salin Data & PDF Riwayat', icon: FiCopy },
-                { id: 'sqlEditor', label: 'SQL Editor', icon: FiTerminal },
-                { id: 'staffManager', label: 'Manajemen Staf', icon: FiUsers },
-                  { id: 'featureAudit', label: 'Audit & Register Fitur', icon: FiCheckCircle },
-                { id: 'dataManager', label: 'Kelola Data History', icon: FiTrash2 },
-                { id: 'toolkitAccess', label: 'Kontrol Akses Toolkit', icon: FiLock },
-                { id: 'systemUpdate', label: 'Manajemen Update Sistem', icon: FiUploadCloud },
+                { id: 'pdfHistoryExtractor', label: 'Salin Data & PDF Riwayat', icon: Copy },
+                { id: 'sqlEditor', label: 'SQL Editor', icon: Terminal },
+                { id: 'staffManager', label: 'Manajemen Staf', icon: Users },
+                { id: 'featureAudit', label: 'Audit & Register Fitur', icon: CheckCircle2 },
+                { id: 'dataManager', label: 'Kelola Data History', icon: Trash2 },
+                { id: 'toolkitAccess', label: 'Kontrol Akses Toolkit', icon: Lock },
+                { id: 'systemUpdate', label: 'Manajemen Update Sistem', icon: UploadCloud },
                 ...(user?.role === 'developer' ? [
-                    { id: 'menuSettings', label: 'Pengaturan Menu', icon: FiLayout },
+                    { id: 'menuSettings', label: 'Pengaturan Menu', icon: LayoutGrid },
                 ] : [])
             ]
         },
         (devMode && user?.role === 'developer') ? {
-            title: '🛠️ Developer Tools',
+            title: 'Developer tools',
             items: [
-                { id: 'runningText', label: 'Running Text Shift', icon: FiMessageSquare },
-                { id: 'notifications', label: 'Notifikasi Global', icon: FiBell },
-                { id: 'userManager', label: 'Manajemen User', icon: FiUser },
-                { id: 'networkDiagnostics', label: 'Network Diagnostics', icon: FiWifi },
-                { id: 'tableCleaner', label: 'Table Cleaner', icon: FiTrash2 },
+                { id: 'runningText', label: 'Running Text Shift', icon: MessageSquare },
+                { id: 'notifications', label: 'Notifikasi Global', icon: Bell },
+                { id: 'userManager', label: 'Manajemen User', icon: User },
+                { id: 'networkDiagnostics', label: 'Network Diagnostics', icon: Wifi },
+                { id: 'tableCleaner', label: 'Table Cleaner', icon: Trash2 },
             ]
         } : null
     ].filter(Boolean) as { title: string, items: { id: string, label: string, icon: any }[] }[];
@@ -156,8 +177,8 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                 if (pinData.pin === pin) {
                     loginSuccess();
                 } else {
-                    setError('PIN Salah!');
-                    if (showToast) showToast('❌ PIN Salah!');
+                    setError('PIN salah');
+                    if (showToast) showToast('PIN salah');
                 }
                 return; // selesai, tidak perlu cek backend
             }
@@ -170,12 +191,12 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
         } catch (err: any) {
             const status = err.response?.status;
             if (status === 401) {
-                setError('PIN Salah!');
-                if (showToast) showToast('❌ PIN Salah!');
+                setError('PIN salah');
+                if (showToast) showToast('PIN salah');
             } else {
                 console.error('[Admin] Login error:', err);
                 setError('Login gagal. Pastikan koneksi internet aktif atau backend berjalan.');
-                if (showToast) showToast('❌ Gagal login. Periksa koneksi.');
+                if (showToast) showToast('Gagal login. Periksa koneksi.');
             }
         }
     };
@@ -193,32 +214,29 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
         setPin('');
     };
 
+    const activeItemLabel = categories
+        .flatMap(c => c.items)
+        .find(i => i.id === activeView)?.label || 'Database SKU';
+
     if (!isAuthenticated) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-[65vh] py-10 animate-in fade-in zoom-in-95 duration-300">
-                <div className="w-full max-w-md bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl border border-slate-800/80 shadow-2xl shadow-slate-900/40 p-8 sm:p-10 relative overflow-hidden">
-                    {/* Decorative Orbs */}
-                    <div className="absolute -top-12 -right-12 w-44 h-44 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-                    <div className="absolute -bottom-12 -left-12 w-44 h-44 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                    <div className="relative z-10 text-center mb-8">
-                        <div className="mx-auto w-16 h-16 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center mb-5 border border-white/20 text-indigo-300 shadow-xl shadow-indigo-500/20 relative group">
-                            <FiLock className="w-8 h-8 text-white group-hover:scale-110 transition-transform duration-300" />
-                            <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 rounded-full border-2 border-slate-900 flex items-center justify-center shadow-xs">
-                                <FiLock className="w-2.5 h-2.5 text-white" />
-                            </div>
+            <div className="flex flex-col items-center justify-center min-h-[60vh] py-10">
+                <div className="w-full max-w-md bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-8">
+                    <div className="text-center mb-6">
+                        <div className="mx-auto w-12 h-12 rounded-xl bg-blue-50 border border-blue-600/20 text-blue-600 grid place-items-center mb-4">
+                            <Lock size={22} strokeWidth={1.5} aria-hidden="true" />
                         </div>
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-black text-white mb-2.5 uppercase tracking-wider backdrop-blur-sm">
-                            <span>AUTENTIKASI KEAMANAN ADMIN</span>
-                        </div>
-                        <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Admin Access</h2>
-                        <p className="text-slate-300 mt-2 text-xs sm:text-sm font-medium leading-relaxed">
-                            Masukkan PIN 4-digit untuk melanjutkan ke pusat kontrol admin
+                        <span className="font-['IBM_Plex_Mono',monospace] inline-block text-[11px] font-medium px-2.5 py-0.5 rounded bg-[#F4F4F5] text-[#525252] border border-[#171717]/8 mb-2.5">
+                            Autentikasi Admin
+                        </span>
+                        <h1 className="text-[22px] font-semibold tracking-[-0.015em] text-[#171717]">Masuk Control Center</h1>
+                        <p className="text-[13px] text-[#525252] mt-1 leading-relaxed">
+                            Masukkan PIN 4 digit untuk mengelola database SKU, format label, dan konfigurasi sistem
                         </p>
                     </div>
 
-                    <form onSubmit={handleLogin} className="space-y-6 relative z-10">
-                        <div className="relative">
+                    <form onSubmit={handleLogin} className="space-y-4">
+                        <div>
                             <input
                                 type="password"
                                 value={pin}
@@ -229,7 +247,7 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                                         handleLogin(e as any);
                                     }
                                 }}
-                                className="w-full bg-slate-800/80 border-2 border-slate-700/80 rounded-2xl py-4 px-6 text-center text-3xl font-mono tracking-[0.6em] font-extrabold text-white placeholder:text-slate-600 focus:bg-slate-800 focus:border-white focus:ring-4 focus:ring-white/20 shadow-inner transition-all outline-none"
+                                className="w-full h-14 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-xl px-4 text-center text-[24px] font-['IBM_Plex_Mono',monospace] tracking-[0.5em] font-semibold text-[#171717] placeholder:text-[#A3A3A3] focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
                                 placeholder="••••"
                                 maxLength={4}
                                 autoFocus
@@ -237,19 +255,18 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                         </div>
 
                         {error && (
-                            <div className="flex items-center justify-center gap-2 text-rose-300 text-xs font-extrabold bg-rose-500/20 border border-rose-500/30 py-3 px-4 rounded-2xl backdrop-blur-sm animate-shake">
-                                <FiX className="w-4 h-4 flex-shrink-0 text-rose-400" />
+                            <div className="flex items-center justify-center gap-2 text-[#B91C1C] text-[13px] font-medium bg-[#FEF2F2] border border-[#DC2626]/20 py-2.5 px-3.5 rounded-lg">
+                                <AlertTriangle size={15} strokeWidth={1.5} className="text-[#DC2626] shrink-0" aria-hidden="true" />
                                 <span>{error}</span>
                             </div>
                         )}
 
                         <button
                             type="submit"
-                            className="w-full py-4 text-white rounded-2xl font-extrabold text-sm shadow-lg transition-all duration-300 hover:opacity-90 active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer border border-white/20"
-                            style={{ backgroundColor: 'rgb(var(--theme-600))' }}
+                            className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-[14px] transition-colors duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
                             <span>Masuk Admin</span>
-                            <FiUnlock className="w-4 h-4" />
+                            <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
                         </button>
                     </form>
                 </div>
@@ -258,81 +275,71 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
     }
 
     return (
-        <div className="space-y-6 animate-in fade-in duration-300 pb-12">
-            {/* Ultra Premium Header Banner */}
-            <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 lg:p-8 shadow-xl shadow-slate-900/15 border border-slate-800/80 relative overflow-hidden">
-                {/* Decorative Glowing Orbs */}
-                <div className="absolute -top-12 -right-12 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-blue-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    <div className="flex items-start md:items-center gap-6">
-                        <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center border border-white/20 text-indigo-300 shadow-xl shadow-indigo-500/20 flex-shrink-0 mr-1">
-                            <FiSettings className="w-7 h-7 text-white animate-spin-slow" />
-                        </div>
-                        <div>
-                            <div className="flex items-center gap-3">
-                                <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight">
-                                    Admin & Pengaturan
-                                </h2>
-                                <span className="bg-white/10 text-white border border-white/20 text-[11px] font-bold px-2.5 py-0.5 rounded-full backdrop-blur-sm">
-                                    Control Center
-                                </span>
-                            </div>
-                            <p className="text-xs lg:text-sm font-medium text-slate-300 mt-1">
-                                Pusat kontrol database SKU, aturan grouping, prioritas packing, dan konfigurasi sistem
-                            </p>
-                        </div>
+        <div className="space-y-6 pb-12">
+            {/* Header Halaman */}
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
+                <div>
+                    <div className="inline-flex items-center gap-2 mb-1.5">
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20">
+                            Control Center
+                        </span>
+                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#525252]">
+                            {activeItemLabel}
+                        </span>
                     </div>
-
-                    <button
-                        onClick={handleLogout}
-                        className="bg-rose-500/20 hover:bg-rose-600 border border-rose-400/30 text-rose-200 hover:text-white text-xs font-extrabold px-5 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer self-start md:self-center"
-                    >
-                        <FiUnlock className="w-4 h-4" />
-                        <span>Keluar Admin</span>
-                    </button>
+                    <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#171717]">
+                        Admin &amp; Pengaturan
+                    </h1>
+                    <p className="mt-1 text-[14px] text-[#525252]">
+                        Pusat kendali database SKU, aturan grouping, prioritas packing, format label, dan konfigurasi sistem
+                    </p>
                 </div>
 
-                {/* Sub Description */}
-                <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-300 font-normal">
-                    <span>Pilih menu di samping kiri untuk mengelola kategori database.</span>
-                    <span className="hidden sm:inline-block text-[11px] text-white/80 font-medium">Real-time database sync</span>
-                </div>
+                <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="h-9 px-3.5 rounded-lg border border-[#DC2626]/25 bg-white hover:bg-[#FEF2F2] text-[#B91C1C] text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 cursor-pointer self-start md:self-auto"
+                >
+                    <Unlock size={15} strokeWidth={1.5} aria-hidden="true" />
+                    <span>Kunci admin</span>
+                </button>
             </div>
 
             <div className="flex flex-col lg:flex-row gap-6 items-start">
                 {/* Sidebar Navigation */}
-                <div className="w-full lg:w-72 flex flex-col gap-4 lg:sticky lg:top-24 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto custom-scrollbar">
+                <aside className="w-full lg:w-[272px] shrink-0 flex flex-col gap-4 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto custom-scrollbar">
                     {categories.map((category, catIdx) => (
-                        <div key={catIdx} className="bg-white rounded-3xl border-2 border-slate-200/90 shadow-lg p-3 flex flex-col gap-1.5">
-                            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-3 my-1">
+                        <div key={catIdx} className="bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] p-3 flex flex-col gap-1">
+                            <h2 className="text-[12px] font-medium text-[#737373] px-2.5 pt-1 pb-1.5">
                                 {category.title}
-                            </h4>
-                            <div className="grid grid-cols-2 lg:flex lg:flex-col gap-1.5">
-                                {category.items.map((item) => (
-                                    <button
-                                        key={item.id}
-                                        onClick={() => setActiveView(item.id as AdminView)}
-                                        className={`text-left px-3.5 py-2.5 rounded-2xl flex items-center gap-3 transition-all cursor-pointer ${activeView === item.id
-                                            ? 'text-white shadow-md font-extrabold'
-                                            : 'text-slate-600 hover:bg-slate-100 font-semibold'
+                            </h2>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-col gap-0.5">
+                                {category.items.map((item) => {
+                                    const isActive = activeView === item.id;
+                                    const Icon = item.icon;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            onClick={() => setActiveView(item.id as AdminView)}
+                                            className={`h-9 text-left px-2.5 rounded-lg flex items-center gap-2.5 text-[13px] transition-colors duration-150 cursor-pointer ${
+                                                isActive
+                                                    ? 'bg-blue-600 text-white font-medium'
+                                                    : 'text-[#525252] hover:bg-[#F4F4F5] hover:text-[#171717] font-normal'
                                             }`}
-                                        style={{
-                                            backgroundColor: activeView === item.id ? 'rgb(var(--theme-600))' : undefined,
-                                        }}
-                                    >
-                                        <item.icon className={`w-4 h-4 lg:w-5 lg:h-5 ${activeView === item.id ? 'text-white' : 'text-slate-400'}`} />
-                                        <span className="text-xs lg:text-sm truncate">{item.label}</span>
-                                    </button>
-                                ))}
+                                        >
+                                            <Icon size={16} strokeWidth={1.5} className={`shrink-0 ${isActive ? 'text-white' : 'text-[#737373]'}`} aria-hidden="true" />
+                                            <span className="truncate">{item.label}</span>
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
                     ))}
-                </div>
+                </aside>
 
                 {/* Main Content Area */}
-                <div className="flex-1 min-w-0 w-full bg-white border-2 border-slate-200/90 rounded-3xl shadow-lg p-4 md:p-6 min-h-[600px]">
+                <div className="flex-1 min-w-0 w-full bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] rounded-xl p-5 md:p-6 min-h-[600px]">
                     <div className={activeView === 'database' ? 'block' : 'hidden'}>
                         <AdminSkuDatabase showToast={showToast} user={user} externalWarehouseId={activeWarehouseId} />
                     </div>

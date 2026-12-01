@@ -15,7 +15,7 @@ const ProfilMenu: React.FC<ProfilMenuProps> = ({ user, onLogout, onMenuSelect })
     const [isOpen, setIsOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
-    // Close menu when clicking outside
+    // Tutup dropdown saat klik di luar menu
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
@@ -31,69 +31,87 @@ const ProfilMenu: React.FC<ProfilMenuProps> = ({ user, onLogout, onMenuSelect })
 
     if (!user) return null;
 
+    const displayName = user.full_name || user.username;
+    const roleLabel = user.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase() : '';
+
     return (
         <div className="relative z-50 ml-auto" ref={menuRef}>
             <button
                 type="button"
                 onClick={() => setIsOpen(!isOpen)}
-                className="flex items-center gap-2.5 pl-1.5 pr-2.5 h-11 rounded-full transition-colors hover:bg-white/5 cursor-pointer"
+                aria-expanded={isOpen}
+                aria-haspopup="menu"
+                className="flex items-center gap-2 pl-1.5 pr-2 h-9 rounded-lg hover:bg-[#F4F4F5] transition-colors duration-150 cursor-pointer"
             >
-                <div className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0 text-white shadow-md shadow-blue-600/30">
-                    <User size={18} aria-hidden="true" />
+                <div className="w-7 h-7 rounded-md bg-blue-600 flex items-center justify-center flex-shrink-0 text-white">
+                    <User size={16} strokeWidth={1.5} aria-hidden="true" />
                 </div>
                 <div className="hidden sm:block text-left leading-tight">
-                    <span className="block text-sm font-bold uppercase text-white tracking-tight">{user.full_name || user.username}</span>
-                    <span className="block text-[11px] text-slate-400 uppercase tracking-wide">{user.role}</span>
+                    <span className="block text-[13px] font-medium text-[#171717] max-w-[140px] truncate">
+                        {displayName}
+                    </span>
+                    <span className="block text-[11px] text-[#737373]">
+                        {roleLabel}
+                    </span>
                 </div>
-                <ChevronDown size={16} className={`text-slate-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown
+                    size={16}
+                    strokeWidth={1.5}
+                    className={`text-[#737373] transition-transform duration-150 ${isOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                />
             </button>
 
             {isOpen && (
-                <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200" style={{boxShadow: '0 10px 25px rgba(0,0,0,0.15), 0 4px 10px rgba(0,0,0,0.1)', border: '1px solid #e2e8f0'}}>
-                    <div className="px-4 py-3 md:hidden" style={{borderBottom: '1px solid #f1f5f9', background: '#f8fafc'}}>
-                        <p className="text-sm font-semibold text-slate-900 truncate">{user.full_name || user.username}</p>
-                        <p className="text-xs text-slate-500 truncate">{user.role}</p>
-                    </div>
-
-                    <div className="px-4 py-2.5 hidden md:block" style={{borderBottom: '1px solid #f1f5f9', background: '#f8fafc'}}>
-                        <p className="text-xs font-semibold text-slate-900 truncate">{user.full_name || user.username}</p>
-                        <p className="text-[10px] text-slate-500 truncate uppercase tracking-wider">{user.role}</p>
+                <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-52 bg-white rounded-xl border border-[#171717]/10 shadow-[0_8px_24px_rgba(0,0,0,0.08)] overflow-hidden"
+                >
+                    <div className="px-4 py-3 border-b border-[#171717]/8 bg-[#FAFAFA]">
+                        <p className="text-[13px] font-medium text-[#171717] truncate">{displayName}</p>
+                        <p className="text-[12px] text-[#737373] truncate">{roleLabel}</p>
                     </div>
 
                     <div className="py-1">
                         <button
+                            type="button"
+                            role="menuitem"
                             onClick={() => {
                                 setIsOpen(false);
                                 onMenuSelect('profil');
                             }}
-                            className="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors"
+                            className="w-full text-left px-4 py-2 text-[13px] text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717] flex items-center gap-2.5 transition-colors duration-150"
                         >
-                            <User className="w-4 h-4 text-slate-400" />
-                            Profil Saya
+                            <User size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
+                            <span>Profil Saya</span>
                         </button>
 
                         <button
+                            type="button"
+                            role="menuitem"
                             onClick={() => {
                                 setIsOpen(false);
                                 onMenuSelect('settings');
                             }}
-                            className="w-full text-left px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors"
+                            className="w-full text-left px-4 py-2 text-[13px] text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717] flex items-center gap-2.5 transition-colors duration-150"
                         >
-                            <Settings className="w-4 h-4 text-slate-400" />
-                            Pengaturan
+                            <Settings size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
+                            <span>Pengaturan</span>
                         </button>
                     </div>
 
-                    <div style={{borderTop: '1px solid #f1f5f9'}}>
+                    <div className="border-t border-[#171717]/8 py-1">
                         <button
+                            type="button"
+                            role="menuitem"
                             onClick={() => {
                                 setIsOpen(false);
                                 onLogout();
                             }}
-                            className="w-full text-left px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition-colors"
+                            className="w-full text-left px-4 py-2 text-[13px] text-[#DC2626] hover:bg-[#FEF2F2] flex items-center gap-2.5 transition-colors duration-150"
                         >
-                            <LogOut className="w-4 h-4" />
-                            Keluar
+                            <LogOut size={16} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Keluar</span>
                         </button>
                     </div>
                 </div>
