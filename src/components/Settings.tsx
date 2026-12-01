@@ -1,7 +1,20 @@
-import React, { useState } from 'react';
-import { FiSettings, FiServer, FiGlobe, FiDatabase, FiCpu, FiLock, FiX, FiShield, FiLayout } from 'react-icons/fi';
+import React, { useState, useEffect } from 'react';
+import {
+    Server,
+    Globe,
+    Database,
+    Cpu,
+    Lock,
+    X,
+    Shield,
+    Palette,
+    Sun,
+    Moon,
+    Check,
+    RefreshCw,
+} from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { THEMES, ThemeName, applyTheme } from '../utils/themeUtils';
+import { THEMES, ThemeName, applyTheme, ColorMode, getSavedColorMode, applyColorMode } from '../utils/themeUtils';
 
 interface SettingsProps {
     dbMode: 'cloud' | 'local';
@@ -15,11 +28,29 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
     const [pendingMode, setPendingMode] = useState<'cloud' | 'local' | null>(null);
     const [pinInput, setPinInput] = useState('');
     const [pinError, setPinError] = useState('');
+    const [colorMode, setColorMode] = useState<ColorMode>(() => getSavedColorMode());
+
+    useEffect(() => {
+        const handleSync = (e: Event) => {
+            const detail = (e as CustomEvent<ColorMode>).detail;
+            if (detail === 'light' || detail === 'dark') {
+                setColorMode(detail);
+            }
+        };
+        window.addEventListener('colormodechange', handleSync);
+        return () => window.removeEventListener('colormodechange', handleSync);
+    }, []);
+
+    const handleColorModeSelect = (nextMode: ColorMode) => {
+        setColorMode(nextMode);
+        applyColorMode(nextMode);
+        showToast(nextMode === 'dark' ? 'Tema gelap diaktifkan' : 'Tema terang diaktifkan');
+    };
 
     const VALID_PINS = ['1995', '1088'];
 
     const handleModeClick = (mode: 'cloud' | 'local') => {
-        if (mode === dbMode) return; // Already active, do nothing
+        if (mode === dbMode) return;
         setPendingMode(mode);
         setPinInput('');
         setPinError('');
@@ -31,7 +62,6 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
         if (isUpdatingTheme) return;
         setIsUpdatingTheme(true);
 
-        // Apply immediately to DOM, CSS variables & LocalStorage for instant real-time feedback
         applyTheme(themeName);
         onUpdateUser(themeName);
 
@@ -43,16 +73,16 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
                     .eq('username', user.username);
 
                 if (!error) {
-                    showToast(`✅ Tema aplikasi diubah ke ${themeName}`);
+                    showToast(`Aksen tema diubah ke ${themeName}`);
                 } else {
-                    showToast(`✅ Tema ${themeName} diterapkan`);
+                    showToast(`Aksen tema ${themeName} diterapkan`);
                 }
             } else {
-                showToast(`✅ Tema ${themeName} diterapkan`);
+                showToast(`Aksen tema ${themeName} diterapkan`);
             }
         } catch (err) {
             console.error('Failed to change theme in DB:', err);
-            showToast(`✅ Tema ${themeName} diterapkan`);
+            showToast(`Aksen tema ${themeName} diterapkan`);
         } finally {
             setIsUpdatingTheme(false);
         }
@@ -62,12 +92,12 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
         e.preventDefault();
         if (VALID_PINS.includes(pinInput)) {
             onDbModeChange(pendingMode!);
-            showToast(`✅ Mode database diubah ke ${pendingMode === 'cloud' ? 'Cloud (Supabase)' : 'Local (IndexedDB)'}`);
+            showToast(`Mode database diubah ke ${pendingMode === 'cloud' ? 'Cloud (Supabase)' : 'Local (IndexedDB)'}`);
             setPendingMode(null);
             setPinInput('');
             setPinError('');
         } else {
-            setPinError('PIN salah!');
+            setPinError('PIN salah');
             setPinInput('');
         }
     };
@@ -78,39 +108,45 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
         setPinError('');
     };
 
+    const activeAccentTheme = user?.theme || (typeof window !== 'undefined' ? localStorage.getItem('app_theme') : null) || 'Biru Tua';
+
     return (
-        <div className="max-w-4xl mx-auto py-8 px-4 animate-in fade-in duration-500">
+        <div className="space-y-6 pb-12">
             {/* PIN Confirmation Modal */}
             {pendingMode && (
                 <div
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-[#171717]/40 backdrop-blur-sm p-4"
                     onClick={handleCancel}
                 >
                     <div
-                        className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200"
+                        className="bg-white rounded-2xl border border-[#171717]/12 shadow-[0_16px_40px_rgba(0,0,0,0.14)] w-full max-w-md overflow-hidden"
                         onClick={e => e.stopPropagation()}
                     >
-                        {/* Modal Header */}
-                        <div className={`relative p-8 text-center ${pendingMode === 'cloud' ? 'bg-gradient-to-br from-blue-500 to-indigo-600' : 'bg-gradient-to-br from-emerald-500 to-teal-600'}`}>
-                            <button
-                                onClick={handleCancel}
-                                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors"
-                            >
-                                <FiX className="w-4 h-4" />
-                            </button>
-                            <div className="w-16 h-16 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center mx-auto mb-4 ring-4 ring-white/30">
-                                <FiShield className="w-8 h-8 text-white" />
+                        <div className="px-6 py-4 border-b border-[#171717]/10 bg-[#FAFAFA] flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5">
+                                <span className={`w-8 h-8 rounded-lg grid place-items-center ${pendingMode === 'cloud' ? 'bg-blue-50 text-blue-700 border border-blue-600/20' : 'bg-[#ECFDF5] text-[#15803D] border border-[#16A34A]/20'}`}>
+                                    <Shield size={16} strokeWidth={1.5} aria-hidden="true" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[15px] font-semibold text-[#171717]">Konfirmasi ubah mode</h3>
+                                    <p className="text-[12px] text-[#737373]">
+                                        Beralih ke {pendingMode === 'cloud' ? 'Cloud (Supabase)' : 'Local (IndexedDB)'}
+                                    </p>
+                                </div>
                             </div>
-                            <h3 className="text-xl font-bold text-white">Konfirmasi Perubahan Mode</h3>
-                            <p className="text-sm text-white/80 mt-2">
-                                Beralih ke mode <strong>{pendingMode === 'cloud' ? 'Cloud (Supabase)' : 'Local (IndexedDB)'}</strong>
-                            </p>
+                            <button
+                                type="button"
+                                onClick={handleCancel}
+                                aria-label="Tutup"
+                                className="w-8 h-8 rounded-lg hover:bg-[#F4F4F5] flex items-center justify-center text-[#737373] hover:text-[#171717] transition-colors duration-150 cursor-pointer"
+                            >
+                                <X size={16} strokeWidth={1.5} aria-hidden="true" />
+                            </button>
                         </div>
 
-                        {/* Modal Body */}
                         <form onSubmit={handlePinConfirm} className="p-6 space-y-4">
-                            <p className="text-sm text-gray-500 text-center">
-                                Masukkan PIN keamanan untuk mengonfirmasi perubahan ini.
+                            <p className="text-[13px] text-[#525252] text-center">
+                                Masukkan PIN keamanan 4 digit untuk mengonfirmasi perubahan mode database
                             </p>
 
                             <div>
@@ -118,7 +154,7 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
                                     type="password"
                                     value={pinInput}
                                     onChange={e => { setPinInput(e.target.value); setPinError(''); }}
-                                    className="w-full text-center text-3xl font-mono tracking-[0.5em] py-4 border-b-2 border-gray-200 focus:border-blue-600 outline-none transition-colors bg-transparent text-gray-900 placeholder-gray-200"
+                                    className="w-full h-14 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-xl px-4 text-center text-[24px] font-['IBM_Plex_Mono',monospace] tracking-[0.5em] font-semibold text-[#171717] placeholder:text-[#A3A3A3] focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
                                     placeholder="••••"
                                     maxLength={4}
                                     autoFocus
@@ -126,26 +162,27 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
                             </div>
 
                             {pinError && (
-                                <div className="flex items-center justify-center gap-2 text-red-600 text-sm font-medium bg-red-50 py-2.5 rounded-xl">
-                                    <FiX className="w-4 h-4" /> {pinError}
+                                <div className="flex items-center justify-center gap-2 text-[#B91C1C] text-[13px] font-medium bg-[#FEF2F2] border border-[#DC2626]/20 py-2.5 rounded-lg">
+                                    <X size={15} strokeWidth={1.5} aria-hidden="true" />
+                                    <span>{pinError}</span>
                                 </div>
                             )}
 
-                            <div className="grid grid-cols-2 gap-3 pt-2">
+                            <div className="grid grid-cols-2 gap-3 pt-1">
                                 <button
                                     type="button"
                                     onClick={handleCancel}
-                                    className="py-3 rounded-xl text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 transition-all"
+                                    className="h-10 rounded-lg text-[13px] font-medium text-[#171717] bg-white hover:bg-[#F4F4F5] border border-[#171717]/15 transition-colors duration-150 cursor-pointer"
                                 >
                                     Batal
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={pinInput.length === 0}
-                                    className={`py-3 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-lg ${pendingMode === 'cloud' ? 'bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700 shadow-blue-200' : 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-emerald-200'}`}
+                                    className="h-10 rounded-lg text-[13px] font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
                                 >
-                                    <FiLock className="inline w-3.5 h-3.5 mr-1" />
-                                    Konfirmasi
+                                    <Lock size={14} strokeWidth={1.5} aria-hidden="true" />
+                                    <span>Konfirmasi</span>
                                 </button>
                             </div>
                         </form>
@@ -153,160 +190,224 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
                 </div>
             )}
 
-            {/* Header Section */}
-            <div className="flex items-start gap-4 mb-8">
-                <div className="w-16 h-16 bg-blue-100 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm border border-blue-200">
-                    <FiSettings className="w-8 h-8 text-blue-600" />
-                </div>
+            {/* Header Halaman */}
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
                 <div>
-                    <h2 className="text-2xl font-bold text-gray-900">Pengaturan Aplikasi</h2>
-                    <p className="text-blue-500 text-sm font-medium mt-0.5">Konfigurasi sistem dan database</p>
+                    <span className="font-['IBM_Plex_Mono',monospace] inline-block text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20 mb-2">
+                        Preferensi
+                    </span>
+                    <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#171717]">
+                        Pengaturan Aplikasi
+                    </h1>
+                    <p className="mt-1 text-[14px] text-[#525252]">
+                        Atur tema terang atau gelap, aksen warna antarmuka, dan mode penyimpanan database
+                    </p>
                 </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Database Settings */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between">
-                        <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                            <FiDatabase className="text-blue-600" />
-                            Mode Database
-                        </h3>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase border flex items-center gap-1 ${dbMode === 'cloud' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${dbMode === 'cloud' ? 'bg-blue-500' : 'bg-emerald-500'}`}></span>
-                            {dbMode} Mode
+                <section className="bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden">
+                    <div className="px-6 py-4 border-b border-[#171717]/8 bg-[#FAFAFA] flex items-center justify-between">
+                        <h2 className="font-semibold text-[15px] text-[#171717] inline-flex items-center gap-2">
+                            <Database size={16} strokeWidth={1.5} className="text-blue-600" aria-hidden="true" />
+                            <span>Mode Database</span>
+                        </h2>
+                        <span className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2.5 py-0.5 rounded border inline-flex items-center gap-1.5 ${
+                            dbMode === 'cloud'
+                                ? 'bg-blue-50 text-blue-700 border-blue-600/20'
+                                : 'bg-[#ECFDF5] text-[#15803D] border-[#16A34A]/20'
+                        }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${dbMode === 'cloud' ? 'bg-blue-600' : 'bg-[#16A34A]'}`} />
+                            <span>{dbMode === 'cloud' ? 'Cloud' : 'Local'}</span>
                         </span>
                     </div>
-                    <div className="p-6 space-y-4">
+                    <div className="p-6 space-y-3">
                         <div
                             onClick={() => handleModeClick('cloud')}
-                            className={`group p-4 rounded-xl border-2 transition-all cursor-pointer ${dbMode === 'cloud' ? 'border-blue-500 bg-blue-50' : 'border-gray-100 hover:border-blue-200 hover:bg-gray-50'}`}
+                            className={`p-4 rounded-xl border transition-colors duration-150 cursor-pointer ${
+                                dbMode === 'cloud'
+                                    ? 'border-blue-600/40 bg-blue-50/60'
+                                    : 'border-[#171717]/10 hover:border-[#171717]/25 hover:bg-[#FAFAFA]'
+                            }`}
                         >
-                            <div className="flex items-center gap-4">
-                                <div className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${dbMode === 'cloud' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-400 group-hover:bg-blue-100 group-hover:text-blue-600'}`}>
-                                    <FiServer className="w-5 h-5" />
+                            <div className="flex items-center gap-3.5">
+                                <div className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 ${
+                                    dbMode === 'cloud'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'bg-[#F4F4F5] text-[#525252]'
+                                }`}>
+                                    <Server size={17} strokeWidth={1.5} aria-hidden="true" />
                                 </div>
-                                <div className="flex-1">
-                                    <h4 className="font-bold text-sm text-gray-900">Cloud Mode (Supabase)</h4>
-                                    <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">Prioritas data real-time di server. Sinkronisasi antar user & perangkat.</p>
+                                <div className="flex-1 min-w-0">
+                                    <h3 className="font-semibold text-[14px] text-[#171717]">Cloud Mode (Supabase)</h3>
+                                    <p className="text-[12px] text-[#525252] mt-0.5 leading-relaxed">
+                                        Prioritas sinkronisasi server real-time antar operator &amp; perangkat
+                                    </p>
                                 </div>
-                                {dbMode === 'cloud' && <div className="w-5 h-5 bg-blue-600 rounded-full flex items-center justify-center shadow-sm"><FiGlobe className="w-3 h-3 text-white" /></div>}
+                                {dbMode === 'cloud' && (
+                                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white grid place-items-center shrink-0">
+                                        <Globe size={13} strokeWidth={1.5} aria-hidden="true" />
+                                    </span>
+                                )}
                             </div>
                         </div>
 
                         <div
                             onClick={() => handleModeClick('local')}
-                            className={`group p-4 rounded-xl border-2 transition-all cursor-pointer ${dbMode === 'local' ? 'border-emerald-500 bg-emerald-50' : 'border-gray-100 hover:border-emerald-200 hover:bg-gray-50'}`}
+                            className={`p-4 rounded-xl border transition-colors duration-150 cursor-pointer ${
+                                dbMode === 'local'
+                                    ? 'border-[#16A34A]/40 bg-[#ECFDF5]/60'
+                                    : 'border-[#171717]/10 hover:border-[#171717]/25 hover:bg-[#FAFAFA]'
+                            }`}
                         >
-                            <div className="flex items-center gap-4">
-                                <div className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${dbMode === 'local' ? 'bg-emerald-500 text-white' : 'bg-gray-100 text-gray-400 group-hover:bg-emerald-100 group-hover:text-emerald-600'}`}>
-                                    <FiCpu className="w-5 h-5" />
+                            <div className="flex items-center gap-3.5">
+                                <div className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 ${
+                                    dbMode === 'local'
+                                        ? 'bg-[#16A34A] text-white'
+                                        : 'bg-[#F4F4F5] text-[#525252]'
+                                }`}>
+                                    <Cpu size={17} strokeWidth={1.5} aria-hidden="true" />
                                 </div>
-                                <div className="flex-1">
-                                    <h4 className="font-bold text-sm text-gray-900">Local Mode (IndexedDB)</h4>
-                                    <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">Simpan data di browser saja. Sangat cepat, privasi terjaga, tanpa internet.</p>
+                                <div className="flex-1 min-w-0">
+                                    <h3 className="font-semibold text-[14px] text-[#171717]">Local Mode (IndexedDB)</h3>
+                                    <p className="text-[12px] text-[#525252] mt-0.5 leading-relaxed">
+                                        Simpan langsung di browser tanpa sinkronisasi cloud
+                                    </p>
                                 </div>
-                                {dbMode === 'local' && <div className="w-5 h-5 bg-emerald-500 rounded-full flex items-center justify-center shadow-sm"><FiDatabase className="w-3 h-3 text-white" /></div>}
+                                {dbMode === 'local' && (
+                                    <span className="w-6 h-6 rounded-full bg-[#16A34A] text-white grid place-items-center shrink-0">
+                                        <Database size={13} strokeWidth={1.5} aria-hidden="true" />
+                                    </span>
+                                )}
                             </div>
                         </div>
 
-                        <div className="bg-amber-50/60 p-4 rounded-xl border border-amber-100/80 mt-2 flex items-start gap-3">
-                            <FiLock className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
-                            <p className="text-[11px] text-amber-700/90 leading-relaxed">
-                                Perubahan mode database memerlukan PIN keamanan untuk mencegah perubahan tidak sengaja.
-                            </p>
-                        </div>
-
-                        <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100/50">
-                            <p className="text-[10px] text-blue-600/80 leading-relaxed italic">
-                                * Mode Cloud juga menyimpan data ke database lokal sebagai backup (dual-layer storage).
-                            </p>
+                        <div className="px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] text-[#78350F]">
+                            <Lock size={14} strokeWidth={1.5} className="text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>
+                                Pergantian mode database dilindungi PIN keamanan; mode Cloud tetap menyimpan backup lokal
+                            </span>
                         </div>
                     </div>
-                </div>
+                </section>
 
                 {/* System Info */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-                    <div className="p-6 border-b border-gray-100 bg-gray-50/50">
-                        <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                            <FiCpu className="text-blue-600" />
-                            Informasi Sistem
-                        </h3>
-                    </div>
-                    <div className="p-6">
-                        <div className="space-y-4">
-                            <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                                <span className="text-xs text-gray-500">Versi Aplikasi</span>
-                                <span className="text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded">v2.1.0-pro</span>
+                <section className="bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden flex flex-col justify-between">
+                    <div>
+                        <div className="px-6 py-4 border-b border-[#171717]/8 bg-[#FAFAFA]">
+                            <h2 className="font-semibold text-[15px] text-[#171717] inline-flex items-center gap-2">
+                                <Cpu size={16} strokeWidth={1.5} className="text-blue-600" aria-hidden="true" />
+                                <span>Informasi Sistem</span>
+                            </h2>
+                        </div>
+                        <div className="p-6 divide-y divide-[#171717]/8 text-[13px]">
+                            <div className="flex justify-between items-center py-2.5">
+                                <span className="text-[#525252]">Versi aplikasi</span>
+                                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#171717] bg-[#F4F4F5] px-2 py-0.5 rounded">v2.1.0-pro</span>
                             </div>
-                            <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                                <span className="text-xs text-gray-500">Backend Status</span>
-                                <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600">
-                                    <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
-                                    CONNECTED
+                            <div className="flex justify-between items-center py-2.5">
+                                <span className="text-[#525252]">Status koneksi</span>
+                                <span className="font-['IBM_Plex_Mono',monospace] inline-flex items-center gap-1.5 text-[12px] font-medium text-[#15803D]">
+                                    <span className="w-1.5 h-1.5 bg-[#16A34A] rounded-full" />
+                                    <span>Terhubung</span>
                                 </span>
                             </div>
-                            <div className="flex justify-between items-center py-2 border-b border-gray-50">
-                                <span className="text-xs text-gray-500">Last Sync</span>
-                                <span className="text-[10px] text-gray-400 font-medium">{new Date().toLocaleTimeString()}</span>
+                            <div className="flex justify-between items-center py-2.5">
+                                <span className="text-[#525252]">Waktu sesi</span>
+                                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#737373] tabular-nums">{new Date().toLocaleTimeString('id-ID')}</span>
                             </div>
-                            <div className="flex justify-between items-center py-2">
-                                <span className="text-xs text-gray-500">Browser Environment</span>
-                                <span className="text-[10px] text-gray-400 truncate max-w-[150px]">{navigator.userAgent.split(' ')[0]}</span>
+                            <div className="flex justify-between items-center py-2.5">
+                                <span className="text-[#525252]">Lingkungan browser</span>
+                                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] text-[#737373] truncate max-w-[160px]">{navigator.userAgent.split(' ')[0]}</span>
                             </div>
                         </div>
+                    </div>
 
+                    <div className="px-6 pb-6">
                         <button
+                            type="button"
                             onClick={() => {
                                 window.location.reload();
-                                showToast('Rebuilding application...');
+                                showToast('Memuat ulang aplikasi…');
                             }}
-                            className="w-full mt-6 py-2.5 px-4 bg-gray-900 hover:bg-black text-white text-xs font-bold rounded-xl transition-all shadow-md active:scale-95"
+                            className="w-full h-10 px-4 bg-[#171717] hover:bg-[#2E2E2E] text-white text-[13px] font-medium rounded-lg transition-colors duration-150 inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
-                            FORCE RELOAD & CLEAR CACHE
+                            <RefreshCw size={15} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Muat ulang &amp; bersihkan cache</span>
                         </button>
                     </div>
-                </div>
+                </section>
 
-                {/* Theme Settings */}
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden md:col-span-2 mt-2">
-                    <div className="p-6 border-b border-gray-100 bg-gray-50/50">
-                        <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                            <FiLayout className="text-blue-600" />
-                            Tema Tampilan Aplikasi
-                        </h3>
-                        <p className="text-xs text-gray-500 mt-1 pl-6">Personalisasikan warna antarmuka aplikasi Anda. Tersimpan di akun.</p>
+                {/* Mode Tampilan (Terang / Gelap) + Aksen Warna */}
+                <section className="bg-white rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden md:col-span-2">
+                    <div className="px-6 py-4 border-b border-[#171717]/8 bg-[#FAFAFA] flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                            <h2 className="font-semibold text-[15px] text-[#171717] inline-flex items-center gap-2">
+                                <Palette size={16} strokeWidth={1.5} className="text-blue-600" aria-hidden="true" />
+                                <span>Tampilan &amp; Tema Warna</span>
+                            </h2>
+                            <p className="text-[12px] text-[#525252] mt-0.5">
+                                Pilih mode Terang / Gelap untuk seluruh menu dan warna aksen gudang
+                            </p>
+                        </div>
+
+                        {/* Segmented Light / Dark Switcher */}
+                        <div className="inline-flex items-center p-1 rounded-lg border border-[#171717]/12 bg-[#F4F4F5] gap-1">
+                            <button
+                                type="button"
+                                onClick={() => handleColorModeSelect('light')}
+                                className={`h-8 px-3 rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
+                                    colorMode === 'light'
+                                        ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                        : 'text-[#737373] hover:text-[#171717]'
+                                }`}
+                            >
+                                <Sun size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span>Terang</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleColorModeSelect('dark')}
+                                className={`h-8 px-3 rounded-md text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
+                                    colorMode === 'dark'
+                                        ? 'bg-blue-600 text-white'
+                                        : 'text-[#737373] hover:text-[#171717]'
+                                }`}
+                            >
+                                <Moon size={15} strokeWidth={1.5} aria-hidden="true" />
+                                <span>Gelap</span>
+                            </button>
+                        </div>
                     </div>
+
                     <div className="p-6">
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                             {(Object.keys(THEMES) as ThemeName[]).map((themeName) => {
-                                const rgb = THEMES[themeName][500]; // Primary 500 color
-                                const currentTheme = user?.theme || (typeof window !== 'undefined' ? localStorage.getItem('app_theme') : null) || 'Biru Tua';
-                                const isActive = currentTheme === themeName;
+                                const rgb = THEMES[themeName][500];
+                                const isActive = activeAccentTheme === themeName;
 
                                 return (
                                     <button
                                         key={themeName}
+                                        type="button"
                                         onClick={() => handleThemeChange(themeName)}
                                         disabled={isUpdatingTheme}
-                                        className={`flex flex-col items-center justify-center gap-3 p-4 rounded-2xl border-2 transition-all duration-300 cursor-pointer ${isActive
-                                                ? 'border-gray-900 bg-gray-90/80 text-gray-900 shadow-lg ring-4 ring-gray-900/10 scale-[1.03]'
-                                                : 'border-slate-200/90 bg-white hover:border-slate-400 hover:bg-slate-50 hover:shadow-md active:scale-95'
-                                            }`}
+                                        className={`flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-xl border transition-colors duration-150 cursor-pointer ${
+                                            isActive
+                                                ? 'border-blue-600 bg-blue-50/70 text-[#171717]'
+                                                : 'border-[#171717]/12 bg-white hover:bg-[#FAFAFA] hover:border-[#171717]/25 text-[#525252]'
+                                        }`}
                                     >
                                         <div
-                                            className="w-12 h-12 rounded-2xl shadow-md ring-4 ring-white relative overflow-hidden flex-shrink-0 transition-transform duration-300 hover:scale-110"
+                                            className="w-9 h-9 rounded-lg relative overflow-hidden flex items-center justify-center shrink-0"
                                             style={{ backgroundColor: `rgb(${rgb})` }}
                                         >
                                             {isActive && (
-                                                <div className="absolute inset-0 flex items-center justify-center bg-black/20 backdrop-blur-[1px]">
-                                                    <svg className="w-6 h-6 text-white drop-shadow-md" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3.5} d="M5 13l4 4L19 7" />
-                                                    </svg>
-                                                </div>
+                                                <Check size={16} strokeWidth={2} className="text-white" aria-hidden="true" />
                                             )}
                                         </div>
-                                        <span className={`text-[11px] font-black tracking-wider text-center uppercase ${isActive ? 'text-gray-900' : 'text-slate-600'}`}>
+                                        <span className="text-[12px] font-medium text-center">
                                             {themeName}
                                         </span>
                                     </button>
@@ -314,11 +415,10 @@ const Settings: React.FC<SettingsProps> = ({ dbMode, onDbModeChange, showToast, 
                             })}
                         </div>
                     </div>
-                </div>
+                </section>
             </div>
         </div>
     );
 };
-
 
 export default Settings;

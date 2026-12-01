@@ -4,9 +4,25 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Label Flow</title>
+    <script>
+        (function () {
+            try {
+                var mode = localStorage.getItem('app_color_mode');
+                if (mode === 'dark') {
+                    document.documentElement.classList.add('dark');
+                    document.documentElement.setAttribute('data-color-mode', 'dark');
+                    document.documentElement.style.colorScheme = 'dark';
+                } else {
+                    document.documentElement.setAttribute('data-color-mode', 'light');
+                    document.documentElement.style.colorScheme = 'light';
+                }
+            } catch (e) {}
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
+            darkMode: 'class',
             theme: {
                 extend: {
                     colors: {
@@ -33,7 +49,251 @@
     <style>
         body {
             font-family: 'Inter', sans-serif;
-            background-color: #f8fafc;
+            background-color: #FAFAFA;
+            color: #171717;
+            transition: background-color 150ms ease, color 150ms ease;
+        }
+
+        /* ─── Graphite Dark Theme (Un-slopped calibrated ramp) ─── */
+        html.dark body {
+            background-color: #141415;
+            color: #ededed;
+        }
+        html.dark option {
+            background-color: #19191b;
+            color: #ededed;
+        }
+
+        /* Canvas & Raised Neutral Surfaces */
+        html.dark [class*="bg-[#FAFAFA]"],
+        html.dark [class*="bg-[#F7F5F0]"],
+        html.dark [class*="bg-[#f8fafc]"],
+        html.dark [class*="bg-slate-50"],
+        html.dark [class*="bg-gray-50"] {
+            background-color: #141415 !important;
+        }
+        html.dark .bg-white [class*="bg-[#FAFAFA]"],
+        html.dark .bg-white [class*="bg-slate-50"],
+        html.dark .bg-white [class*="bg-gray-50"] {
+            background-color: #232325 !important;
+        }
+        html.dark .bg-white,
+        html.dark [class*="bg-white/"] {
+            background-color: #19191b !important;
+        }
+        html.dark header.sticky {
+            background-color: rgba(15, 15, 16, 0.94) !important;
+        }
+        html.dark [class*="bg-[#F4F4F5]"],
+        html.dark [class*="bg-gray-100"],
+        html.dark [class*="bg-slate-100"],
+        html.dark [class*="bg-[#E5E5E5]"],
+        html.dark [class*="bg-slate-200"] {
+            background-color: #232325 !important;
+        }
+        html.dark [class*="bg-[#171717]/20"],
+        html.dark [class*="bg-[#171717]/25"] {
+            background-color: rgba(237, 237, 237, 0.22) !important;
+        }
+        html.dark [class*="bg-[#171717]/8"] {
+            background-color: rgba(237, 237, 237, 0.08) !important;
+        }
+        html.dark [class*="bg-[#171717]"]:not([class*="bg-[#171717]/"]),
+        html.dark .bg-gray-900,
+        html.dark .bg-slate-900 {
+            background-color: #2b2b2f !important;
+            border-color: rgba(237, 237, 237, 0.16) !important;
+        }
+
+        /* Hover & Focus (prevent light flashes in dark mode) */
+        html.dark [class*="hover:bg-[#FAFAFA]"]:hover,
+        html.dark [class*="hover:bg-[#F4F4F5]"]:hover,
+        html.dark [class*="hover:bg-white"]:hover,
+        html.dark [class*="hover:bg-gray-50"]:hover,
+        html.dark [class*="hover:bg-gray-100"]:hover,
+        html.dark [class*="hover:bg-slate-50"]:hover,
+        html.dark [class*="hover:bg-slate-100"]:hover,
+        html.dark [class*="hover:bg-[#2E2E2E]"]:hover {
+            background-color: #2c2c30 !important;
+        }
+        html.dark [class*="focus:bg-white"]:focus,
+        html.dark [class*="focus:bg-slate-50"]:focus {
+            background-color: #232325 !important;
+        }
+
+        /* Neutral Typography */
+        html.dark [class*="text-[#171717]"],
+        html.dark .text-gray-900,
+        html.dark .text-gray-800,
+        html.dark .text-slate-900,
+        html.dark .text-slate-800,
+        html.dark [class*="hover:text-[#171717]"]:hover {
+            color: #ededed !important;
+        }
+        html.dark [class*="text-[#525252]"],
+        html.dark .text-gray-700,
+        html.dark .text-gray-600,
+        html.dark .text-slate-700,
+        html.dark .text-slate-600 {
+            color: #a1a1a6 !important;
+        }
+        html.dark [class*="text-[#737373]"],
+        html.dark [class*="text-[#A3A3A3]"],
+        html.dark .text-gray-500,
+        html.dark .text-gray-400,
+        html.dark .text-slate-500,
+        html.dark .text-slate-400,
+        html.dark [class*="placeholder:text-[#737373]"]::placeholder {
+            color: #85858b !important;
+        }
+
+        /* Hairlines & Dividers */
+        html.dark [class*="border-[#171717]"],
+        html.dark [class*="border-gray-"],
+        html.dark [class*="border-slate-"] {
+            border-color: rgba(237, 237, 237, 0.12) !important;
+        }
+        html.dark [class*="border-[#171717]/8"] {
+            border-color: rgba(237, 237, 237, 0.08) !important;
+        }
+        html.dark [class*="divide-[#171717]"] > :not([hidden]) ~ :not([hidden]),
+        html.dark [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]),
+        html.dark [class*="divide-slate-"] > :not([hidden]) ~ :not([hidden]) {
+            border-color: rgba(237, 237, 237, 0.08) !important;
+        }
+
+        /* Semantic Tinted Surfaces & Text (Emerald, Rose/Red, Amber, Blue, Teal, Purple) */
+        html.dark [class*="bg-[#ECFDF5]"],
+        html.dark [class*="bg-[#F8FCF9]"],
+        html.dark [class*="bg-emerald-50"],
+        html.dark [class*="bg-green-50"] {
+            background-color: rgba(22, 163, 74, 0.14) !important;
+        }
+        html.dark [class*="hover:bg-[#ECFDF5]"]:hover,
+        html.dark [class*="hover:bg-[#D1FAE5]"]:hover,
+        html.dark [class*="hover:bg-emerald-100"]:hover {
+            background-color: rgba(22, 163, 74, 0.22) !important;
+        }
+        html.dark [class*="border-[#16A34A]"],
+        html.dark [class*="border-emerald-"] {
+            border-color: rgba(76, 195, 138, 0.28) !important;
+        }
+        html.dark [class*="text-[#15803D]"],
+        html.dark [class*="text-[#14532D]"],
+        html.dark .text-emerald-700,
+        html.dark .text-emerald-600,
+        html.dark .text-green-700,
+        html.dark .text-green-600 {
+            color: #4cc38a !important;
+        }
+
+        html.dark [class*="bg-[#FFF1F2]"],
+        html.dark [class*="bg-[#FFF9FA]"],
+        html.dark [class*="bg-[#FEF2F2]"],
+        html.dark [class*="bg-rose-50"],
+        html.dark [class*="bg-red-50"] {
+            background-color: rgba(220, 38, 38, 0.14) !important;
+        }
+        html.dark [class*="hover:bg-[#FFF1F2]"]:hover,
+        html.dark [class*="hover:bg-[#FEF2F2]"]:hover,
+        html.dark [class*="hover:bg-[#FFE4E6]"]:hover,
+        html.dark [class*="hover:bg-[#FEE2E2]"]:hover {
+            background-color: rgba(220, 38, 38, 0.22) !important;
+        }
+        html.dark [class*="border-[#E11D48]"],
+        html.dark [class*="border-[#DC2626]"],
+        html.dark [class*="border-rose-"],
+        html.dark [class*="border-red-"] {
+            border-color: rgba(229, 72, 77, 0.30) !important;
+        }
+        html.dark [class*="text-[#BE123C]"],
+        html.dark [class*="text-[#DC2626]"],
+        html.dark [class*="text-[#B91C1C]"],
+        html.dark [class*="text-[#991B1B]"],
+        html.dark .text-rose-700,
+        html.dark .text-rose-600,
+        html.dark .text-red-700,
+        html.dark .text-red-600 {
+            color: #f87171 !important;
+        }
+
+        html.dark [class*="bg-[#FFFBEB]"],
+        html.dark [class*="bg-[#FEF3C7]"],
+        html.dark [class*="bg-[#FFF7ED]"],
+        html.dark [class*="bg-amber-50"],
+        html.dark [class*="bg-orange-50"] {
+            background-color: rgba(217, 119, 6, 0.15) !important;
+        }
+        html.dark [class*="border-[#D97706]"],
+        html.dark [class*="border-amber-"] {
+            border-color: rgba(245, 166, 35, 0.30) !important;
+        }
+        html.dark [class*="text-[#B45309]"],
+        html.dark [class*="text-[#92400E]"],
+        html.dark [class*="text-[#78350F]"],
+        html.dark [class*="text-[#451A03]"],
+        html.dark [class*="text-[#C2410C]"],
+        html.dark .text-amber-700,
+        html.dark .text-amber-600,
+        html.dark .text-orange-700,
+        html.dark .text-orange-600 {
+            color: #fbbf24 !important;
+        }
+
+        html.dark [class*="bg-blue-50"],
+        html.dark [class*="bg-indigo-50"] {
+            background-color: rgb(var(--theme-600, 37 99 235) / 0.16) !important;
+        }
+        html.dark [class*="hover:bg-blue-50"]:hover {
+            background-color: rgb(var(--theme-600, 37 99 235) / 0.24) !important;
+        }
+        html.dark [class*="border-blue-600/"],
+        html.dark [class*="border-blue-200"],
+        html.dark [class*="border-indigo-200"] {
+            border-color: rgb(var(--theme-400, 96 165 250) / 0.35) !important;
+        }
+        html.dark .text-blue-700,
+        html.dark .text-blue-600,
+        html.dark .text-blue-900,
+        html.dark [class*="text-[#1E3A8A]"],
+        html.dark [class*="text-[#334155]"],
+        html.dark .text-indigo-700,
+        html.dark .text-indigo-600 {
+            color: rgb(var(--theme-400, 96 165 250)) !important;
+        }
+        html.dark [class*="text-[#334155]"] {
+            color: #cbd5e1 !important;
+        }
+
+        html.dark [class*="bg-teal-50"] {
+            background-color: rgba(20, 184, 166, 0.15) !important;
+        }
+        html.dark [class*="border-teal-"] {
+            border-color: rgba(45, 212, 191, 0.30) !important;
+        }
+        html.dark .text-teal-700,
+        html.dark .text-teal-600 {
+            color: #2dd4bf !important;
+        }
+
+        html.dark [class*="bg-purple-50"] {
+            background-color: rgba(168, 85, 247, 0.16) !important;
+        }
+        html.dark [class*="border-purple-"] {
+            border-color: rgba(192, 132, 252, 0.30) !important;
+        }
+        html.dark .text-purple-700,
+        html.dark .text-purple-600 {
+            color: #c084fc !important;
+        }
+
+        /* Keep button text white inside solid theme buttons */
+        html.dark .bg-blue-600,
+        html.dark .bg-blue-600 span {
+            color: #ffffff !important;
+        }
+        html.dark .bg-blue-600 svg {
+            color: #ffffff !important;
         }
     </style>
 </head>

@@ -159,6 +159,28 @@ export const THEMES: Record<ThemeName, Record<number, string>> = {
     }
 };
 
+export type ColorMode = 'light' | 'dark';
+
+export const getSavedColorMode = (): ColorMode => {
+    if (typeof window === 'undefined') return 'light';
+    const saved = localStorage.getItem('app_color_mode');
+    return saved === 'dark' ? 'dark' : 'light';
+};
+
+export const applyColorMode = (mode: ColorMode) => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (mode === 'dark') {
+        root.classList.add('dark');
+    } else {
+        root.classList.remove('dark');
+    }
+    root.setAttribute('data-color-mode', mode);
+    root.style.colorScheme = mode;
+    localStorage.setItem('app_color_mode', mode);
+    window.dispatchEvent(new CustomEvent('colormodechange', { detail: mode }));
+};
+
 export const applyTheme = (themeName: ThemeName | string) => {
     const themeStr = (THEMES[themeName as ThemeName] ? themeName : 'Biru Tua') as ThemeName;
     const colors = THEMES[themeStr];

@@ -22,11 +22,11 @@ import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLoca
 import { saveUploadTesToFirebase } from './utils/firebaseUpload';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
-import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight } from 'lucide-react';
+import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon } from 'lucide-react';
 import ProfilMenu from './components/ProfilMenu';
 import Profil from './components/Profil';
 import Settings from './components/Settings';
-import { applyTheme } from './utils/themeUtils';
+import { applyTheme, ColorMode, getSavedColorMode, applyColorMode } from './utils/themeUtils';
 import SqlEditor from './components/SqlEditor';
 import RunningTextBar from './components/RunningTextBar';
 import { saveSabotageFiles, getSabotageFiles, clearSabotageVault } from './utils/idbSabotage';
@@ -533,6 +533,30 @@ const App: React.FC = () => {
                 setErrorKembar('Gagal memverifikasi PIN. Periksa koneksi.');
             }
         }
+    };
+
+    // Color mode (Light / Dark) global state
+    const [colorMode, setColorMode] = useState<ColorMode>(() => getSavedColorMode());
+
+    useEffect(() => {
+        applyColorMode(colorMode);
+    }, [colorMode]);
+
+    useEffect(() => {
+        const handleModeSync = (e: Event) => {
+            const nextMode = (e as CustomEvent<ColorMode>).detail;
+            if (nextMode === 'light' || nextMode === 'dark') {
+                setColorMode(nextMode);
+            }
+        };
+        window.addEventListener('colormodechange', handleModeSync);
+        return () => window.removeEventListener('colormodechange', handleModeSync);
+    }, []);
+
+    const toggleColorMode = () => {
+        const next: ColorMode = colorMode === 'dark' ? 'light' : 'dark';
+        setColorMode(next);
+        applyColorMode(next);
     };
 
     // Apply theme on load/change
@@ -4321,7 +4345,21 @@ const App: React.FC = () => {
                             })}
                         </nav>
 
-                        <div className="pl-3 border-l border-[#171717]/10 flex-shrink-0">
+                        <div className="pl-3 border-l border-[#171717]/10 flex items-center gap-2 flex-shrink-0">
+                            <button
+                                type="button"
+                                onClick={toggleColorMode}
+                                aria-label={colorMode === 'dark' ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
+                                title={colorMode === 'dark' ? 'Tema terang' : 'Tema gelap'}
+                                className="w-9 h-9 rounded-lg border border-[#171717]/10 bg-white hover:bg-[#F4F4F5] grid place-items-center text-[#525252] hover:text-[#171717] transition-colors duration-150 cursor-pointer outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/25"
+                            >
+                                {colorMode === 'dark' ? (
+                                    <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
+                                ) : (
+                                    <Moon size={16} strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                            </button>
+
                             <ProfilMenu
                                 user={user}
                                 onLogout={handleLogout}
@@ -4341,6 +4379,20 @@ const App: React.FC = () => {
                                 <span className="truncate">{warehouses.find(w => w.id === activeWarehouseId)?.name || 'Gudang'}</span>
                             </div>
                         )}
+
+                        <button
+                            type="button"
+                            onClick={toggleColorMode}
+                            aria-label={colorMode === 'dark' ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
+                            title={colorMode === 'dark' ? 'Tema terang' : 'Tema gelap'}
+                            className="w-9 h-9 rounded-lg border border-[#171717]/10 bg-white hover:bg-[#FAFAFA] grid place-items-center text-[#525252] hover:text-[#171717] transition-colors duration-150 touch-manipulation cursor-pointer"
+                        >
+                            {colorMode === 'dark' ? (
+                                <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
+                            ) : (
+                                <Moon size={16} strokeWidth={1.5} aria-hidden="true" />
+                            )}
+                        </button>
 
                         <button
                             type="button"
@@ -4524,6 +4576,24 @@ const App: React.FC = () => {
                                         <LucideSettings size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
                                         <span>Pengaturan</span>
                                     </a>
+
+                                    <button
+                                        type="button"
+                                        onClick={toggleColorMode}
+                                        className="w-full flex items-center justify-between px-3 h-10 rounded-lg text-[14px] text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717] transition-colors duration-150"
+                                    >
+                                        <span className="inline-flex items-center gap-3">
+                                            {colorMode === 'dark' ? (
+                                                <Sun size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
+                                            ) : (
+                                                <Moon size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
+                                            )}
+                                            <span>{colorMode === 'dark' ? 'Tema Terang' : 'Tema Gelap'}</span>
+                                        </span>
+                                        <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#737373]">
+                                            {colorMode === 'dark' ? 'Gelap' : 'Terang'}
+                                        </span>
+                                    </button>
                                 </div>
                             </nav>
                         </div>
