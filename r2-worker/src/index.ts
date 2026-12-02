@@ -65,7 +65,14 @@ function isOriginAllowed(origin: string | null, allowedCsv: string): boolean {
     ) {
       return true;
     }
-    if (u.protocol === "https:" && (u.hostname.endsWith(".web.app") || u.hostname.endsWith(".firebaseapp.com") || u.hostname.endsWith(".pages.dev"))) {
+    if (
+      u.protocol === "https:" &&
+      (u.hostname === "labelflow.my.id" ||
+        u.hostname.endsWith(".labelflow.my.id") ||
+        u.hostname.endsWith(".web.app") ||
+        u.hostname.endsWith(".firebaseapp.com") ||
+        u.hostname.endsWith(".pages.dev"))
+    ) {
       return true;
     }
   } catch {
