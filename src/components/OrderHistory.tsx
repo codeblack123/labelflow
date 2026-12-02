@@ -25,7 +25,13 @@ import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { deleteHistoryFromLocal, deleteProcessedItemsByExcelFile } from '../utils/db';
 import { supabase } from '../supabaseClient';
-import { getR2DownloadLinks, deleteR2Batch } from '../utils/r2Storage';
+import {
+    getR2DownloadLinks,
+    prefetchR2BatchLinks,
+    deleteR2Batch,
+    R2BatchLinksMap,
+    R2DownloadType,
+} from '../utils/r2Storage';
 
 const RETENTION_DAYS = 90;
 
@@ -117,6 +123,45 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
     const [totalRecords, setTotalRecords] = useState<number>(initialCache?.count || 0);
     const [refreshTrigger, setRefreshTrigger] = useState(0); // increment to force refetch
     const [isMultiSearch, setIsMultiSearch] = useState(false);
+    const [downloadingTypes, setDownloadingTypes] = useState<Partial<Record<R2DownloadType, boolean>>>({});
+    const prefetchedR2CacheRef = useRef<{
+        historyId: string;
+        checked: boolean;
+        links: R2BatchLinksMap | null;
+    }>({ historyId: '', checked: false, links: null });
+
+    useEffect(() => {
+        if (!selectedRecord?.id) {
+            prefetchedR2CacheRef.current = { historyId: '', checked: false, links: null };
+            return;
+        }
+        const dbMode = localStorage.getItem('db_mode') || 'cloud';
+        if (dbMode !== 'cloud') return;
+
+        let cancelled = false;
+        const targetId = selectedRecord.id;
+        prefetchedR2CacheRef.current = { historyId: targetId, checked: false, links: null };
+
+        prefetchR2BatchLinks({
+            historyId: targetId,
+            gudangId: selectedRecord.r2_files?.gudang_id || activeWarehouseId,
+            batchDate: selectedRecord.r2_files?.batch_date || selectedRecord.created_at,
+            excelFilename: selectedRecord.excel_filename,
+            pdfFilenames: selectedRecord.pdf_filenames,
+            user,
+        }).then((res) => {
+            if (cancelled) return;
+            prefetchedR2CacheRef.current = {
+                historyId: targetId,
+                checked: true,
+                links: res?.ok ? res.links : null,
+            };
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedRecord?.id, activeWarehouseId, user]);
 
     const loadRecordDetails = async (record: HistoryRecord, openModal = false) => {
         setSelectedRecord(record);
@@ -633,22 +678,51 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         }
     };
 
-    const handleDownload = async (type: 'excel' | 'pdf-original' | 'pdf-result' | 'packing-list', record: HistoryRecord) => {
+    const triggerDirectDownload = (url: string, filename?: string) => {
+        const a = document.createElement('a');
+        a.href = url;
+        if (filename) a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    };
+
+    const handleDownload = async (type: R2DownloadType, record: HistoryRecord) => {
+        if (downloadingTypes[type]) return;
+        setDownloadingTypes((prev) => ({ ...prev, [type]: true }));
+
         try {
-            // 1. CLOUDFLARE R2 SIGNED DOWNLOAD (Primary in Cloud Mode)
             const dbMode = localStorage.getItem('db_mode') || 'cloud';
+            const isAttachmentOnly = type === 'excel' || type === 'packing-list';
+
+            // 1. CLOUDFLARE R2 SIGNED DOWNLOAD (pakai cache prefetch jika sudah siap → instan)
             if (dbMode === 'cloud') {
-                const links = await getR2DownloadLinks({
-                    historyId: record.id,
-                    gudangId: record.r2_files?.gudang_id || activeWarehouseId,
-                    batchDate: record.r2_files?.batch_date || record.created_at,
-                    type,
-                    excelFilename: record.excel_filename,
-                    pdfFilenames: record.pdf_filenames,
-                    user,
-                });
-                if (links.length > 0) {
-                    links.forEach((item) => window.open(item.url, '_blank'));
+                const cache = prefetchedR2CacheRef.current;
+                let links =
+                    cache.historyId === record.id && cache.links
+                        ? cache.links[type] || []
+                        : null;
+
+                // Hanya hit /download-link kalau prefetch belum selesai/tidak ada manifest
+                if (links === null && !(cache.historyId === record.id && cache.checked && !cache.links)) {
+                    links = await getR2DownloadLinks({
+                        historyId: record.id,
+                        gudangId: record.r2_files?.gudang_id || activeWarehouseId,
+                        batchDate: record.r2_files?.batch_date || record.created_at,
+                        type,
+                        excelFilename: record.excel_filename,
+                        pdfFilenames: record.pdf_filenames,
+                        user,
+                    });
+                }
+
+                if (links && links.length > 0) {
+                    if (isAttachmentOnly) {
+                        links.forEach((item) => triggerDirectDownload(item.url, item.filename));
+                    } else {
+                        links.forEach((item) => window.open(item.url, '_blank'));
+                    }
                     return;
                 }
             }
@@ -672,10 +746,18 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                 url = `${API_CONFIG.BASE_URL}/generate-packing-list?${params.toString()}`;
             }
 
-            window.open(url, '_blank');
+            if (isAttachmentOnly) {
+                triggerDirectDownload(url);
+            } else {
+                window.open(url, '_blank');
+            }
         } catch (error) {
             console.error('Download error:', error);
             alert('Gagal mendownload file. Kemungkinan file arsip belum terunggah atau sudah melewati masa simpan 90 hari.');
+        } finally {
+            setTimeout(() => {
+                setDownloadingTypes((prev) => ({ ...prev, [type]: false }));
+            }, 1200);
         }
     };
 
@@ -779,34 +861,54 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             <button
                                 type="button"
                                 onClick={() => handleDownload('excel', selectedRecord)}
-                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#15803D] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#16A34A]/20 cursor-pointer"
+                                disabled={Boolean(downloadingTypes['excel'])}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#ECFDF5] hover:bg-[#D1FAE5] text-[#15803D] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#16A34A]/20 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                             >
-                                <FileSpreadsheet size={15} strokeWidth={1.5} aria-hidden="true" />
-                                <span>Excel original</span>
+                                {downloadingTypes['excel'] ? (
+                                    <RefreshCw size={15} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <FileSpreadsheet size={15} strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                                <span>{downloadingTypes['excel'] ? 'Mengunduh…' : 'Excel original'}</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => handleDownload('pdf-original', selectedRecord)}
-                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#BE123C] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#E11D48]/20 cursor-pointer"
+                                disabled={Boolean(downloadingTypes['pdf-original'])}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#BE123C] rounded-lg text-[13px] font-medium transition-colors duration-150 border border-[#E11D48]/20 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                             >
-                                <FileText size={15} strokeWidth={1.5} aria-hidden="true" />
-                                <span>PDF original</span>
+                                {downloadingTypes['pdf-original'] ? (
+                                    <RefreshCw size={15} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <FileText size={15} strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                                <span>{downloadingTypes['pdf-original'] ? 'Membuka…' : 'PDF original'}</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => handleDownload('pdf-result', selectedRecord)}
-                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
+                                disabled={Boolean(downloadingTypes['pdf-result'])}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                             >
-                                <Download size={15} strokeWidth={1.5} aria-hidden="true" />
-                                <span>PDF hasil</span>
+                                {downloadingTypes['pdf-result'] ? (
+                                    <RefreshCw size={15} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <Download size={15} strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                                <span>{downloadingTypes['pdf-result'] ? 'Membuka…' : 'PDF hasil'}</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => handleDownload('packing-list', selectedRecord)}
-                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#171717] hover:bg-[#2E2E2E] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer"
+                                disabled={Boolean(downloadingTypes['packing-list'])}
+                                className="h-9 inline-flex items-center gap-2 px-3.5 bg-[#171717] hover:bg-[#2E2E2E] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                             >
-                                <ClipboardList size={15} strokeWidth={1.5} aria-hidden="true" />
-                                <span>Packing List</span>
+                                {downloadingTypes['packing-list'] ? (
+                                    <RefreshCw size={15} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />
+                                ) : (
+                                    <ClipboardList size={15} strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                                <span>{downloadingTypes['packing-list'] ? 'Menyiapkan…' : 'Packing List'}</span>
                             </button>
                             {(selectedRecord.matched_count > 0 || (selectedRecord.matched_awbs && selectedRecord.matched_awbs.length > 0)) && (
                                 <button

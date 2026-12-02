@@ -445,15 +445,66 @@ export async function archiveBatchToR2(input: R2ArchiveInput): Promise<boolean> 
     }
 }
 
+export type R2DownloadType = 'excel' | 'pdf-original' | 'pdf-result' | 'packing-list';
+
+export interface R2DownloadEntry {
+    url: string;
+    filename: string;
+    key: string;
+}
+
+export type R2BatchLinksMap = Record<R2DownloadType, R2DownloadEntry[]>;
+
+export async function prefetchR2BatchLinks(params: {
+    historyId: string;
+    gudangId?: string | null;
+    batchDate?: string | null;
+    excelFilename?: string;
+    pdfFilenames?: string[];
+    user?: { username?: string; assigned_warehouses?: string[] } | null;
+}): Promise<{ ok: boolean; links: R2BatchLinksMap } | null> {
+    const baseUrl = getR2BrokerUrl();
+    if (!baseUrl || !params.historyId) return null;
+
+    const token = await ensureR2Session(params.user);
+    if (!token) return null;
+
+    const gudangId = resolveEffectiveGudangId(params.gudangId, params.user);
+    const batchDate = resolveUtcBatchDate(params.batchDate);
+
+    try {
+        const res = await fetch(`${baseUrl}/batch-links`, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                history_id: params.historyId,
+                gudang_id: gudangId,
+                batch_date: batchDate,
+                excel_filename: params.excelFilename,
+                pdf_filenames: params.pdfFilenames,
+            }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { ok?: boolean; links?: R2BatchLinksMap };
+        if (!data?.links) return null;
+        return { ok: Boolean(data.ok), links: data.links };
+    } catch {
+        return null;
+    }
+}
+
 export async function getR2DownloadLinks(params: {
     historyId: string;
     gudangId?: string | null;
     batchDate?: string | null;
-    type: 'excel' | 'pdf-original' | 'pdf-result' | 'packing-list';
+    type: R2DownloadType;
     excelFilename?: string;
     pdfFilenames?: string[];
     user?: { username?: string; assigned_warehouses?: string[] } | null;
-}): Promise<Array<{ url: string; filename: string; key: string }>> {
+}): Promise<R2DownloadEntry[]> {
     const baseUrl = getR2BrokerUrl();
     if (!baseUrl || !params.historyId) return [];
 

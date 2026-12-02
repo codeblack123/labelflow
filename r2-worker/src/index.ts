@@ -685,6 +685,79 @@ async function handleDownloadLink(request: Request, env: BrokerEnv): Promise<Res
   return jsonResponse({ ok: false, urls: [], error: "File tidak ditemukan di R2" }, 404, request, env);
 }
 
+async function handleBatchLinks(request: Request, env: BrokerEnv): Promise<Response> {
+  const claims = await authenticateRequest(request, env);
+  if (!claims || !env.AUTH_TOKEN_SECRET) {
+    return jsonResponse({ error: "Unauthorized" }, 401, request, env);
+  }
+
+  let body: {
+    history_id?: string;
+    gudang_id?: string;
+    batch_date?: string;
+    excel_filename?: string;
+    pdf_filenames?: string[];
+  };
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400, request, env);
+  }
+
+  const historyId = sanitizeUuid(body.history_id);
+  const batchDate = sanitizeDate(body.batch_date);
+  if (!historyId) {
+    return jsonResponse({ error: "history_id wajib diisi" }, 400, request, env);
+  }
+
+  const candidateWarehouses: string[] = [];
+  const requestedGid = sanitizeUuid(body.gudang_id);
+  if (requestedGid) {
+    if (!assertWarehouseAllowed(claims, requestedGid)) {
+      return jsonResponse({ error: "Akses gudang ditolak" }, 403, request, env);
+    }
+    candidateWarehouses.push(requestedGid);
+  } else {
+    candidateWarehouses.push(...claims.allowed_warehouses);
+  }
+
+  const origin = new URL(request.url).origin;
+  const links: Record<
+    "excel" | "pdf-original" | "pdf-result" | "packing-list",
+    Array<{ key: string; filename: string; url: string }>
+  > = {
+    excel: [],
+    "pdf-original": [],
+    "pdf-result": [],
+    "packing-list": [],
+  };
+
+  for (const gid of candidateWarehouses) {
+    const prefix = `${gid}/${batchDate}/${historyId}/`;
+    const manifestObj = await env.LABEL_BUCKET.get(`${prefix}manifest.json`);
+    if (manifestObj) {
+      const manifest = (await manifestObj.json()) as BatchManifest;
+      for (const f of manifest.files) {
+        const signedUrl = await createSignedFileUrl(
+          origin,
+          f.key,
+          f.filename,
+          f.content_type === "application/pdf",
+          env.AUTH_TOKEN_SECRET
+        );
+        const entry = { key: f.key, filename: f.filename, url: signedUrl };
+        if (f.kind === "excel") links.excel.push(entry);
+        else if (f.kind === "pdf_original") links["pdf-original"].push(entry);
+        else if (f.kind === "pdf_result") links["pdf-result"].push(entry);
+        else if (f.kind === "packing_list") links["packing-list"].push(entry);
+      }
+      return jsonResponse({ ok: true, links }, 200, request, env);
+    }
+  }
+
+  return jsonResponse({ ok: false, links }, 200, request, env);
+}
+
 async function handleServeSignedFile(request: Request, env: BrokerEnv): Promise<Response> {
   if (!env.AUTH_TOKEN_SECRET) {
     return new Response("Server configuration error", { status: 500 });
@@ -827,6 +900,9 @@ export default {
       }
       if (url.pathname === "/download-link" && request.method === "POST") {
         return await handleDownloadLink(request, env);
+      }
+      if (url.pathname === "/batch-links" && request.method === "POST") {
+        return await handleBatchLinks(request, env);
       }
       if (url.pathname === "/file" && request.method === "GET") {
         return await handleServeSignedFile(request, env);
