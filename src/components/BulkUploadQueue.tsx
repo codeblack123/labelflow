@@ -527,6 +527,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                                                 <label className="text-xs text-slate-500 flex-shrink-0 w-20">Nama Picker:</label>
                                                 <input
                                                     type="text"
+                                                    name={`op-queue-${batch.id}`}
+                                                    autoComplete="off"
+                                                    autoCorrect="off"
+                                                    spellCheck={false}
+                                                    data-lpignore="true"
+                                                    data-form-type="other"
                                                     value={batch.pickerName}
                                                     onChange={e => updatePickerName(batch.id, e.target.value)}
                                                     disabled={isRunning}

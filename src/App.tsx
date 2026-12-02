@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { FiCopy, FiActivity, FiDownload, FiClipboard, FiUser, FiSettings, FiSearch, FiGlobe, FiDatabase, FiUnlock, FiTerminal, FiLayout, FiBell, FiUploadCloud, FiBookOpen, FiAlertTriangle, FiInfo, FiFileText, FiCheckCircle, FiZap, FiLayers } from 'react-icons/fi';
@@ -127,6 +127,7 @@ const App: React.FC = () => {
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState<string | undefined>();
     const [pickerName, setPickerName] = useState('');
+    const pickerFieldId = useId();
     // Menu state with persistence
     const [activeMenu, setActiveMenu] = useState<'upload' | 'upload2' | 'history' | 'dashboard' | 'bulkUpload' | 'bulkUploadPro' | 'bulkUploadTest' | 'bulkUploadTes' | 'bulkUploadTestMsku' | 'admin' | 'toolkit' | 'profil' | 'settings' | 'uploadFlex' | 'uploadTest' | 'uploadTestMsku' | 'bulkUploadQueue'>(() => {
         // Check URL first
@@ -4765,6 +4766,12 @@ const App: React.FC = () => {
                                     <div className="relative w-full">
                                         <input
                                             type="text"
+                                            name={`op-flex-${pickerFieldId}`}
+                                            autoComplete="off"
+                                            autoCorrect="off"
+                                            spellCheck={false}
+                                            data-lpignore="true"
+                                            data-form-type="other"
                                             value={pickerName}
                                             onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                             onKeyDown={(e) => {
@@ -5047,6 +5054,12 @@ const App: React.FC = () => {
                                         <div className="relative w-full">
                                         <input
                                             type="text"
+                                            name={`op-main-${pickerFieldId}`}
+                                            autoComplete="off"
+                                            autoCorrect="off"
+                                            spellCheck={false}
+                                            data-lpignore="true"
+                                            data-form-type="other"
                                             value={pickerName}
                                             onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                             onKeyDown={(e) => {
@@ -5534,13 +5547,19 @@ const App: React.FC = () => {
                                 {(testStatus === ProcessStatus.IDLE || testStatus === ProcessStatus.ERROR) && !testIsLocked && (
                                     <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                                         <div className="md:col-span-7">
-                                            <label htmlFor="picker-name-test" className="block text-[13px] font-medium text-[#171717] mb-2">
+                                            <label htmlFor={`op-test-${pickerFieldId}`} className="block text-[13px] font-medium text-[#171717] mb-2">
                                                 Nama picker / operator <span className="text-[#DC2626]">*</span>
                                             </label>
                                             <div className="relative">
                                                 <input
-                                                    id="picker-name-test"
+                                                    id={`op-test-${pickerFieldId}`}
+                                                    name={`op-test-${pickerFieldId}`}
                                                     type="text"
+                                                    autoComplete="off"
+                                                    autoCorrect="off"
+                                                    spellCheck={false}
+                                                    data-lpignore="true"
+                                                    data-form-type="other"
                                                     value={pickerName}
                                                     onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                                     onKeyDown={(e) => {
@@ -6073,6 +6092,12 @@ const App: React.FC = () => {
                                             <div className="relative w-full">
                                         <input
                                             type="text"
+                                            name={`op-main2-${pickerFieldId}`}
+                                            autoComplete="off"
+                                            autoCorrect="off"
+                                            spellCheck={false}
+                                            data-lpignore="true"
+                                            data-form-type="other"
                                             value={pickerName}
                                             onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                             onKeyDown={(e) => {
@@ -6508,6 +6533,12 @@ const App: React.FC = () => {
                                         <div className="relative w-full">
                                             <input
                                                 type="text"
+                                                name={`op-legacy-test-${pickerFieldId}`}
+                                                autoComplete="off"
+                                                autoCorrect="off"
+                                                spellCheck={false}
+                                                data-lpignore="true"
+                                                data-form-type="other"
                                                 value={pickerName}
                                                 onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                                 onKeyDown={(e) => {
@@ -6936,6 +6967,12 @@ const App: React.FC = () => {
                                             <div className="relative w-full">
                                         <input
                                             type="text"
+                                            name={`op-bulkpro-${pickerFieldId}`}
+                                            autoComplete="off"
+                                            autoCorrect="off"
+                                            spellCheck={false}
+                                            data-lpignore="true"
+                                            data-form-type="other"
                                             value={pickerName}
                                             onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                             placeholder="Masukkan nama picker"
@@ -7232,6 +7269,12 @@ const App: React.FC = () => {
                                     <div className="relative w-full">
                                         <input
                                             type="text"
+                                            name={`op-bulk-${pickerFieldId}`}
+                                            autoComplete="off"
+                                            autoCorrect="off"
+                                            spellCheck={false}
+                                            data-lpignore="true"
+                                            data-form-type="other"
                                             value={pickerName}
                                             onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                             onKeyDown={(e) => {
@@ -7787,13 +7830,19 @@ const App: React.FC = () => {
                             <div className="p-6">
                                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
                                     <div className="md:col-span-7">
-                                        <label htmlFor="picker-name-bulk-test" className="block text-[13px] font-medium text-[#171717] mb-2">
+                                        <label htmlFor={`op-bulktest-${pickerFieldId}`} className="block text-[13px] font-medium text-[#171717] mb-2">
                                             Nama picker / operator <span className="text-[#DC2626]">*</span>
                                         </label>
                                         <div className="relative">
                                             <input
-                                                id="picker-name-bulk-test"
+                                                id={`op-bulktest-${pickerFieldId}`}
+                                                name={`op-bulktest-${pickerFieldId}`}
                                                 type="text"
+                                                autoComplete="off"
+                                                autoCorrect="off"
+                                                spellCheck={false}
+                                                data-lpignore="true"
+                                                data-form-type="other"
                                                 value={pickerName}
                                                 onChange={(e) => setPickerName(e.target.value.toUpperCase())}
                                                 onKeyDown={(e) => {
