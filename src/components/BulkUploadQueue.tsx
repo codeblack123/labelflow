@@ -6,6 +6,7 @@ import { FiUploadCloud, FiPlus, FiTrash2, FiDownload, FiPlay, FiCheckCircle, FiA
 import { FaFilePdf, FaFileExcel } from 'react-icons/fa';
 import { ProcessStatus } from '../types';
 import { ensureWarehouseAndBackendReady } from '../utils/warehouseGuard';
+import { archiveBatchToR2 } from '../utils/r2Storage';
 
 interface BatchItem {
     id: string;
@@ -232,21 +233,51 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                         }
                     } : b));
 
-                    // Simpan ke history Supabase
-                    try {
-                        await supabase.from('label_process_history').insert([{
-                            excel_filename: excelFile.name,
-                            pdf_filenames: [batch.pdfFile.name],
-                            picker_name: batch.pickerName.trim(),
-                            matched_count: stats?.matched_count || 0,
-                            unmatched_excel_count: stats?.unmatched_excel_count || 0,
-                            unmatched_pdf_count: stats?.unmatched_pdf_count || 0,
-                            date_processed: new Date().toISOString(),
-                            tenant_id: user?.tenant_id || user?.username || 'unknown',
-                            warehouse_id: activeWarehouseId || null,
-                        }]);
-                    } catch (histErr) {
-                        console.warn('[QUEUE] History save failed:', histErr);
+                    // Simpan ke history Supabase & arsipkan 4 file ke Cloudflare R2
+                    const dbMode = localStorage.getItem('db_mode') || 'cloud';
+                    let historyId: string | null = null;
+                    if (dbMode === 'cloud') {
+                        try {
+                            const { data: histInserted, error: histError } = await supabase
+                                .from('label_process_history')
+                                .insert([{
+                                    excel_filename: stats?.excel_filename || excelFile.name,
+                                    pdf_filenames: stats?.pdf_filenames || [batch.pdfFile.name],
+                                    total_excel_awb: stats?.total_excel_awb || 0,
+                                    matched_count: stats?.matched_count || 0,
+                                    unmatched_excel_count: stats?.unmatched_excel_count || 0,
+                                    unmatched_pdf_count: stats?.unmatched_pdf_count || 0,
+                                    matched_awbs: stats?.matched_with_awb || stats?.matched_awbs || [],
+                                    unmatched_excel_awbs: stats?.unmatched_excel_awbs || [],
+                                    unmatched_pdf_awbs: stats?.unmatched_pdf_awbs || [],
+                                    all_excel_awbs: stats?.all_excel_awbs || [],
+                                    id_pesanan_to_awb: stats?.id_to_awb_mapping || {},
+                                    tenant_id: user?.tenant_id || user?.username || 'unknown',
+                                    username: user?.username || 'unknown',
+                                    created_at: new Date().toISOString(),
+                                }])
+                                .select('id')
+                                .single();
+                            if (!histError && histInserted?.id) {
+                                historyId = histInserted.id;
+                            } else if (histError) {
+                                console.warn('[QUEUE] History insert error:', histError.message);
+                            }
+                        } catch (histErr) {
+                            console.warn('[QUEUE] History save failed:', histErr);
+                        }
+
+                        if (historyId) {
+                            archiveBatchToR2({
+                                historyId,
+                                gudangId: activeWarehouseId,
+                                excelFile,
+                                pdfFiles: [batch.pdfFile],
+                                resultPdfBlob: blob,
+                                packingListContent: data.packing_list || null,
+                                user,
+                            });
+                        }
                     }
 
                     // Simpan processed items

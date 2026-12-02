@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "labelflow-r2-broker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "r2_buckets": [
+    {
+      "binding": "LABEL_BUCKET",
+      "bucket_name": "labelflow-history"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 19 * * *"]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://lcexnrzqtyrixpuvifxg.supabase.co",
+    "ALLOWED_ORIGINS": "https://pro-pulsar-476713-s9.web.app,https://pro-pulsar-476713-s9.firebaseapp.com"
+  }
+}

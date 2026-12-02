@@ -1,0 +1,15 @@
+{
+  "name": "labelflow-r2-broker",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "types": "wrangler types",
+    "check": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "wrangler": "^4.170.0"
+  }
+}

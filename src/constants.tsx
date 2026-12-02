@@ -20,6 +20,9 @@ export const API_CONFIG = { // Force HMR rebuild
   //   ? 'http://localhost:8000'  // Development (CMD/local)
   //   : 'https://web-production-24c99.up.railway.app',  // Production (deployed)
   PROCESS_LABELS_ENDPOINT: '/process-labels',
+  R2_BROKER_URL:
+    (import.meta as any).env?.VITE_R2_WORKER_URL ||
+    'https://labelflow-r2-broker.jgilbeth92.workers.dev',
 };
 
 export const ICONS = {

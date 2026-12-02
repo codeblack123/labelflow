@@ -19,7 +19,7 @@ import Toolkit from './components/Toolkit';
 import FolderErrorModal from './components/FolderErrorModal';
 import GlobalNotificationModal from './components/GlobalNotificationModal';
 import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLocal, getProcessedItemsByOrderIds, saveHistoryToLocal, deleteHistoryFromLocal, deleteProcessedItemsByExcelFile, deleteHistoryByExcelFile, deleteProcessedItemsByOrderIds } from './utils/db';
-import { saveUploadTesToFirebase } from './utils/firebaseUpload';
+import { archiveBatchToR2, loginR2Session, clearR2Session, deleteR2Batch } from './utils/r2Storage';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
 import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon } from 'lucide-react';
@@ -422,12 +422,16 @@ const App: React.FC = () => {
         };
         setUser(sessionData);
         localStorage.setItem('user_session', JSON.stringify(sessionData));
+        if (userData?.username && userData?.password) {
+            loginR2Session(userData.username, userData.password).catch(() => {});
+        }
         setViewState('app');
     };
 
     const handleLogout = () => {
         setUser(null);
         setActiveWarehouseId(null);
+        clearR2Session();
         localStorage.removeItem('user_session');
         localStorage.removeItem('active_gudang_id');
         applyTheme('Biru Tua'); // Reset theme on logout
@@ -1294,6 +1298,9 @@ const App: React.FC = () => {
                 }
                 await supabase.from('label_process_history').delete().eq('id', currentHistId);
                 await deleteHistoryFromLocal(currentHistId);
+                if (dbMode === 'cloud') {
+                    await deleteR2Batch({ historyId: currentHistId, gudangId: activeWarehouseId, excelFilename: excelName, user });
+                }
             } catch (directErr) {
                 console.warn('[UNDO] Direct cascade delete error:', directErr);
             }
@@ -1555,6 +1562,29 @@ const App: React.FC = () => {
         setIsLocked(false);  // Unlock
         setHistoryKey(prev => prev + 1);
         showToast('✓ Data berhasil direset. Silakan upload file baru.');
+    };
+
+    const archiveToCloudR2 = (params: {
+        historyId: string | null;
+        excelFile?: File | null;
+        pdfFiles?: File[];
+        resultPdfBlob?: Blob | null;
+        resultPdfBase64?: string | null;
+        packingListContent?: string | null;
+        label?: string;
+    }) => {
+        if (dbMode !== 'cloud' || !params.historyId) return;
+        archiveBatchToR2({
+            historyId: params.historyId,
+            gudangId: activeWarehouseId,
+            excelFile: params.excelFile,
+            pdfFiles: params.pdfFiles,
+            resultPdfBlob: params.resultPdfBlob,
+            resultPdfBase64: params.resultPdfBase64,
+            packingListContent: params.packingListContent,
+            user,
+            onStatus: (msg) => showToast(params.label ? `${msg} (${params.label})` : msg),
+        });
     };
 
     const saveToHistory = async (stats: any) => {
@@ -2127,6 +2157,13 @@ const App: React.FC = () => {
 
                 const historyId = await saveToHistory(data.stats);
                 await saveToProcessedItems(data.stats, activeExcel ? activeExcel.name : 'unknown');
+                archiveToCloudR2({
+                    historyId,
+                    excelFile: activeExcel,
+                    pdfFiles,
+                    resultPdfBlob: blob,
+                    packingListContent: data.packing_list || null,
+                });
 
                 // Start Undo Timer (120s)
                 if (historyId) {
@@ -2346,19 +2383,13 @@ const App: React.FC = () => {
                 }
                 
                 if (dbMode === 'cloud') {
-                    showToast('Mengunggah file ke Firebase (Upload Kembar)...');
-                    saveUploadTesToFirebase({
+                    archiveToCloudR2({
+                        historyId,
                         excelFile: activeExcel2,
                         pdfFiles: pdfFiles2,
-                        resultPdfBase64: data.pdf_base64,
+                        resultPdfBlob: blob,
                         packingListContent: data.packing_list || null,
-                        stats: data.stats,
-                        pickerName: pickerName.trim(),
-                        tenantId: user?.tenant_id || user?.username || 'unknown',
-                        historyId: historyId // PASS SUPABASE UUID
-                    }).then(success => {
-                        if (success) console.log('[FIREBASE] Upload Kembar success');
-                        else console.error('[FIREBASE] Upload Kembar failed');
+                        label: 'Upload Kembar',
                     });
                 }
                 
@@ -2409,6 +2440,9 @@ const App: React.FC = () => {
                 }
                 await supabase.from('label_process_history').delete().eq('id', currentHistId);
                 await deleteHistoryFromLocal(currentHistId);
+                if (dbMode === 'cloud') {
+                    await deleteR2Batch({ historyId: currentHistId, gudangId: activeWarehouseId, excelFilename: excelName, user });
+                }
             } catch (directErr) {
                 console.warn('[UNDO 2] Direct cascade delete error:', directErr);
             }
@@ -2949,6 +2983,14 @@ const App: React.FC = () => {
                 }
                 const historyId = await saveToHistory(stats);
                 await saveToProcessedItems(stats, activeBulkExcel.name);
+                archiveToCloudR2({
+                    historyId,
+                    excelFile: activeBulkExcel,
+                    pdfFiles: bulkPdfFiles,
+                    resultPdfBlob: blob,
+                    packingListContent: response.data.packing_list || null,
+                    label: 'Upload Massal',
+                });
 
                 // Start Undo Timer (120s)
                 if (historyId) {
@@ -3172,21 +3214,15 @@ const App: React.FC = () => {
                 const historyId = await saveToHistory(stats);
                 await saveToProcessedItems(stats, activeBulkTestExcel.name);
 
-                // FIREBASE UPLOAD: Save to Firebase for Upload Massal Tes
+                // CLOUDFLARE R2 UPLOAD: Save 4 files for Upload Massal Label
                 if (activeMenu === 'bulkUploadTes' && dbMode === 'cloud') {
-                    showToast('Mengunggah file ke Firebase (Upload Massal Label)...');
-                    saveUploadTesToFirebase({
+                    archiveToCloudR2({
+                        historyId,
                         excelFile: activeBulkTestExcel,
                         pdfFiles: bulkTestPdfFiles,
-                        resultPdfBase64: response.data.pdf_base64,
+                        resultPdfBlob: blob,
                         packingListContent: response.data.packing_list || null,
-                        stats: stats,
-                        pickerName: pickerName.trim(),
-                        tenantId: user?.tenant_id || user?.username || 'unknown',
-                        historyId: historyId // PASS SUPABASE UUID
-                    }).then((success) => {
-                        if (success) console.log('[FIREBASE] Upload Massal Label success');
-                        else console.error('[FIREBASE] Upload Massal Label failed');
+                        label: 'Upload Massal Label',
                     });
                 }
 
@@ -3307,6 +3343,9 @@ const App: React.FC = () => {
 
                 await supabase.from('label_process_history').delete().eq('id', currentHistId);
                 await deleteHistoryFromLocal(currentHistId);
+                if (dbMode === 'cloud') {
+                    await deleteR2Batch({ historyId: currentHistId, gudangId: activeWarehouseId, excelFilename: excelName, user });
+                }
             } catch (directErr) {
                 console.warn('[TEST UNDO] Direct cascade delete error:', directErr);
             }
@@ -3567,21 +3606,14 @@ const App: React.FC = () => {
                 const historyId = await saveToHistory(data.stats);
                 await saveToProcessedItems(data.stats, activeTestExcel ? activeTestExcel.name : 'unknown');
 
-                // FIREBASE UPLOAD: Save to Firebase for Upload Tes
+                // CLOUDFLARE R2 UPLOAD: Save 4 files for Upload Label
                 if (dbMode === 'cloud') {
-                    showToast('Mengunggah file ke Firebase...');
-                    saveUploadTesToFirebase({
+                    archiveToCloudR2({
+                        historyId,
                         excelFile: activeTestExcel,
                         pdfFiles: testPdfFiles,
-                        resultPdfBase64: data.pdf_base64,
+                        resultPdfBlob: blob,
                         packingListContent: data.packing_list || null,
-                        stats: data.stats,
-                        pickerName: pickerName.trim(),
-                        tenantId: user?.tenant_id || user?.username || 'unknown',
-                        historyId: historyId // PASS SUPABASE UUID
-                    }).then(success => {
-                        if (success) console.log('[FIREBASE] Upload Label success');
-                        else console.error('[FIREBASE] Upload Label failed');
                     });
                 }
 
@@ -3870,6 +3902,14 @@ const App: React.FC = () => {
 
                 const historyId = await saveToHistory(stats);
                 await saveToProcessedItems(stats, activeFlexExcel.name);
+                archiveToCloudR2({
+                    historyId,
+                    excelFile: activeFlexExcel,
+                    pdfFiles: flexPdfFiles,
+                    resultPdfBlob: blob,
+                    packingListContent: response.data.packing_list || null,
+                    label: 'Upload Flex',
+                });
 
                 if (historyId) {
                     setLastHistoryId(historyId);

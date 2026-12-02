@@ -25,6 +25,23 @@ import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { deleteHistoryFromLocal, deleteProcessedItemsByExcelFile } from '../utils/db';
 import { supabase } from '../supabaseClient';
+import { getR2DownloadLinks, deleteR2Batch } from '../utils/r2Storage';
+
+const RETENTION_DAYS = 90;
+
+function getRetentionCutoffDate(): Date {
+    const d = new Date();
+    d.setDate(d.getDate() - RETENTION_DAYS);
+    return d;
+}
+
+function getRetentionMinDateStr(): string {
+    const d = getRetentionCutoffDate();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
 
 interface HistoryRecord {
     id: string;
@@ -39,11 +56,16 @@ interface HistoryRecord {
     unmatched_excel_awbs?: any[];
     unmatched_pdf_awbs?: any[];
     username?: string;
+    r2_files?: {
+        manifest_key?: string;
+        gudang_id?: string;
+        batch_date?: string;
+    } | null;
 }
 
 const HISTORY_SUMMARY_COLS =
     'id, created_at, excel_filename, pdf_filenames, total_excel_awb, matched_count, unmatched_excel_count, unmatched_pdf_count, username';
-const HISTORY_CACHE_PREFIX = 'order_history_cache_v1_';
+const HISTORY_CACHE_PREFIX = 'order_history_cache_v2_90d_';
 
 function readHistoryCache(key: string) {
     try {
@@ -195,7 +217,21 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
         setDeleteLoading(true);
         try {
-            // 1. Delete via Backend API (Full Cleanup: DB + Files + Cascading)
+            const dbMode = localStorage.getItem('db_mode') || 'cloud';
+
+            // 1. Delete archived files from Cloudflare R2
+            if (dbMode === 'cloud') {
+                await deleteR2Batch({
+                    historyId: record.id,
+                    gudangId: record.r2_files?.gudang_id || activeWarehouseId,
+                    batchDate: record.r2_files?.batch_date || record.created_at,
+                    excelFilename: record.excel_filename,
+                    pdfFilenames: record.pdf_filenames,
+                    user,
+                });
+            }
+
+            // 2. Delete via Backend API (Full Cleanup: DB + Files + Cascading)
             await axios.delete(`${API_CONFIG.BASE_URL}/history/${record.id}`);
 
             // 2. Delete from Local DB (Always)
@@ -232,50 +268,16 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         try {
             const dbMode = localStorage.getItem('db_mode') || 'cloud';
 
-            // 1. Delete from Cloud (Firebase) if in cloud mode
+            // 1. Delete from Cloud (Cloudflare R2 + Supabase) if in cloud mode
             if (dbMode === 'cloud') {
-                try {
-                    // Import Firebase modules dynamically
-                    const { doc, deleteDoc, getDoc } = await import('firebase/firestore');
-                    const { ref, deleteObject } = await import('firebase/storage');
-                    const { db, storage } = await import('../firebaseClient');
-                    
-                    // Fetch the document first to get the URLs
-                    const docRef = doc(db, 'upload_tes_history', record.id);
-                    const docSnap = await getDoc(docRef);
-                    
-                    if (docSnap.exists()) {
-                        const data = docSnap.data();
-                        
-                        // Helper to safely delete a file from Storage
-                        const deleteFileSafely = async (url: string) => {
-                            if (!url) return;
-                            try {
-                                const fileRef = ref(storage, url);
-                                await deleteObject(fileRef);
-                            } catch (err) {
-                                console.warn('Failed to delete file from Storage:', err);
-                            }
-                        };
-
-                        // Delete associated files
-                        if (data.excel_url) await deleteFileSafely(data.excel_url);
-                        if (data.result_pdf_url) await deleteFileSafely(data.result_pdf_url);
-                        if (data.packing_list_url) await deleteFileSafely(data.packing_list_url);
-                        if (data.original_pdf_urls && Array.isArray(data.original_pdf_urls)) {
-                            for (const url of data.original_pdf_urls) {
-                                await deleteFileSafely(url);
-                            }
-                        }
-                    }
-                    
-                    // Delete the Firestore document
-                    await deleteDoc(docRef);
-                } catch (cloudErr: any) {
-                    // Suppress noisy error in console, just warn since it's expected with strict rules
-                    console.warn('[FIREBASE] Failed to delete file/record:', cloudErr.message);
-                    // We REMOVED the "return;" here so it falls through and deletes from Supabase!
-                }
+                await deleteR2Batch({
+                    historyId: record.id,
+                    gudangId: record.r2_files?.gudang_id || activeWarehouseId,
+                    batchDate: record.r2_files?.batch_date || record.created_at,
+                    excelFilename: record.excel_filename,
+                    pdfFilenames: record.pdf_filenames,
+                    user,
+                });
             }
 
             // 2. Delete from Supabase (Backend API)
@@ -379,7 +381,11 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                     try {
                         const { data, error } = await supabase.rpc('search_label_history', { keyword: debouncedQuery });
                         if (!error && data) {
-                            if (!cancelled) { setHistory(data); setTotalRecords(data.length); }
+                            const cutoffMs = getRetentionCutoffDate().getTime();
+                            const recentRows = (data as HistoryRecord[]).filter(
+                                (row) => !row.created_at || new Date(row.created_at).getTime() >= cutoffMs
+                            );
+                            if (!cancelled) { setHistory(recentRows); setTotalRecords(recentRows.length); }
                             return;
                         }
                         if (error) console.warn('⚠️ RPC failed:', error.message);
@@ -409,6 +415,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                         query = query.eq('tenant_id', activeTenantId);
                     }
                 }
+
+                // Enforce 90-day (3-month) retention boundary
+                const retentionCutoffIso = getRetentionCutoffDate().toISOString();
+                query = query.gte('created_at', retentionCutoffIso);
 
                 // Date filter — WIB (UTC+7)
                 if (selectedDate) {
@@ -625,64 +635,25 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
     const handleDownload = async (type: 'excel' | 'pdf-original' | 'pdf-result' | 'packing-list', record: HistoryRecord) => {
         try {
-            // FIREBASE OVERRIDE FOR CLOUD MODE
+            // 1. CLOUDFLARE R2 SIGNED DOWNLOAD (Primary in Cloud Mode)
             const dbMode = localStorage.getItem('db_mode') || 'cloud';
             if (dbMode === 'cloud') {
-                try {
-                    const { ref, getDownloadURL } = await import('firebase/storage');
-                    const { storage, db } = await import('../firebaseClient');
-                    const { doc, getDoc } = await import('firebase/firestore');
-
-                    // 1. DIRECT STORAGE FETCH (FAST & NO FIRESTORE PERMISSION ERRORS)
-                    let directPath = '';
-                    if (type === 'excel') directPath = `upload_tes/${record.id}/excel_original/${record.excel_filename}`;
-                    if (type === 'pdf-original' && record.pdf_filenames && record.pdf_filenames.length > 0) {
-                        directPath = `upload_tes/${record.id}/pdf_original/${record.pdf_filenames[0]}`;
-                    }
-                    if (type === 'pdf-result') directPath = `upload_tes/${record.id}/pdf_hasil/Labels_Custom_Gabungan.pdf`;
-                    if (type === 'packing-list') directPath = `upload_tes/${record.id}/packing_list/packing_list.csv`;
-
-                    if (directPath) {
-                        try {
-                            const fileRef = ref(storage, directPath);
-                            const url = await getDownloadURL(fileRef);
-                            window.open(url, '_blank');
-                            return; // Success!
-                        } catch (directErr) {
-                            console.warn('File not found via direct ID path, falling back to Firestore metadata...');
-                        }
-                    }
-
-                    // 2. FALLBACK TO FIRESTORE (For older uploads that used timestamp)
-                    const docRef = doc(db, 'upload_tes_history', record.id);
-                    const snap = await getDoc(docRef);
-                    
-                    if (snap.exists()) {
-                        const data = snap.data();
-                        let fileUrl = null;
-                        if (type === 'excel') fileUrl = data.excel_url;
-                        if (type === 'pdf-original') {
-                            if (data.original_pdf_urls && data.original_pdf_urls.length > 0) {
-                                fileUrl = data.original_pdf_urls[0];
-                                if (data.original_pdf_urls.length > 1) {
-                                    data.original_pdf_urls.slice(1).forEach((u: string) => window.open(u, '_blank'));
-                                }
-                            }
-                        }
-                        if (type === 'pdf-result') fileUrl = data.result_pdf_url;
-                        if (type === 'packing-list') fileUrl = data.packing_list_url;
-
-                        if (fileUrl) {
-                            window.open(fileUrl, '_blank');
-                            return; // Download handled via Firebase URL
-                        }
-                    }
-                } catch (fbErr) {
-                    console.error('Error fetching download link from Firestore:', fbErr);
+                const links = await getR2DownloadLinks({
+                    historyId: record.id,
+                    gudangId: record.r2_files?.gudang_id || activeWarehouseId,
+                    batchDate: record.r2_files?.batch_date || record.created_at,
+                    type,
+                    excelFilename: record.excel_filename,
+                    pdfFilenames: record.pdf_filenames,
+                    user,
+                });
+                if (links.length > 0) {
+                    links.forEach((item) => window.open(item.url, '_blank'));
+                    return;
                 }
             }
 
-            // FALLBACK TO BACKEND
+            // 2. FALLBACK TO LOCAL BACKEND
             let url = `${API_CONFIG.BASE_URL}/download-backup?type=${type}&date=${record.created_at}&excel=${encodeURIComponent(record.excel_filename)}`;
 
             if (type === 'packing-list') {
@@ -704,7 +675,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             window.open(url, '_blank');
         } catch (error) {
             console.error('Download error:', error);
-            alert('Gagal mendownload file. Kemungkinan file backup sudah dihapus (lebih dari 7 hari).');
+            alert('Gagal mendownload file. Kemungkinan file arsip belum terunggah atau sudah melewati masa simpan 90 hari.');
         }
     };
 
@@ -1175,7 +1146,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                     <p className="mt-1 text-[14px] text-[#525252]">
                         {selectedDate
                             ? `Arsip pengolahan label pada ${new Date(selectedDate).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}`
-                            : 'Cari riwayat batch berdasarkan file Excel, PDF, AWB resi, atau tanggal untuk mengunduh ulang file'}
+                            : 'Menampilkan riwayat 3 bulan terakhir (otomatis terhapus setelah 90 hari)'}
                     </p>
                 </div>
 
@@ -1294,6 +1265,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             <input
                                 id="date-picker-history"
                                 type="date"
+                                min={getRetentionMinDateStr()}
                                 value={selectedDate}
                                 onChange={(e) => {
                                     setSelectedDate(e.target.value);
