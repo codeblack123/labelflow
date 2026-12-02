@@ -26,6 +26,6 @@
   },
   "vars": {
     "SUPABASE_URL": "https://lcexnrzqtyrixpuvifxg.supabase.co",
-    "ALLOWED_ORIGINS": "https://pro-pulsar-476713-s9.web.app,https://pro-pulsar-476713-s9.firebaseapp.com"
+    "ALLOWED_ORIGINS": "https://pro-pulsar-476713-s9.web.app,https://pro-pulsar-476713-s9.firebaseapp.com,https://kalindoflow.my.id,https://www.kalindoflow.my.id,https://kalindosby.my.id,https://www.kalindosby.my.id,https://kalindoapp.my.id,https://www.kalindoapp.my.id,https://kalindosukses-scanpl.my.id,https://www.kalindosukses-scanpl.my.id,https://kalindosukses-gudang5.my.id,https://www.kalindosukses-gudang5.my.id"
   }
 }

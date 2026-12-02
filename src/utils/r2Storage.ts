@@ -123,7 +123,21 @@ export async function ensureR2Session(user?: { username?: string } | null): Prom
         clearR2Session();
     }
 
-    // Exchange saved remember_me credentials if available for seamless upgrade
+    // 1. Exchange existing user_session credentials if present (works even without logout/relogin)
+    try {
+        const userSessionRaw = localStorage.getItem('user_session');
+        if (userSessionRaw) {
+            const sess = JSON.parse(userSessionRaw) as { username?: string; password?: string };
+            if (sess?.username && sess?.password) {
+                const token = await loginR2Session(sess.username, sess.password);
+                if (token) return token;
+            }
+        }
+    } catch {
+        // Ignore parse errors
+    }
+
+    // 2. Exchange saved remember_me credentials if available
     try {
         const savedCredsRaw = localStorage.getItem('remember_me_creds');
         if (savedCredsRaw) {
@@ -293,7 +307,11 @@ export async function archiveBatchToR2(input: R2ArchiveInput): Promise<boolean> 
     const token = await ensureR2Session(input.user);
     const gudangId = resolveEffectiveGudangId(input.gudangId, input.user);
     if (!token || !gudangId) {
-        console.warn('[R2] Sesi R2 atau gudang_id belum tersedia — silakan login ulang untuk mengaktifkan arsip R2.');
+        const reason = !token
+            ? 'Sesi R2 belum aktif (silakan logout & login ulang 1×)'
+            : 'Gudang aktif belum terpilih';
+        console.warn(`[R2] ${reason}`);
+        input.onStatus?.(`⚠️ Arsip R2 dilewati: ${reason}`);
         return false;
     }
 
