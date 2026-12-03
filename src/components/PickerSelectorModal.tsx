@@ -472,6 +472,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 <span>{resettingShift === shiftKey ? 'Mereset…' : 'Reset 0x'}</span>
               </button>
             )}
+            {!activeLockedShift && (
+              <span className="text-[11px] font-medium text-[#dc2626] dark:text-[#f87171] animate-pulse whitespace-nowrap select-none">
+                Pilih salah satu shift, klik →
+              </span>
+            )}
             <button
               type="button"
               onClick={() => handleSetLockedShift(isShiftLocked ? null : shiftKey)}
