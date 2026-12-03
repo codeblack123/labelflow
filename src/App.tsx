@@ -2125,22 +2125,23 @@ const App: React.FC = () => {
         const isOverridden = manualOverrideForBatchRef.current || isManualPickerMode;
 
         const placeholderText = isManualPickerMode
-            ? 'Ketik nama picker manual...'
+            ? 'Ketik nama picker'
             : lockedShift
-            ? (isAutoAssigningPicker ? 'Memuat picker otomatis...' : 'Otomatis dari shift terkunci')
-            : "Pilih kunci shift di 'Pilih Picker' atau klik pensil";
+            ? (isAutoAssigningPicker ? 'Memuat picker otomatis…' : 'Belum ada picker tersedia')
+            : 'Pilih shift atau klik Manual';
 
         const labelSizeClass = variant === 'card'
-            ? 'block text-xs font-black text-slate-800 uppercase tracking-wider'
+            ? 'block text-[13px] font-medium text-[#171717]'
             : 'block text-[13px] font-medium text-[#171717]';
 
-        const inputHeightClass = variant === 'card'
-            ? 'h-12 rounded-2xl border-2 text-sm font-extrabold'
-            : 'h-11 rounded-lg border text-[14px] font-medium';
+        const boxHeightClass = variant === 'card' ? 'h-12' : 'h-11';
+        const boxRadiusClass = variant === 'card' ? 'rounded-xl' : 'rounded-lg';
 
-        const buttonHeightClass = variant === 'card'
-            ? 'h-12 px-4 rounded-2xl text-xs font-semibold'
-            : 'h-11 px-3.5 rounded-lg text-[13px] font-medium';
+        const shiftSummaryLabel = lockedShift
+            ? `${getShiftLabel(lockedShift)}${isMatchedMeta ? ` · ${selectedPickerMeta.assignCount}x` : ''}`
+            : isMatchedMeta
+            ? `${selectedPickerMeta.shiftLabel} · ${selectedPickerMeta.assignCount}x`
+            : 'Belum kunci shift';
 
         return (
             <div>
@@ -2148,47 +2149,52 @@ const App: React.FC = () => {
                     <label htmlFor={inputId} className={labelSizeClass}>
                         Nama picker / operator <span className="text-[#DC2626]">*</span>
                     </label>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                        {isMatchedMeta && (
-                            <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                                {selectedPickerMeta.shiftLabel} · {selectedPickerMeta.assignCount}x
-                            </span>
-                        )}
-                        <button
-                            type="button"
-                            onClick={() => setIsPickerModalOpen(true)}
-                            title={lockedShift ? 'Klik untuk mengganti shift yang dikunci' : 'Klik untuk mengunci shift picker pada PC ini'}
-                            className={`text-[11px] font-medium px-2 py-0.5 rounded-full border inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                lockedShift
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                            }`}
-                        >
-                            <Lock size={10} strokeWidth={2} aria-hidden="true" />
-                            <span>{lockedShift ? getShiftLabel(lockedShift) : 'Belum Kunci Shift'}</span>
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setIsPickerModalOpen(true)}
+                        title="Klik untuk memilih atau mengganti kunci shift pada PC ini"
+                        className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded-md border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
+                            lockedShift
+                                ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/12 hover:bg-[#E4E4E7]'
+                                : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                        }`}
+                    >
+                        <Lock size={11} strokeWidth={1.75} className="text-[#525252]" aria-hidden="true" />
+                        <span>{shiftSummaryLabel}</span>
+                    </button>
                 </div>
+
                 <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                        <span
-                            aria-hidden="true"
-                            className={`absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
-                                isManualPickerMode ? 'text-blue-600' : 'text-[#737373]'
+                    <div
+                        className={`flex-1 flex items-center ${boxHeightClass} ${boxRadiusClass} overflow-hidden transition-colors duration-150 ${
+                            isManualPickerMode
+                                ? 'bg-white border-2 border-[#171717]'
+                                : 'bg-[#F4F4F5] border border-dashed border-[#171717]/25'
+                        }`}
+                    >
+                        {/* Kap status kiri: membedakan tegas Terkunci vs Edit Manual */}
+                        <div
+                            className={`h-full px-3 inline-flex items-center gap-1.5 text-[11px] font-['IBM_Plex_Mono',monospace] font-medium shrink-0 select-none border-r ${
+                                isManualPickerMode
+                                    ? 'bg-[#171717] text-white border-[#171717]'
+                                    : 'bg-[#E9E9EC] text-[#525252] border-[#171717]/12'
                             }`}
                         >
                             {isManualPickerMode ? (
-                                <Pencil size={14} strokeWidth={1.75} />
+                                <Pencil size={12} strokeWidth={1.75} aria-hidden="true" />
                             ) : (
-                                <Lock size={14} strokeWidth={1.75} />
+                                <Lock size={12} strokeWidth={1.75} aria-hidden="true" />
                             )}
-                        </span>
+                            <span>{isManualPickerMode ? 'Manual' : 'Terkunci'}</span>
+                        </div>
+
                         <input
                             ref={pickerInputRef}
                             id={inputId}
                             name={inputName}
                             type="text"
                             readOnly={!isManualPickerMode}
+                            tabIndex={isManualPickerMode ? 0 : -1}
                             autoComplete="off"
                             autoCorrect="off"
                             spellCheck={false}
@@ -2210,14 +2216,16 @@ const App: React.FC = () => {
                                 }
                             }}
                             placeholder={placeholderText}
-                            className={`w-full ${inputHeightClass} pl-9 pr-20 transition-colors duration-150 outline-none ${
+                            className={`flex-1 min-w-0 h-full px-3 bg-transparent outline-none text-[14px] font-medium placeholder:text-[#737373] placeholder:font-normal ${
                                 isManualPickerMode
-                                    ? 'bg-white border-blue-600 ring-2 ring-blue-600/15 text-[#171717] placeholder:text-[#737373] placeholder:font-normal'
-                                    : 'bg-[#F4F4F5] border-[#171717]/15 text-[#171717] placeholder:text-[#737373] placeholder:font-normal cursor-default select-none'
+                                    ? 'text-[#171717]'
+                                    : 'text-[#171717] pointer-events-none select-none'
                             }`}
                             required
                         />
-                        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+
+                        {/* Aksi kanan di dalam bar */}
+                        <div className="flex items-center gap-1 pr-1.5 shrink-0">
                             {isManualPickerMode ? (
                                 <>
                                     {pickerName && (
@@ -2235,10 +2243,11 @@ const App: React.FC = () => {
                                         type="button"
                                         onClick={lockPickerToAutoMode}
                                         aria-label="Kunci kembali ke mode otomatis"
-                                        title={lockedShift ? 'Kunci & kembali otomatis' : 'Kunci input'}
-                                        className="w-7 h-7 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 grid place-items-center transition-colors duration-150 cursor-pointer"
+                                        title={lockedShift ? 'Kunci dan kembali ke picker otomatis' : 'Kunci input'}
+                                        className="h-7 px-2.5 rounded-md bg-[#F4F4F5] hover:bg-[#E4E4E7] border border-[#171717]/12 text-[11px] font-medium text-[#171717] inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer"
                                     >
-                                        <Lock size={13} strokeWidth={2} aria-hidden="true" />
+                                        <Lock size={12} strokeWidth={1.75} aria-hidden="true" />
+                                        <span>Kunci</span>
                                     </button>
                                 </>
                             ) : (
@@ -2247,41 +2256,44 @@ const App: React.FC = () => {
                                         <button
                                             type="button"
                                             onClick={lockPickerToAutoMode}
-                                            aria-label="Kembalikan ke picker otomatis shift terkunci"
+                                            aria-label="Kembalikan ke picker otomatis"
                                             title="Kembali ke otomatis shift terkunci"
-                                            className="w-7 h-7 rounded-md text-amber-700 hover:bg-amber-50 grid place-items-center transition-colors duration-150 cursor-pointer"
+                                            className="w-7 h-7 rounded-md text-[#525252] hover:text-[#171717] hover:bg-white border border-transparent hover:border-[#171717]/12 grid place-items-center transition-colors duration-150 cursor-pointer"
                                         >
-                                            <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                                            <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />
                                         </button>
                                     )}
                                     <button
                                         type="button"
                                         onClick={enableManualPickerMode}
                                         aria-label="Edit manual nama picker"
-                                        title="Edit manual nama picker (kembali terkunci setelah batch selesai)"
-                                        className="w-7 h-7 rounded-md text-[#525252] hover:text-[#171717] hover:bg-white border border-transparent hover:border-[#171717]/15 grid place-items-center transition-colors duration-150 cursor-pointer"
+                                        title="Buka kunci sementara untuk edit manual"
+                                        className="h-7 px-2.5 rounded-md bg-white hover:bg-[#FAFAFA] border border-[#171717]/15 text-[11px] font-medium text-[#525252] hover:text-[#171717] inline-flex items-center gap-1 transition-colors duration-150 shadow-[0_1px_1px_rgba(0,0,0,0.04)] cursor-pointer"
                                     >
-                                        <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+                                        <Pencil size={12} strokeWidth={1.5} aria-hidden="true" />
+                                        <span>Manual</span>
                                     </button>
                                 </>
                             )}
                         </div>
                     </div>
+
                     <button
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
-                        className={`${buttonHeightClass} border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 inline-flex items-center gap-1.5 transition-colors flex-shrink-0 cursor-pointer`}
+                        className={`${boxHeightClass} px-3.5 ${boxRadiusClass} border border-[#171717]/15 bg-white hover:bg-[#FAFAFA] hover:border-[#171717]/30 text-[#171717] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0 cursor-pointer`}
                     >
-                        <Users size={15} strokeWidth={1.75} aria-hidden="true" />
+                        <Users size={15} strokeWidth={1.5} className="text-[#525252]" aria-hidden="true" />
                         <span>Pilih Picker</span>
                     </button>
                 </div>
-                <p className="mt-1.5 text-[11px] text-[#737373]">
+
+                <p className="mt-1.5 text-[12px] text-[#737373]">
                     {isManualPickerMode
-                        ? 'Mode edit manual aktif untuk batch ini. Akan otomatis terkunci lagi setelah selesai proses.'
+                        ? 'Mode edit manual aktif untuk batch ini · kembali terkunci setelah selesai'
                         : lockedShift
-                        ? `Terkunci otomatis (${getShiftLabel(lockedShift)}). Klik ikon pensil jika ingin mengetik manual.`
-                        : 'Input terkunci default. Klik Pilih Picker untuk mengunci shift otomatis, atau klik pensil untuk ketik manual.'}
+                        ? `Otomatis merata dari ${getShiftLabel(lockedShift)}`
+                        : 'Klik Pilih Picker untuk kunci shift atau klik Manual untuk ketik sendiri'}
                 </p>
             </div>
         );
@@ -5875,7 +5887,7 @@ const App: React.FC = () => {
                                             })}
                                         </div>
 
-                                        <div className="md:col-span-5 md:mt-[27px]">
+                                        <div className="md:col-span-5 md:mt-7">
                                             <button
                                                 id="btn-process-test"
                                                 type="button"
@@ -8026,7 +8038,7 @@ const App: React.FC = () => {
                                         })}
                                     </div>
 
-                                    <div className="md:col-span-5 md:mt-[27px]">
+                                    <div className="md:col-span-5 md:mt-7">
                                         {(() => {
                                             const pdfNames = bulkTestPdfFiles.map(f => f.name);
                                             const hasDuplicates = pdfNames.length !== new Set(pdfNames).size;

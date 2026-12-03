@@ -76,7 +76,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setSearch('');
+      return;
+    }
+    setSearch('');
     setInternalLockedShift(getLockedShift());
     setPersistedExcluded(getExcludedPickers());
     loadPickers(false);
