@@ -1963,7 +1963,7 @@ const App: React.FC = () => {
         setIsAutoAssigningPicker(true);
         try {
             const res = await fetchActivePickersWithScores();
-            const next = getLeastAssignedPicker(res.pickers, undefined, targetShift);
+            const next = getLeastAssignedPicker(res.pickers, res.excludedNames, targetShift);
             if (!manualOverrideForBatchRef.current) {
                 if (next) {
                     setPickerName(next.staffName);
@@ -4561,6 +4561,7 @@ const App: React.FC = () => {
                 currentPickerName={pickerName}
                 lockedShift={lockedShift}
                 onLockShiftChange={handleLockedShiftChange}
+                userLabel={user?.full_name || user?.username}
             />
             <GlobalNotificationModal />
 
@@ -8871,6 +8872,7 @@ const App: React.FC = () => {
                 currentPickerName={pickerName}
                 lockedShift={lockedShift}
                 onLockShiftChange={handleLockedShiftChange}
+                userLabel={user?.full_name || user?.username}
             />
             <GlobalNotificationModal />
             {renderToastContent()}

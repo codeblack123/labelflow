@@ -108,3 +108,33 @@ BEGIN
 EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;
+
+-- 5. Tabel pengecualian picker harian UNIVERSAL antar semua PC/admin (reset otomatis ganti hari)
+CREATE TABLE IF NOT EXISTS public.picker_daily_exclusions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  work_date text NOT NULL,            -- Format: YYYY-MM-DD (WIB / Asia/Jakarta)
+  shift_key text,                     -- 'akmal' | 'rian' | null
+  staff_name text NOT NULL,           -- Nama picker uppercase
+  excluded_by text,                   -- Identitas PC/admin yang mengecualikan
+  excluded_at timestamptz DEFAULT now(),
+  UNIQUE (work_date, staff_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_picker_daily_exclusions_work_date
+  ON public.picker_daily_exclusions (work_date);
+
+ALTER TABLE public.picker_daily_exclusions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow all on picker_daily_exclusions" ON public.picker_daily_exclusions;
+CREATE POLICY "Allow all on picker_daily_exclusions"
+  ON public.picker_daily_exclusions
+  FOR ALL
+  USING (true)
+  WITH CHECK (true);
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.picker_daily_exclusions;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;

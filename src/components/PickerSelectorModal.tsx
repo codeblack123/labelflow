@@ -35,6 +35,7 @@ interface PickerSelectorModalProps {
   excludeNames?: Set<string>;
   lockedShift?: LockedShift;
   onLockShiftChange?: (shift: LockedShift) => void;
+  userLabel?: string | null;
 }
 
 export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
@@ -45,6 +46,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   excludeNames,
   lockedShift: controlledLockedShift,
   onLockShiftChange,
+  userLabel,
 }) => {
   const [data, setData] = useState<FetchActivePickersResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -69,7 +71,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     try {
       const res = await fetchActivePickersWithScores();
       setData(res);
-      setPersistedExcluded(getExcludedPickers(res.today.workDate));
+      setPersistedExcluded(new Set(res.excludedNames));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -145,14 +147,21 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     [data, combinedExcluded, activeLockedShift]
   );
 
-  const handleToggleExclude = (staffName: string) => {
-    const res = toggleExcludedPicker(staffName, data?.today.workDate);
+  const handleToggleExclude = async (picker: ActivePickerItem) => {
+    const res = await toggleExcludedPicker(
+      picker.staffName,
+      picker.shiftKey,
+      userLabel,
+      data?.today.workDate
+    );
     setPersistedExcluded(new Set(res.all));
+    await loadPickers(true);
   };
 
-  const handleRestoreAllExcluded = () => {
-    clearExcludedPickers(data?.today.workDate);
+  const handleRestoreAllExcluded = async () => {
+    await clearExcludedPickers(data?.today.workDate);
     setPersistedExcluded(new Set());
+    await loadPickers(true);
   };
 
   if (!isOpen) return null;
@@ -299,9 +308,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleToggleExclude(picker.staffName);
+                              void handleToggleExclude(picker);
                             }}
-                            title="Kecualikan dari pembagian otomatis hari ini"
+                            title="Kecualikan secara universal hari ini (berlaku untuk semua PC admin)"
                             aria-label={`Kecualikan ${picker.staffName}`}
                             className="h-8 px-2.5 rounded-md border border-[#171717]/10 dark:border-white/[0.08] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#dc2626] dark:hover:text-[#e5484d] hover:border-[#dc2626]/30 dark:hover:border-[#e5484d]/30 hover:bg-[#fef2f2] dark:hover:bg-[#e5484d]/10 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
                           >
@@ -323,24 +332,33 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                     <span className="tabular-nums">{excludedItems.length}</span>
                   </div>
                   <div className="divide-y divide-[#171717]/[0.05] dark:divide-white/[0.05]">
-                    {excludedItems.map((picker) => (
+                    {excludedItems.map((picker) => {
+                      const excludedMeta = data?.excludedMeta?.[picker.staffName];
+                      return (
                       <div
                         key={`excluded-${picker.shiftKey}-${picker.staffName}`}
                         className="min-h-[44px] px-4 py-2 flex items-center justify-between gap-3"
                       >
-                        <div className="min-w-0 flex items-center gap-2">
-                          <span className="text-sm text-[#737373] dark:text-[#85858b] line-through truncate">
-                            {picker.staffName}
-                          </span>
-                          <span className="text-xs text-[#737373] dark:text-[#85858b] tabular-nums">
-                            {picker.assignCount}x
-                          </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm text-[#737373] dark:text-[#85858b] line-through truncate">
+                              {picker.staffName}
+                            </span>
+                            <span className="text-xs text-[#737373] dark:text-[#85858b] tabular-nums">
+                              {picker.assignCount}x
+                            </span>
+                          </div>
+                          {excludedMeta?.excludedBy && (
+                            <p className="text-[11px] text-[#737373] dark:text-[#85858b] truncate">
+                              Dikecualikan oleh {excludedMeta.excludedBy}
+                            </p>
+                          )}
                         </div>
 
                         <button
                           type="button"
-                          onClick={() => handleToggleExclude(picker.staffName)}
-                          title="Aktifkan kembali untuk pembagian otomatis"
+                          onClick={() => void handleToggleExclude(picker)}
+                          title="Aktifkan kembali untuk semua PC hari ini"
                           aria-label={`Pulihkan ${picker.staffName}`}
                           className="h-8 px-2.5 rounded-md border border-[#171717]/12 dark:border-white/[0.1] bg-white dark:bg-[#232325] text-xs font-medium text-[#171717] dark:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.08] inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0 cursor-pointer"
                         >
@@ -348,7 +366,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                           <span>Pulihkan</span>
                         </button>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -494,7 +513,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               </button>
             )}
             <span className="text-xs text-[#737373] dark:text-[#85858b]">
-              Pengaturan lokal khusus PC ini
+              Fokus shift khusus PC ini · Pengecualian berlaku untuk semua PC hari ini
             </span>
           </div>
         </div>
@@ -561,13 +580,15 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           </div>
         )}
 
-        {data && !data.error && !data.claimsTableReady && (
+        {data && !data.error && (!data.claimsTableReady || !data.exclusionsTableReady) && (
           <div className="mx-6 mt-3 p-3 rounded-lg bg-[#fffbeb] dark:bg-amber-500/10 border border-[#fde68a] dark:border-amber-500/25 text-xs text-[#92400e] dark:text-amber-300 flex items-start gap-2 shrink-0">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
             <span>
-              Tabel <code>picker_daily_claims</code> belum dibuat di Supabase VPS. Jalankan{' '}
-              <code>create_picker_daily_claims_table.sql</code> di SQL Editor VPS agar hitungan
-              giliran dan kunci antar PC aktif.
+              {!data.claimsTableReady
+                ? 'Tabel picker_daily_claims & picker_daily_exclusions belum lengkap di Supabase VPS.'
+                : 'Tabel picker_daily_exclusions belum dibuat di Supabase VPS (pengecualian sementara hanya lokal PC ini).'}{' '}
+              Jalankan file <code>create_picker_daily_claims_table.sql</code> di SQL Editor VPS agar
+              sinkron universal antar semua PC.
             </span>
           </div>
         )}

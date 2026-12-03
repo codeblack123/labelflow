@@ -18,6 +18,7 @@ import {
     getLockedShift,
     getShiftLabel,
     setLockedShift,
+    subscribePickerUpdates,
 } from '../services/pickerScheduleService';
 import { Lock, Pencil, Sparkles, Users } from 'lucide-react';
 
@@ -78,7 +79,19 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
         };
         window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
         window.addEventListener('excludedpickerschange', onExcludedPickersEvent);
+        const unsubRealtime = subscribePickerUpdates(() => {
+            void fetchActivePickersWithScores().then((res) => {
+                setBatches(prev =>
+                    prev.map(b =>
+                        b.status === 'idle' && !b.isManual && b.pickerName && res.excludedNames.has(b.pickerName.trim().toUpperCase())
+                            ? { ...b, pickerName: '', pickerMeta: null }
+                            : b
+                    )
+                );
+            });
+        });
         return () => {
+            unsubRealtime();
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
             window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);
         };
@@ -132,7 +145,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
         if (currentShiftLock) {
             try {
                 const res = await fetchActivePickersWithScores();
-                const excludedSet = getExcludedPickers(res.today.workDate);
+                const excludedSet = res.excludedNames ?? getExcludedPickers(res.today.workDate);
                 const filtered = filterPickersByShift(res.pickers, currentShiftLock).filter(
                     (p) => !excludedSet.has(p.staffName)
                 );
@@ -189,7 +202,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 showToast(`❌ ${res.error}`);
                 return;
             }
-            const excludedSet = getExcludedPickers(res.today.workDate);
+            const excludedSet = res.excludedNames ?? getExcludedPickers(res.today.workDate);
             const activePool = filterPickersByShift(res.pickers, lockedShift).filter(
                 (p) => !excludedSet.has(p.staffName)
             );
@@ -995,6 +1008,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 }
                 lockedShift={lockedShift}
                 onLockShiftChange={handleLockedShiftChange}
+                userLabel={user?.full_name || user?.username}
             />
         </div>
     );

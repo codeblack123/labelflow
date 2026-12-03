@@ -47,12 +47,14 @@ export function filterPickersByShift(
   return pickers;
 }
 
+let latestDbExcluded: { workDate: string; names: Set<string>; ready: boolean } | null = null;
+
 function getExcludedStorageKey(workDate?: string): string {
   const dateStr = workDate || getTodayJakartaInfo().workDate;
   return `${EXCLUDED_PICKERS_STORAGE_KEY}_${dateStr}`;
 }
 
-export function getExcludedPickers(workDate?: string): Set<string> {
+function getLocalExcludedPickers(workDate?: string): Set<string> {
   try {
     const raw = localStorage.getItem(getExcludedStorageKey(workDate));
     if (!raw) return new Set();
@@ -68,7 +70,7 @@ export function getExcludedPickers(workDate?: string): Set<string> {
   }
 }
 
-export function setExcludedPickers(names: Iterable<string>, workDate?: string): Set<string> {
+function writeLocalExcludedPickers(names: Iterable<string>, workDate?: string): Set<string> {
   const normalized = Array.from(
     new Set(
       Array.from(names)
@@ -83,34 +85,113 @@ export function setExcludedPickers(names: Iterable<string>, workDate?: string): 
     } else {
       localStorage.setItem(key, JSON.stringify(normalized));
     }
-    window.dispatchEvent(new CustomEvent<string[]>('excludedpickerschange', { detail: normalized }));
   } catch {
     // Ignore storage errors
   }
   return new Set(normalized);
 }
 
-export function toggleExcludedPicker(
-  staffName: string,
-  workDate?: string
-): { excluded: boolean; all: Set<string> } {
-  const clean = staffName.trim().toUpperCase();
-  const current = getExcludedPickers(workDate);
-  if (!clean) return { excluded: false, all: current };
-  let excluded: boolean;
-  if (current.has(clean)) {
-    current.delete(clean);
-    excluded = false;
-  } else {
-    current.add(clean);
-    excluded = true;
+function emitExcludedChange(names: Iterable<string>) {
+  try {
+    const normalized = Array.from(
+      new Set(
+        Array.from(names)
+          .map((n) => String(n ?? '').trim().toUpperCase())
+          .filter(Boolean)
+      )
+    ).sort();
+    window.dispatchEvent(new CustomEvent<string[]>('excludedpickerschange', { detail: normalized }));
+  } catch {
+    // Ignore dispatch errors
   }
-  const all = setExcludedPickers(current, workDate);
-  return { excluded, all };
 }
 
-export function clearExcludedPickers(workDate?: string): Set<string> {
-  return setExcludedPickers([], workDate);
+export function getExcludedPickers(workDate?: string): Set<string> {
+  const targetDate = workDate || getTodayJakartaInfo().workDate;
+  if (latestDbExcluded && latestDbExcluded.ready && latestDbExcluded.workDate === targetDate) {
+    return new Set(latestDbExcluded.names);
+  }
+  return getLocalExcludedPickers(targetDate);
+}
+
+export async function toggleExcludedPicker(
+  staffName: string,
+  shiftKey?: ShiftKey | null,
+  excludedByLabel?: string | null,
+  workDate?: string
+): Promise<{ excluded: boolean; all: Set<string>; tableReady: boolean }> {
+  const targetDate = workDate || getTodayJakartaInfo().workDate;
+  const clean = staffName.trim().toUpperCase();
+  const current = getExcludedPickers(targetDate);
+  if (!clean) {
+    return { excluded: false, all: current, tableReady: latestDbExcluded?.ready ?? true };
+  }
+
+  const shouldExclude = !current.has(clean);
+  if (shouldExclude) {
+    current.add(clean);
+  } else {
+    current.delete(clean);
+  }
+
+  let tableReady = true;
+  if (shouldExclude) {
+    const { error } = await vpsScheduleSupabase
+      .from('picker_daily_exclusions')
+      .upsert(
+        {
+          work_date: targetDate,
+          shift_key: shiftKey ?? null,
+          staff_name: clean,
+          excluded_by: getPcIdentifier(excludedByLabel),
+          excluded_at: new Date().toISOString(),
+        },
+        { onConflict: 'work_date,staff_name' }
+      );
+    if (error) {
+      tableReady = false;
+      console.warn('[PICKER EXCLUSION] DB upsert fallback to local:', error.message);
+    }
+  } else {
+    const { error } = await vpsScheduleSupabase
+      .from('picker_daily_exclusions')
+      .delete()
+      .eq('work_date', targetDate)
+      .eq('staff_name', clean);
+    if (error) {
+      tableReady = false;
+      console.warn('[PICKER EXCLUSION] DB delete fallback to local:', error.message);
+    }
+  }
+
+  if (tableReady) {
+    latestDbExcluded = { workDate: targetDate, names: new Set(current), ready: true };
+  }
+  const saved = writeLocalExcludedPickers(current, targetDate);
+  emitExcludedChange(saved);
+  return { excluded: shouldExclude, all: saved, tableReady };
+}
+
+export async function clearExcludedPickers(
+  workDate?: string
+): Promise<{ all: Set<string>; tableReady: boolean }> {
+  const targetDate = workDate || getTodayJakartaInfo().workDate;
+  let tableReady = true;
+  const { error } = await vpsScheduleSupabase
+    .from('picker_daily_exclusions')
+    .delete()
+    .eq('work_date', targetDate);
+
+  if (error) {
+    tableReady = false;
+    console.warn('[PICKER EXCLUSION] DB clear fallback to local:', error.message);
+  } else {
+    latestDbExcluded = { workDate: targetDate, names: new Set(), ready: true };
+  }
+
+  const saved = writeLocalExcludedPickers([], targetDate);
+  emitExcludedChange(saved);
+  return { all: saved, tableReady };
 }
 
 export interface TodayJakartaInfo {
@@ -129,10 +210,18 @@ export interface ActivePickerItem {
   lastClaimedAt: string | null;
 }
 
+export interface ExcludedPickerMeta {
+  excludedBy: string | null;
+  excludedAt: string | null;
+}
+
 export interface FetchActivePickersResult {
   pickers: ActivePickerItem[];
   today: TodayJakartaInfo;
   claimsTableReady: boolean;
+  exclusionsTableReady: boolean;
+  excludedNames: Set<string>;
+  excludedMeta: Record<string, ExcludedPickerMeta>;
   error?: string;
 }
 
@@ -208,6 +297,9 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
       pickers: [],
       today,
       claimsTableReady: false,
+      exclusionsTableReady: false,
+      excludedNames: getLocalExcludedPickers(today.workDate),
+      excludedMeta: {},
       error: `Gagal memuat jadwal picker dari VPS: ${schedError.message}`,
     };
   }
@@ -231,6 +323,33 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
         lastClaimedAt: row.last_claimed_at ?? null,
       });
     }
+  }
+
+  let exclusionsTableReady = true;
+  const excludedNames = new Set<string>();
+  const excludedMeta: Record<string, ExcludedPickerMeta> = {};
+
+  const { data: exclRows, error: exclError } = await vpsScheduleSupabase
+    .from('picker_daily_exclusions')
+    .select('staff_name, excluded_by, excluded_at')
+    .eq('work_date', today.workDate);
+
+  if (exclError) {
+    exclusionsTableReady = false;
+    latestDbExcluded = { workDate: today.workDate, names: getLocalExcludedPickers(today.workDate), ready: false };
+    getLocalExcludedPickers(today.workDate).forEach((name) => excludedNames.add(name));
+  } else if (exclRows) {
+    for (const row of exclRows) {
+      const cleanName = String(row.staff_name ?? '').trim().toUpperCase();
+      if (!cleanName) continue;
+      excludedNames.add(cleanName);
+      excludedMeta[cleanName] = {
+        excludedBy: row.excluded_by ?? null,
+        excludedAt: row.excluded_at ?? null,
+      };
+    }
+    latestDbExcluded = { workDate: today.workDate, names: new Set(excludedNames), ready: true };
+    writeLocalExcludedPickers(excludedNames, today.workDate);
   }
 
   const activePickers: ActivePickerItem[] = [];
@@ -263,6 +382,9 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     pickers: activePickers,
     today,
     claimsTableReady,
+    exclusionsTableReady,
+    excludedNames,
+    excludedMeta,
   };
 }
 
@@ -363,6 +485,16 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
         event: '*',
         schema: 'public',
         table: 'picker_daily_claims',
+        filter: `work_date=eq.${today.workDate}`,
+      },
+      () => onUpdate()
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'picker_daily_exclusions',
         filter: `work_date=eq.${today.workDate}`,
       },
       () => onUpdate()
