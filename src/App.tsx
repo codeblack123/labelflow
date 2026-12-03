@@ -22,7 +22,7 @@ import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLoca
 import { archiveBatchToR2, loginR2Session, clearR2Session, deleteR2Batch } from './utils/r2Storage';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
-import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon } from 'lucide-react';
+import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users } from 'lucide-react';
 import ProfilMenu from './components/ProfilMenu';
 import Profil from './components/Profil';
 import Settings from './components/Settings';
@@ -33,6 +33,8 @@ import { saveSabotageFiles, getSabotageFiles, clearSabotageVault } from './utils
 import ProductivityTimer from './components/ProductivityTimer';
 import BulkUploadQueue from './components/BulkUploadQueue';
 import { ensureWarehouseAndBackendReady } from './utils/warehouseGuard';
+import { PickerSelectorModal } from './components/PickerSelectorModal';
+import { ActivePickerItem, claimPickerSlot, fetchActivePickersWithScores } from './services/pickerScheduleService';
 
 interface DuplicateAWB {
     id_pesanan: string;
@@ -127,6 +129,8 @@ const App: React.FC = () => {
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState<string | undefined>();
     const [pickerName, setPickerName] = useState('');
+    const [selectedPickerMeta, setSelectedPickerMeta] = useState<ActivePickerItem | null>(null);
+    const [isPickerModalOpen, setIsPickerModalOpen] = useState(false);
     const pickerFieldId = useId();
     // Menu state with persistence
     const [activeMenu, setActiveMenu] = useState<'upload' | 'upload2' | 'history' | 'dashboard' | 'bulkUpload' | 'bulkUploadPro' | 'bulkUploadTest' | 'bulkUploadTes' | 'bulkUploadTestMsku' | 'admin' | 'toolkit' | 'profil' | 'settings' | 'uploadFlex' | 'uploadTest' | 'uploadTestMsku' | 'bulkUploadQueue'>(() => {
@@ -1928,11 +1932,64 @@ const App: React.FC = () => {
         return activeExcelFile;
     };
 
+    const handleSelectActivePicker = (picker: ActivePickerItem) => {
+        setPickerName(picker.staffName);
+        setSelectedPickerMeta(picker);
+    };
+
+    const verifyAndClaimPickerBeforeProcess = async (): Promise<boolean> => {
+        const cleanName = pickerName.trim().toUpperCase();
+        if (!cleanName) {
+            showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
+            return false;
+        }
+
+        let targetMeta =
+            selectedPickerMeta && selectedPickerMeta.staffName === cleanName
+                ? selectedPickerMeta
+                : null;
+
+        if (!targetMeta) {
+            const latest = await fetchActivePickersWithScores();
+            if (!latest.claimsTableReady) return true;
+            targetMeta = latest.pickers.find((p) => p.staffName === cleanName) ?? null;
+        }
+
+        if (!targetMeta) {
+            return true;
+        }
+
+        const claimRes = await claimPickerSlot(
+            targetMeta.shiftKey,
+            targetMeta.staffName,
+            targetMeta.assignCount,
+            user?.email || undefined
+        );
+
+        if (!claimRes.ok) {
+            const msg =
+                claimRes.errorMessage ||
+                `Picker "${cleanName}" baru saja dipilih oleh admin/PC lain. Silakan pilih picker lain.`;
+            showToast(`⛔ ${msg}`);
+            alert(msg);
+            setIsPickerModalOpen(true);
+            return false;
+        }
+
+        setSelectedPickerMeta({
+            ...targetMeta,
+            assignCount: claimRes.newCount,
+            lastClaimedBy: claimRes.claimedBy,
+        });
+        return true;
+    };
+
     const startProcessing = async (forceProcess: boolean = false) => {
         if (!pickerName.trim()) {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!forceProcess && !(await verifyAndClaimPickerBeforeProcess())) return;
         if (!excelFile || pdfFiles.length === 0) {
             setError("Silakan lengkapi file Excel dan setidaknya satu PDF.");
             setStatus(ProcessStatus.ERROR);
@@ -2228,6 +2285,7 @@ const App: React.FC = () => {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!(await verifyAndClaimPickerBeforeProcess())) return;
         if (!excelFile2 || pdfFiles2.length === 0) {
             setError2("Silakan lengkapi file Excel dan setidaknya satu PDF.");
             setStatus2(ProcessStatus.ERROR);
@@ -2516,6 +2574,7 @@ const App: React.FC = () => {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!forceProcess && !(await verifyAndClaimPickerBeforeProcess())) return;
         if (!bulkProExcelFile || bulkProPdfFiles.length === 0) {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             return;
@@ -2822,6 +2881,7 @@ const App: React.FC = () => {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!(await verifyAndClaimPickerBeforeProcess())) return;
         if (!bulkExcelFile || bulkPdfFiles.length === 0) {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             return;
@@ -3051,6 +3111,7 @@ const App: React.FC = () => {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!(await verifyAndClaimPickerBeforeProcess())) return;
         if (!bulkTestExcelFile || bulkTestPdfFiles.length === 0) {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             return;
@@ -3379,6 +3440,7 @@ const App: React.FC = () => {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!forceProcess && !(await verifyAndClaimPickerBeforeProcess())) return;
         if (!testExcelFile || testPdfFiles.length === 0) {
             setTestError("Silakan lengkapi file Excel dan setidaknya satu PDF.");
             setTestStatus(ProcessStatus.ERROR);
@@ -3703,6 +3765,7 @@ const App: React.FC = () => {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
         }
+        if (!forceProcess && !(await verifyAndClaimPickerBeforeProcess())) return;
         if (!flexExcelFile || flexPdfFiles.length === 0) {
             showToast('⚠️ Pilih file Excel dan PDF terlebih dahulu');
             setFlexStatus(ProcessStatus.ERROR);
