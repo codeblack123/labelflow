@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Search,
@@ -10,6 +10,8 @@ import {
   UserX,
   RotateCcw,
   UserCheck,
+  HelpCircle,
+  Clock,
 } from 'lucide-react';
 import {
   ActivePickerItem,
@@ -38,6 +40,31 @@ interface PickerSelectorModalProps {
   userLabel?: string | null;
 }
 
+const TUTORIAL_SEEN_KEY = 'labelflow_picker_modal_tutorial_v1';
+const TUTORIAL_DURATION_SEC = 7;
+
+interface RectBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface CalloutGeometry {
+  lines: Array<{
+    id: string;
+    num: string;
+    sx: number;
+    sy: number;
+    dx: number;
+    dy: number;
+    midY: number;
+    targetBox: RectBox;
+  }>;
+  modalW: number;
+  modalH: number;
+}
+
 export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   isOpen,
   onClose,
@@ -53,7 +80,21 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [search, setSearch] = useState('');
   const [internalLockedShift, setInternalLockedShift] = useState<LockedShift>(() => getLockedShift());
   const [persistedExcluded, setPersistedExcluded] = useState<Set<string>>(() => getExcludedPickers());
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialCountdown, setTutorialCountdown] = useState(TUTORIAL_DURATION_SEC);
+  const [calloutGeo, setCalloutGeo] = useState<CalloutGeometry | null>(null);
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const modalBoxRef = useRef<HTMLDivElement | null>(null);
+  const shiftTargetRef = useRef<HTMLDivElement | null>(null);
+  const searchTargetRef = useRef<HTMLDivElement | null>(null);
+  const autoPickTargetRef = useRef<HTMLButtonElement | null>(null);
+  const excludeTargetRef = useRef<HTMLButtonElement | null>(null);
+  const columnsFallbackRef = useRef<HTMLDivElement | null>(null);
+  const card1Ref = useRef<HTMLDivElement | null>(null);
+  const card2Ref = useRef<HTMLDivElement | null>(null);
+  const card3Ref = useRef<HTMLDivElement | null>(null);
+  const card4Ref = useRef<HTMLDivElement | null>(null);
 
   const activeLockedShift =
     controlledLockedShift !== undefined ? controlledLockedShift : internalLockedShift;
@@ -80,12 +121,23 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       setSearch('');
+      setShowTutorial(false);
       return;
     }
     setSearch('');
     setInternalLockedShift(getLockedShift());
     setPersistedExcluded(getExcludedPickers());
     loadPickers(false);
+
+    try {
+      const seen = localStorage.getItem(TUTORIAL_SEEN_KEY);
+      if (!seen) {
+        setShowTutorial(true);
+        setTutorialCountdown(TUTORIAL_DURATION_SEC);
+      }
+    } catch {
+      // Ignore storage errors
+    }
 
     const unsub = subscribePickerUpdates(() => {
       loadPickers(true);
@@ -111,13 +163,103 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen || !showTutorial) return;
+    if (tutorialCountdown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setTutorialCountdown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, showTutorial, tutorialCountdown]);
+
+  const measureTutorialGeometry = useCallback(() => {
+    const modalEl = modalBoxRef.current;
+    if (!modalEl || !isOpen || !showTutorial) return;
+    const mRect = modalEl.getBoundingClientRect();
+    const toLocal = (el: HTMLElement | null): RectBox | null => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return null;
+      return {
+        left: r.left - mRect.left,
+        top: r.top - mRect.top,
+        width: r.width,
+        height: r.height,
+      };
+    };
+
+    const defs: Array<{
+      id: string;
+      num: string;
+      src: HTMLElement | null;
+      dst: HTMLElement | null;
+      srcXRatio: number;
+      stepOffset: number;
+    }> = [
+      { id: 'shift', num: '01', src: shiftTargetRef.current, dst: card1Ref.current, srcXRatio: 0.28, stepOffset: 44 },
+      { id: 'search', num: '02', src: searchTargetRef.current, dst: card2Ref.current, srcXRatio: 0.48, stepOffset: 32 },
+      { id: 'exclude', num: '03', src: excludeTargetRef.current || columnsFallbackRef.current, dst: card3Ref.current, srcXRatio: 0.5, stepOffset: 20 },
+      { id: 'autopick', num: '04', src: autoPickTargetRef.current, dst: card4Ref.current, srcXRatio: 0.52, stepOffset: 54 },
+    ];
+
+    const lines: CalloutGeometry['lines'] = [];
+    for (const def of defs) {
+      const s = toLocal(def.src);
+      const d = toLocal(def.dst);
+      if (!s || !d) continue;
+      const sx = s.left + s.width * def.srcXRatio;
+      const sy = s.top + s.height;
+      const dx = d.left + d.width * 0.5;
+      const dy = d.top;
+      const midY = Math.max(sy + 14, dy - def.stepOffset);
+      lines.push({ id: def.id, num: def.num, sx, sy, dx, dy, midY, targetBox: s });
+    }
+
+    setCalloutGeo({
+      lines,
+      modalW: mRect.width,
+      modalH: mRect.height,
+    });
+  }, [isOpen, showTutorial]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !showTutorial) return;
+    const raf = requestAnimationFrame(measureTutorialGeometry);
+    window.addEventListener('resize', measureTutorialGeometry);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measureTutorialGeometry);
+    };
+  }, [isOpen, showTutorial, data, measureTutorialGeometry]);
+
+  const openTutorialLayer = () => {
+    setTutorialCountdown(TUTORIAL_DURATION_SEC);
+    setShowTutorial(true);
+  };
+
+  const closeTutorialLayer = () => {
+    if (tutorialCountdown > 0) return;
+    try {
+      localStorage.setItem(TUTORIAL_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+    setShowTutorial(false);
+  };
+
+  useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (showTutorial) {
+          if (tutorialCountdown <= 0) closeTutorialLayer();
+          return;
+        }
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, showTutorial, tutorialCountdown]);
 
   const combinedExcluded = useMemo(() => {
     const merged = new Set<string>(persistedExcluded);
@@ -255,13 +397,14 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 </div>
               ) : (
                 <div className="divide-y divide-[#171717]/[0.06] dark:divide-white/[0.06]">
-                  {activeItems.map((picker) => {
+                  {activeItems.map((picker, idx) => {
                     const isSelected =
                       currentPickerName?.trim().toUpperCase() === picker.staffName;
                     const isRecommended =
                       recommended?.shiftKey === picker.shiftKey &&
                       recommended?.staffName === picker.staffName;
                     const isZero = picker.assignCount === 0;
+                    const attachExcludeTutorialRef = shiftKey === 'akmal' && idx === 0;
 
                     return (
                       <div
@@ -315,6 +458,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                           </span>
 
                           <button
+                            ref={attachExcludeTutorialRef ? excludeTargetRef : undefined}
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -391,13 +535,16 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/55 p-3 sm:p-5"
-      onClick={onClose}
+      onClick={() => {
+        if (!showTutorial) onClose();
+      }}
     >
       <div
+        ref={modalBoxRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="picker-modal-title"
-        className="w-[95vw] max-w-6xl h-[88vh] max-h-[88vh] bg-white dark:bg-[#19191b] rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.08)] border border-[#171717]/10 dark:border-white/[0.08] overflow-hidden flex flex-col"
+        className="relative w-[95vw] max-w-6xl h-[88vh] max-h-[88vh] bg-white dark:bg-[#19191b] rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.08)] border border-[#171717]/10 dark:border-white/[0.08] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -430,6 +577,15 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={openTutorialLayer}
+              className="h-9 px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#232325] rounded-lg border border-[#171717]/10 dark:border-white/[0.08] transition-colors duration-150 cursor-pointer"
+              title="Lihat panduan penggunaan modal picker"
+            >
+              <HelpCircle className="w-4 h-4" strokeWidth={1.5} />
+              <span className="hidden sm:inline">Panduan</span>
+            </button>
+            <button
+              type="button"
               onClick={() => loadPickers(false)}
               disabled={loading}
               className="w-9 h-9 grid place-items-center text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#232325] rounded-lg transition-colors duration-150 cursor-pointer"
@@ -460,7 +616,10 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               Fokus shift PC ini
             </span>
 
-            <div className="inline-flex items-center p-1 rounded-lg bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/8 dark:border-white/[0.08]">
+            <div
+              ref={shiftTargetRef}
+              className="inline-flex items-center p-1 rounded-lg bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/8 dark:border-white/[0.08]"
+            >
               <button
                 type="button"
                 onClick={() => handleSetLockedShift('akmal')}
@@ -530,7 +689,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
         {/* Toolbar: Pencarian + Pilih Otomatis */}
         <div className="px-6 py-3 bg-white dark:bg-[#19191b] border-b border-[#171717]/8 dark:border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-          <div className="relative flex-1">
+          <div ref={searchTargetRef} className="relative flex-1">
             <Search
               className="w-4 h-4 text-[#737373] dark:text-[#85858b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               strokeWidth={1.5}
@@ -560,6 +719,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           </div>
 
           <button
+            ref={autoPickTargetRef}
             type="button"
             disabled={!recommended}
             onClick={() => {
@@ -604,10 +764,181 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         )}
 
         {/* Dua Kolom Shift */}
-        <div className="p-6 flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-5 overflow-hidden bg-[#fafafa] dark:bg-[#141415]">
+        <div
+          ref={columnsFallbackRef}
+          className="p-6 flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-5 overflow-hidden bg-[#fafafa] dark:bg-[#141415]"
+        >
           {renderShiftColumn('akmal', 'Shift Akmal', akmalFiltered, akmalAll)}
           {renderShiftColumn('rian', 'Shift Rian', rianFiltered, rianAll)}
         </div>
+
+        {/* Layer Panduan / Tutorial dengan Garis Penunjuk & Hitung Mundur 7 Detik */}
+        {showTutorial && (
+          <div
+            role="region"
+            aria-label="Panduan penggunaan pemilih picker"
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-30 bg-[#0f0f10]/80 flex flex-col justify-end overflow-y-auto"
+          >
+            {/* Sorotan target UI + garis panjang SVG ke setiap kartu penjelasan */}
+            {calloutGeo && (
+              <div className="hidden lg:block absolute inset-0 pointer-events-none">
+                {calloutGeo.lines.map((item) => (
+                  <div
+                    key={`spot-${item.id}`}
+                    style={{
+                      left: item.targetBox.left - 4,
+                      top: item.targetBox.top - 4,
+                      width: item.targetBox.width + 8,
+                      height: item.targetBox.height + 8,
+                    }}
+                    className="absolute rounded-lg border border-white/85 bg-white/[0.07]"
+                  >
+                    <span className="absolute -top-2.5 -left-1 px-1.5 py-0.5 rounded bg-[#ededed] text-[#141415] font-['IBM_Plex_Mono',monospace] text-[10px] font-medium leading-none tabular-nums">
+                      {item.num}
+                    </span>
+                  </div>
+                ))}
+
+                <svg
+                  width={calloutGeo.modalW}
+                  height={calloutGeo.modalH}
+                  className="absolute inset-0 w-full h-full"
+                >
+                  {calloutGeo.lines.map((item) => (
+                    <g key={`line-${item.id}`}>
+                      <circle cx={item.sx} cy={item.sy} r={3.5} fill="#ededed" />
+                      <polyline
+                        fill="none"
+                        stroke="#e5e5e5"
+                        strokeOpacity={0.85}
+                        strokeWidth={1.5}
+                        points={`${item.sx},${item.sy} ${item.sx},${item.midY} ${item.dx},${item.midY} ${item.dx},${item.dy}`}
+                      />
+                      <circle cx={item.dx} cy={item.dy} r={2.5} fill="#ededed" />
+                    </g>
+                  ))}
+                </svg>
+              </div>
+            )}
+
+            {/* Kartu keterangan fitur + bar hitung mundur 7 detik */}
+            <div className="relative z-10 p-4 sm:p-5 flex flex-col gap-3 mt-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div
+                  ref={card1Ref}
+                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center gap-2 text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                      01
+                    </span>
+                    <Lock className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <span className="text-xs font-medium">Kunci shift PC ini</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                    Pilih dan kunci shift yang ditangani komputer ini lebih dulu agar nama picker terisi otomatis merata. Tersimpan khusus PC ini dan reset otomatis tiap ganti hari WIB
+                  </p>
+                </div>
+
+                <div
+                  ref={card2Ref}
+                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center gap-2 text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                      02
+                    </span>
+                    <Search className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <span className="text-xs font-medium">Pencarian cepat</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                    Ketik nama picker untuk menyaring kedua shift, lalu klik ikon silang untuk menghapus pencarian. Kolom cari selalu kembali kosong saat modal ditutup
+                  </p>
+                </div>
+
+                <div
+                  ref={card3Ref}
+                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center gap-2 text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                      03
+                    </span>
+                    <UserX className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <span className="text-xs font-medium">Kecualikan staf hari ini</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                    Tekan Kecualikan bila picker tidak masuk atau dialihkan tugas hari ini agar tidak masuk pembagian otomatis. Berlaku serentak di semua PC admin hari ini
+                  </p>
+                </div>
+
+                <div
+                  ref={card4Ref}
+                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center gap-2 text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                      04
+                    </span>
+                    <UserCheck className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <span className="text-xs font-medium">Pilih otomatis &amp; manual</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                    Klik Pilih Otomatis untuk mengambil picker giliran paling sedikit (0x · Siap), atau klik baris nama langsung. Gunakan Pulihkan untuk mengaktifkan picker lagi
+                  </p>
+                </div>
+              </div>
+
+              {/* Footer hitung mundur 7 detik */}
+              <div className="rounded-xl border border-white/15 bg-[#19191b] overflow-hidden">
+                <div className="h-1 w-full bg-white/[0.08]">
+                  <div
+                    className="h-full w-full bg-[#ededed] origin-left transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    style={{
+                      transform: `scaleX(${(TUTORIAL_DURATION_SEC - tutorialCountdown) / TUTORIAL_DURATION_SEC})`,
+                    }}
+                  />
+                </div>
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs text-[#a1a1a6] tabular-nums">
+                    <Clock className="w-4 h-4 text-[#85858b] shrink-0" strokeWidth={1.5} />
+                    {tutorialCountdown > 0 ? (
+                      <span>
+                        Mohon baca panduan di atas sebelum melanjutkan ·{' '}
+                        <strong className="font-medium text-[#ededed]">
+                          {tutorialCountdown} detik tersisa
+                        </strong>
+                      </span>
+                    ) : (
+                      <span className="text-[#ededed]">
+                        Panduan selesai dibaca · tutup lapisan ini untuk memakai pemilih picker
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={tutorialCountdown > 0}
+                    onClick={closeTutorialLayer}
+                    className={`h-9 px-4 rounded-lg text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150 tabular-nums shrink-0 ${
+                      tutorialCountdown > 0
+                        ? 'bg-[#232325] text-[#85858b] border border-white/[0.08] cursor-not-allowed'
+                        : 'bg-[#ededed] hover:bg-white text-[#141415] cursor-pointer'
+                    }`}
+                  >
+                    <Check className="w-4 h-4" strokeWidth={1.5} />
+                    <span>
+                      {tutorialCountdown > 0
+                        ? `Mengerti, tutup panduan (${tutorialCountdown}d)`
+                        : 'Mengerti, tutup panduan'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
