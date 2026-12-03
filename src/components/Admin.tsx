@@ -50,6 +50,7 @@ import AdminFeatureAudit from './AdminFeatureAudit';
 import AdminStaffManager from './AdminStaffManager';
 import AdminSkuBundling from './AdminSkuBundling';
 import AdminPdfHistoryExtractor from './AdminPdfHistoryExtractor';
+import AdminPickerAccess from './AdminPickerAccess';
 interface AdminProps {
     showToast?: (message: string) => void;
     user?: { role: string; username: string; tenant_id?: string; parent_account?: string; assigned_warehouses?: string[] } | null;
@@ -57,7 +58,7 @@ interface AdminProps {
     onMenuSettingsChanged?: (menuOrder: string[], hiddenMenus: string[], skipPinMenus?: string[]) => void;
 }
 
-type AdminView = 'database' | 'grouping' | 'priority' | 'labelPriority' | 'bulky' | 'formatting' | 'labelSettings' | 'dataManager' | 'toolkitAccess' | 'menuSettings' | 'notifications' | 'userManager' | 'barangKhusus' | 'runningText' | 'sqlEditor' | 'networkDiagnostics' | 'skuVip' | 'skuVip10k' | 'skuVip20k' | 'skuVip50k' | 'tableCleaner' | 'featureAudit' | 'systemUpdate' | 'staffManager' | 'skuBundling' | 'pdfHistoryExtractor';
+type AdminView = 'database' | 'grouping' | 'priority' | 'labelPriority' | 'bulky' | 'formatting' | 'labelSettings' | 'dataManager' | 'toolkitAccess' | 'menuSettings' | 'pickerAccess' | 'notifications' | 'userManager' | 'barangKhusus' | 'runningText' | 'sqlEditor' | 'networkDiagnostics' | 'skuVip' | 'skuVip10k' | 'skuVip20k' | 'skuVip50k' | 'tableCleaner' | 'featureAudit' | 'systemUpdate' | 'staffManager' | 'skuBundling' | 'pdfHistoryExtractor';
 
 const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMenuSettingsChanged }) => {
     const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -124,6 +125,7 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                 { id: 'systemUpdate', label: 'Manajemen Update Sistem', icon: UploadCloud },
                 ...(user?.role === 'developer' ? [
                     { id: 'menuSettings', label: 'Pengaturan Menu', icon: LayoutGrid },
+                    { id: 'pickerAccess', label: 'Akses Pilih Picker', icon: Users },
                 ] : [])
             ]
         },
@@ -370,6 +372,11 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                     <div className={activeView === 'menuSettings' ? 'block' : 'hidden'}>
                         <AdminMenuSettings onSettingsChanged={onMenuSettingsChanged} />
                     </div>
+                    {user?.role === 'developer' && (
+                        <div className={activeView === 'pickerAccess' ? 'block' : 'hidden'}>
+                            <AdminPickerAccess showToast={showToast} />
+                        </div>
+                    )}
                     <div className={activeView === 'pdfHistoryExtractor' ? 'block' : 'hidden'}>
                         <AdminPdfHistoryExtractor showToast={showToast} user={user} />
                     </div>

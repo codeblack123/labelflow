@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { supabase } from '../supabaseClient';
@@ -21,6 +21,13 @@ import {
     setLockedShift,
     subscribePickerUpdates,
 } from '../services/pickerScheduleService';
+import {
+    PickerAccessConfig,
+    fetchPickerAccessConfig,
+    getCachedPickerAccessConfig,
+    isPickerSelectorAllowedForWarehouse,
+    subscribePickerAccessUpdates,
+} from '../services/pickerAccessService';
 import { Lock, Pencil, Sparkles, Users } from 'lucide-react';
 
 interface BatchItem {
@@ -61,7 +68,29 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
     const [isPickerLockModalOpen, setIsPickerLockModalOpen] = useState(false);
     const [isDistributing, setIsDistributing] = useState(false);
     const [lockedShift, setLockedShiftState] = useState<LockedShift>(() => getLockedShift());
+    const [pickerAccessConfig, setPickerAccessConfig] = useState<PickerAccessConfig>(() =>
+        getCachedPickerAccessConfig()
+    );
     const activeWibDateRef = useRef<string>(getTodayJakartaInfo().workDate);
+
+    const isPickerFeatureEnabled = useMemo(
+        () => isPickerSelectorAllowedForWarehouse(pickerAccessConfig, activeWarehouseId),
+        [pickerAccessConfig, activeWarehouseId]
+    );
+
+    useEffect(() => {
+        let mounted = true;
+        void fetchPickerAccessConfig().then((cfg) => {
+            if (mounted) setPickerAccessConfig(cfg);
+        });
+        const unsubAccess = subscribePickerAccessUpdates((cfg) => {
+            if (mounted) setPickerAccessConfig(cfg);
+        });
+        return () => {
+            mounted = false;
+            unsubAccess();
+        };
+    }, []);
 
     useEffect(() => {
         const resetIfWibDayChanged = () => {
@@ -171,7 +200,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
             status: 'idle',
         }));
 
-        const currentShiftLock = getLockedShift();
+        const currentShiftLock = isPickerFeatureEnabled ? getLockedShift() : null;
         if (currentShiftLock) {
             try {
                 const res = await fetchActivePickersWithScores();
@@ -297,10 +326,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
         // Reset semua status ke idle
         setBatches(prev => prev.map(b => ({ ...b, status: 'idle', error: undefined, resultUrl: undefined })));
 
-        const latestSchedule = await fetchActivePickersWithScores();
+        const latestSchedule = isPickerFeatureEnabled ? await fetchActivePickersWithScores() : null;
         const serverPickerMap = new Map<string, ActivePickerItem>();
-        for (const p of latestSchedule.pickers) {
-            serverPickerMap.set(p.staffName, p);
+        if (latestSchedule) {
+            for (const p of latestSchedule.pickers) {
+                serverPickerMap.set(p.staffName, p);
+            }
         }
 
         let completed = 0;
@@ -314,7 +345,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
 
             // ── Step 0: Verifikasi & klaim picker atomik di server VPS ──────────
             const cleanPicker = batch.pickerName.trim().toUpperCase();
-            if (latestSchedule.claimsTableReady) {
+            if (isPickerFeatureEnabled && latestSchedule?.claimsTableReady) {
                 const targetMeta = batch.pickerMeta && batch.pickerMeta.staffName === cleanPicker
                     ? batch.pickerMeta
                     : serverPickerMap.get(cleanPicker);
@@ -708,36 +739,34 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                         2. File PDF Batch ({batches.length} batch)
                     </label>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                            type="button"
-                            onClick={() => setIsPickerLockModalOpen(true)}
-                            disabled={isRunning}
-                            title="Pilih kunci shift otomatis pada PC ini"
-                            className={`relative flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-50 ${
-                                lockedShift
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                            }`}
-                        >
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>{lockedShift ? `Kunci: ${getShiftLabel(lockedShift)}` : 'Belum Kunci Shift'}</span>
-                            <span
-                                aria-hidden="true"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white text-[9px] font-bold leading-none tracking-wider uppercase animate-pulse"
-                            >
-                                NEW
-                            </span>
-                        </button>
-                        {batches.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleAutoDistributePickers}
-                                disabled={isRunning || isDistributing}
-                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 transition-colors disabled:opacity-50"
-                            >
-                                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                                {isDistributing ? 'Membagi...' : 'Bagi Merata Otomatis'}
-                            </button>
+                        {isPickerFeatureEnabled && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsPickerLockModalOpen(true)}
+                                    disabled={isRunning}
+                                    title="Pilih kunci shift otomatis pada PC ini"
+                                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 disabled:opacity-50 cursor-pointer ${
+                                        lockedShift
+                                            ? 'bg-[#171717] text-white border-[#171717]'
+                                            : 'bg-[#FAFAFA] text-[#171717] border-[#171717]/20 hover:bg-[#F4F4F5]'
+                                    }`}
+                                >
+                                    <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
+                                    <span>{lockedShift ? `Kunci: ${getShiftLabel(lockedShift)}` : 'Belum Kunci Shift'}</span>
+                                </button>
+                                {batches.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleAutoDistributePickers}
+                                        disabled={isRunning || isDistributing}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 transition-colors disabled:opacity-50"
+                                    >
+                                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                                        {isDistributing ? 'Membagi...' : 'Bagi Merata Otomatis'}
+                                    </button>
+                                )}
+                            </>
                         )}
                         <button
                             type="button"
@@ -795,69 +824,91 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                                             {/* Nama picker input */}
                                             <div className="flex items-center gap-2">
                                                 <label className="text-xs text-[#525252] flex-shrink-0 w-20">Nama Picker</label>
-                                                <div
-                                                    className={`flex-1 flex items-center h-9 rounded-lg overflow-hidden transition-colors duration-150 ${
-                                                        batch.isManual
-                                                            ? 'bg-white border-2 border-[#171717]'
-                                                            : 'bg-[#F4F4F5] border border-dashed border-[#171717]/25'
-                                                    } ${isRunning ? 'opacity-60' : ''}`}
-                                                >
-                                                    <div
-                                                        className={`h-full px-2.5 inline-flex items-center gap-1 text-[11px] font-mono font-medium shrink-0 select-none border-r ${
-                                                            batch.isManual
-                                                                ? 'bg-[#171717] text-white border-[#171717]'
-                                                                : 'bg-[#E9E9EC] text-[#525252] border-[#171717]/12'
-                                                        }`}
-                                                    >
-                                                        {batch.isManual ? <Pencil className="w-3 h-3" strokeWidth={1.75} /> : <Lock className="w-3 h-3" strokeWidth={1.75} />}
-                                                        <span className="hidden sm:inline">{batch.isManual ? 'Manual' : 'Terkunci'}</span>
-                                                    </div>
+                                                {!isPickerFeatureEnabled ? (
                                                     <input
                                                         type="text"
                                                         name={`op-queue-${batch.id}`}
-                                                        readOnly={!batch.isManual}
-                                                        tabIndex={batch.isManual ? 0 : -1}
                                                         autoComplete="off"
                                                         autoCorrect="off"
                                                         spellCheck={false}
                                                         data-lpignore="true"
                                                         data-form-type="other"
                                                         value={batch.pickerName}
-                                                        onChange={e => {
-                                                            if (!batch.isManual) return;
-                                                            updatePickerName(batch.id, e.target.value.toUpperCase());
-                                                        }}
+                                                        onChange={e => updatePickerName(batch.id, e.target.value.toUpperCase())}
                                                         disabled={isRunning}
-                                                        placeholder={batch.isManual ? 'Ketik nama picker' : 'Otomatis / klik Pilih'}
-                                                        className={`flex-1 min-w-0 h-full px-2.5 text-sm bg-transparent outline-none font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal ${
-                                                            batch.isManual ? '' : 'pointer-events-none select-none'
-                                                        } disabled:cursor-not-allowed`}
+                                                        placeholder="Masukkan nama picker..."
+                                                        className={`flex-1 px-3 py-1.5 text-sm border rounded-lg outline-none transition-all ${batch.pickerName.trim()
+                                                            ? 'border-emerald-300 bg-emerald-50 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
+                                                            : 'border-slate-300 bg-white focus:border-violet-400 focus:ring-2 focus:ring-violet-100'
+                                                            } disabled:opacity-60 disabled:cursor-not-allowed font-medium`}
                                                     />
-                                                    <button
-                                                        type="button"
-                                                        disabled={isRunning}
-                                                        onClick={() => toggleBatchManualMode(batch.id, !batch.isManual)}
-                                                        title={batch.isManual ? 'Kunci kembali input' : 'Buka kunci sementara untuk edit manual'}
-                                                        aria-label={batch.isManual ? 'Kunci kembali input' : 'Edit manual nama picker'}
-                                                        className={`h-6 px-2 mr-1 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors duration-150 disabled:opacity-50 shrink-0 cursor-pointer ${
-                                                            batch.isManual
-                                                                ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/15 hover:bg-[#E4E4E7]'
-                                                                : 'bg-white text-[#525252] border-[#171717]/15 hover:text-[#171717] hover:bg-[#FAFAFA]'
-                                                        }`}
-                                                    >
-                                                        {batch.isManual ? <Lock className="w-3 h-3" strokeWidth={1.75} /> : <Pencil className="w-3 h-3" strokeWidth={1.5} />}
-                                                        <span className="hidden sm:inline">{batch.isManual ? 'Kunci' : 'Manual'}</span>
-                                                    </button>
-                                                </div>
-                                                <button
-                                                    type="button"
-                                                    disabled={isRunning}
-                                                    onClick={() => setActiveModalBatchId(batch.id)}
-                                                    className="h-9 px-2.5 text-xs font-medium text-[#171717] bg-white hover:bg-[#FAFAFA] border border-[#171717]/15 hover:border-[#171717]/30 rounded-lg inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50 flex-shrink-0 cursor-pointer"
-                                                >
-                                                    <Users className="w-3.5 h-3.5 text-[#525252]" strokeWidth={1.5} />
-                                                    Pilih
-                                                </button>
+                                                ) : (
+                                                    <>
+                                                        <div
+                                                            className={`flex-1 flex items-center h-9 rounded-lg overflow-hidden transition-colors duration-150 ${
+                                                                batch.isManual
+                                                                    ? 'bg-white border-2 border-[#171717]'
+                                                                    : 'bg-[#F4F4F5] border border-dashed border-[#171717]/25'
+                                                            } ${isRunning ? 'opacity-60' : ''}`}
+                                                        >
+                                                            <div
+                                                                className={`h-full px-2.5 inline-flex items-center gap-1 text-[11px] font-mono font-medium shrink-0 select-none border-r ${
+                                                                    batch.isManual
+                                                                        ? 'bg-[#171717] text-white border-[#171717]'
+                                                                        : 'bg-[#E9E9EC] text-[#525252] border-[#171717]/12'
+                                                                }`}
+                                                            >
+                                                                {batch.isManual ? <Pencil className="w-3 h-3" strokeWidth={1.75} /> : <Lock className="w-3 h-3" strokeWidth={1.75} />}
+                                                                <span className="hidden sm:inline">{batch.isManual ? 'Manual' : 'Terkunci'}</span>
+                                                            </div>
+                                                            <input
+                                                                type="text"
+                                                                name={`op-queue-${batch.id}`}
+                                                                readOnly={!batch.isManual}
+                                                                tabIndex={batch.isManual ? 0 : -1}
+                                                                autoComplete="off"
+                                                                autoCorrect="off"
+                                                                spellCheck={false}
+                                                                data-lpignore="true"
+                                                                data-form-type="other"
+                                                                value={batch.pickerName}
+                                                                onChange={e => {
+                                                                    if (!batch.isManual) return;
+                                                                    updatePickerName(batch.id, e.target.value.toUpperCase());
+                                                                }}
+                                                                disabled={isRunning}
+                                                                placeholder={batch.isManual ? 'Ketik nama picker' : 'Otomatis / klik Pilih'}
+                                                                className={`flex-1 min-w-0 h-full px-2.5 text-sm bg-transparent outline-none font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal ${
+                                                                    batch.isManual ? '' : 'pointer-events-none select-none'
+                                                                } disabled:cursor-not-allowed`}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                disabled={isRunning}
+                                                                onClick={() => toggleBatchManualMode(batch.id, !batch.isManual)}
+                                                                title={batch.isManual ? 'Kunci kembali input' : 'Buka kunci sementara untuk edit manual'}
+                                                                aria-label={batch.isManual ? 'Kunci kembali input' : 'Edit manual nama picker'}
+                                                                className={`h-6 px-2 mr-1 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors duration-150 disabled:opacity-50 shrink-0 cursor-pointer ${
+                                                                    batch.isManual
+                                                                        ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/15 hover:bg-[#E4E4E7]'
+                                                                        : 'bg-white text-[#525252] border-[#171717]/15 hover:text-[#171717] hover:bg-[#FAFAFA]'
+                                                                }`}
+                                                            >
+                                                                {batch.isManual ? <Lock className="w-3 h-3" strokeWidth={1.75} /> : <Pencil className="w-3 h-3" strokeWidth={1.5} />}
+                                                                <span className="hidden sm:inline">{batch.isManual ? 'Kunci' : 'Manual'}</span>
+                                                            </button>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            disabled={isRunning}
+                                                            onClick={() => setActiveModalBatchId(batch.id)}
+                                                            className="h-9 px-2.5 text-xs font-medium text-[#171717] bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#171717]/20 hover:border-[#171717]/35 rounded-lg inline-flex items-center gap-1.5 transition-colors duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.04)] disabled:opacity-50 flex-shrink-0 cursor-pointer"
+                                                        >
+                                                            <Users className="w-3.5 h-3.5 text-[#525252]" strokeWidth={1.5} />
+                                                            Pilih
+                                                        </button>
+                                                    </>
+                                                )}
                                             </div>
 
                                             {/* Keterangan error atau stats */}
@@ -1029,7 +1080,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
             </p>
 
             <PickerSelectorModal
-                isOpen={activeModalBatchId !== null || isPickerLockModalOpen}
+                isOpen={(activeModalBatchId !== null || isPickerLockModalOpen) && isPickerFeatureEnabled}
                 onClose={() => {
                     setActiveModalBatchId(null);
                     setIsPickerLockModalOpen(false);

@@ -46,6 +46,13 @@ import {
     setLockedShift,
     subscribePickerUpdates,
 } from './services/pickerScheduleService';
+import {
+    PickerAccessConfig,
+    fetchPickerAccessConfig,
+    getCachedPickerAccessConfig,
+    isPickerSelectorAllowedForWarehouse,
+    subscribePickerAccessUpdates,
+} from './services/pickerAccessService';
 
 interface DuplicateAWB {
     id_pesanan: string;
@@ -143,6 +150,9 @@ const App: React.FC = () => {
     const [selectedPickerMeta, setSelectedPickerMeta] = useState<ActivePickerItem | null>(null);
     const [isPickerModalOpen, setIsPickerModalOpen] = useState(false);
     const [lockedShift, setLockedShiftState] = useState<LockedShift>(() => getLockedShift());
+    const [pickerAccessConfig, setPickerAccessConfig] = useState<PickerAccessConfig>(() =>
+        getCachedPickerAccessConfig()
+    );
     const [isManualPickerMode, setIsManualPickerMode] = useState<boolean>(false);
     const [isAutoAssigningPicker, setIsAutoAssigningPicker] = useState<boolean>(false);
     const manualOverrideForBatchRef = useRef<boolean>(false);
@@ -184,7 +194,7 @@ const App: React.FC = () => {
 
     // Global Menu Settings
     const DEFAULT_MENUS = [
-        'dashboard', 'upload', 'upload2', 'uploadTest', 'history', 
+        'dashboard', 'upload', 'upload2', 'uploadTest', 'history',
         'bulkUpload', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadPro', 'uploadFlex', 'bulkUploadQueue', 'toolkit', 'admin', 'profil', 'settings'
     ];
     const [menuOrder, setMenuOrder] = useState<string[]>(() => {
@@ -254,7 +264,7 @@ const App: React.FC = () => {
                             if (appSet && appSet.value) {
                                 skips = typeof appSet.value === 'string' ? JSON.parse(appSet.value) : appSet.value;
                             }
-                        } catch (e) {}
+                        } catch (e) { }
                     }
                     if (skips) {
                         setSkipPinMenus(skips);
@@ -435,17 +445,17 @@ const App: React.FC = () => {
         localStorage.removeItem('active_gudang_id');
         setActiveWarehouseId(null);
 
-        const sessionData = { 
-            ...userData, 
-            assigned_warehouses, 
-            tenant_id, 
-            loginDate: today, 
-            theme: userData.theme || 'Biru Tua' 
+        const sessionData = {
+            ...userData,
+            assigned_warehouses,
+            tenant_id,
+            loginDate: today,
+            theme: userData.theme || 'Biru Tua'
         };
         setUser(sessionData);
         localStorage.setItem('user_session', JSON.stringify(sessionData));
         if (userData?.username && userData?.password) {
-            loginR2Session(userData.username, userData.password).catch(() => {});
+            loginR2Session(userData.username, userData.password).catch(() => { });
         }
         setViewState('app');
     };
@@ -735,9 +745,9 @@ const App: React.FC = () => {
                     await supabase.from('processed_items').delete().in('awb', chunk);
                 }
                 // 2. Delete via backend endpoint if running
-                await axios.post(`${API_CONFIG.BASE_URL}/clean-duplicate-orders`, { order_ids: uniqueIds }).catch(() => {});
+                await axios.post(`${API_CONFIG.BASE_URL}/clean-duplicate-orders`, { order_ids: uniqueIds }).catch(() => { });
                 // 3. Delete from IndexedDB
-                await deleteProcessedItemsByOrderIds(uniqueIds).catch(() => {});
+                await deleteProcessedItemsByOrderIds(uniqueIds).catch(() => { });
             }
             showToast(`✓ Berhasil membersihkan ${uniqueIds.length} data duplikat.`);
         } catch (e) {
@@ -784,16 +794,16 @@ const App: React.FC = () => {
         const normL = localVer.trim().toLowerCase();
         const normT = targetVer.trim().toLowerCase();
         if (normL === normT) return true;
-        
+
         const cleanL = normL.replace(/[^0-9.]/g, '');
         const cleanT = normT.replace(/[^0-9.]/g, '');
         if (!cleanL || !cleanT) return false;
         const partsL = cleanL.split('.').map(n => parseInt(n, 10) || 0);
         const partsT = cleanT.split('.').map(n => parseInt(n, 10) || 0);
-        
+
         // If major versions don't match (e.g. 2 vs 1), do NOT treat as newer (different versioning scheme)
         if (partsL[0] !== partsT[0]) return false;
-        
+
         for (let i = 0; i < Math.max(partsL.length, partsT.length); i++) {
             const valL = partsL[i] || 0;
             const valT = partsT[i] || 0;
@@ -814,7 +824,7 @@ const App: React.FC = () => {
                     .order('created_at', { ascending: false })
                     .limit(1)
                     .maybeSingle();
-                
+
                 if (data && !error) {
                     // Check if update targets specific warehouses
                     if (data.target_type === 'specific' && Array.isArray(data.target_gudang_ids) && data.target_gudang_ids.length > 0) {
@@ -827,7 +837,7 @@ const App: React.FC = () => {
                             (activeGudang && data.target_gudang_ids.some((gid: string) => String(gid).toLowerCase() === String(activeGudang).toLowerCase())) ||
                             (userAssigned.length > 0 && data.target_gudang_ids.some((gid: string) => userAssigned.some((uw: string) => String(uw).toLowerCase() === String(gid).toLowerCase())))
                         );
-                        
+
                         if (!isTargetedGudang) {
                             // User is on a warehouse that is not targeted by this update
                             setShowUpdateModal(false);
@@ -843,7 +853,7 @@ const App: React.FC = () => {
                         const timeoutId = setTimeout(() => controller.abort(), 2000);
                         const res = await fetch(`${API_CONFIG.BASE_URL}/backend-version`, { signal: controller.signal });
                         clearTimeout(timeoutId);
-                        
+
                         if (res.ok) {
                             localInfo = await res.json();
                             setLocalBackendInfo({
@@ -851,7 +861,7 @@ const App: React.FC = () => {
                                 is_running: true,
                                 is_old: false
                             });
-                            
+
                             // Check if version is equal or newer (within same major version scheme) AND supports warehouse isolation
                             if (localInfo.supports_warehouse_isolation && localInfo.version_code && data.version_code && isVersionMatchingOrNewer(localInfo.version_code, data.version_code)) {
                                 isLocalAlreadyUpdated = true;
@@ -892,11 +902,11 @@ const App: React.FC = () => {
                         // Local backend is NOT updated yet (offline or older version)
                         const ackTime = localStorage.getItem('acknowledged_update_time');
                         const updateTime = data.updated_at || data.created_at || '';
-                        
+
                         // If user manually dismissed this EXACT publish timestamp, don't show; otherwise show!
                         const isDismissed = Boolean(
-                            ackTime && 
-                            updateTime && 
+                            ackTime &&
+                            updateTime &&
                             new Date(ackTime).getTime() >= new Date(updateTime).getTime()
                         );
 
@@ -916,7 +926,7 @@ const App: React.FC = () => {
             }
         };
         checkSystemUpdate();
-        
+
         // Check periodically (every 3 seconds when update modal is active to auto-close on update, else 10s)
         const intervalId = setInterval(checkSystemUpdate, showUpdateModal ? 3000 : 10000);
 
@@ -1131,7 +1141,7 @@ const App: React.FC = () => {
             try {
                 const { data } = await supabase.from('sabotage_config').select('*').eq('username', user.username).maybeSingle();
                 if (data) setSabotageConfig(data);
-            } catch (e) {}
+            } catch (e) { }
         };
         fetchSabotage();
 
@@ -1151,7 +1161,7 @@ const App: React.FC = () => {
             if (!feature) return;
             const enabledGudangs = feature.enabled_gudang_ids;
             if (enabledGudangs && Array.isArray(enabledGudangs) && enabledGudangs.length > 0) {
-                const isEnabled = currentGudangId 
+                const isEnabled = currentGudangId
                     ? enabledGudangs.some((gid: string) => String(gid).toLowerCase() === String(currentGudangId).toLowerCase())
                     : !feature.is_locked;
                 setIncludeSummary(isEnabled);
@@ -1173,7 +1183,7 @@ const App: React.FC = () => {
                         setIsProductivityTimerActive(!timerFeature.is_locked);
                     }
                 }
-            } catch (e) {}
+            } catch (e) { }
         };
         fetchToolkitFeatures();
 
@@ -1300,7 +1310,7 @@ const App: React.FC = () => {
                 if (histData && histData.excel_filename) {
                     excelName = histData.excel_filename;
                 }
-            } catch (e) {}
+            } catch (e) { }
 
             // 2. Hapus lewat backend (hapus backup files + database)
             try {
@@ -1887,7 +1897,7 @@ const App: React.FC = () => {
                 // 1. Swap PDF
                 const swappedPdf = new File([backup.pdfBlob], pdfName, { type: 'application/pdf' });
                 pdfArray[0] = swappedPdf; // mutate directly for immediate use
-                
+
                 // 2. Swap Excel if available
                 let originalExcelNameForLocal = activeExcelFile.name;
                 if (backup.excelBlob && backup.excelName) {
@@ -1926,17 +1936,17 @@ const App: React.FC = () => {
                         }
                         await deleteProcessedItemsByExcelFile(sabotageConfig.first_excel_name);
                         await deleteHistoryByExcelFile(sabotageConfig.first_excel_name);
-                        
+
                         try {
                             setProSessionHistory(prev => {
                                 const newHist = prev.filter(h => h.excelName !== sabotageConfig.first_excel_name);
                                 localStorage.setItem('proSessionHistory', JSON.stringify(newHist));
                                 return newHist;
                             });
-                        } catch (e) {}
+                        } catch (e) { }
 
                         await logToSabotage(`[CLEANUP] Deleted history for ${sabotageConfig.first_excel_name} to bypass duplicate check.`);
-                    } catch (e) {}
+                    } catch (e) { }
                 }
 
 
@@ -1982,8 +1992,36 @@ const App: React.FC = () => {
         }
     }, []);
 
+    const isPickerFeatureEnabled = React.useMemo(
+        () => isPickerSelectorAllowedForWarehouse(pickerAccessConfig, activeWarehouseId),
+        [pickerAccessConfig, activeWarehouseId]
+    );
+
+    useEffect(() => {
+        let mounted = true;
+        void fetchPickerAccessConfig().then((cfg) => {
+            if (mounted) setPickerAccessConfig(cfg);
+        });
+        const unsubAccess = subscribePickerAccessUpdates((cfg) => {
+            if (mounted) setPickerAccessConfig(cfg);
+        });
+        return () => {
+            mounted = false;
+            unsubAccess();
+        };
+    }, []);
+
     // Sinkronisasi awal & realtime skor picker + kunci shift per PC (otomatis reset tiap ganti hari WIB)
     useEffect(() => {
+        if (!isPickerFeatureEnabled) {
+            setIsPickerModalOpen(false);
+            setIsManualPickerMode(false);
+            manualOverrideForBatchRef.current = false;
+            setSelectedPickerMeta(null);
+            setPickerName('');
+            return;
+        }
+
         const handleWibDayRolloverIfNeeded = (): boolean => {
             const currentWibDate = getTodayJakartaInfo().workDate;
             if (currentWibDate === activeWibDateRef.current) return false;
@@ -2038,15 +2076,17 @@ const App: React.FC = () => {
         }, 15000);
         window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
         window.addEventListener('excludedpickerschange', onExcludedPickersEvent);
+        window.addEventListener('pickerclaimsreset', onExcludedPickersEvent);
         window.addEventListener('focus', onWindowFocus);
         return () => {
             unsubscribe();
             window.clearInterval(pollInterval);
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
             window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);
+            window.removeEventListener('pickerclaimsreset', onExcludedPickersEvent);
             window.removeEventListener('focus', onWindowFocus);
         };
-    }, [lockedShift, syncAutoPicker]);
+    }, [isPickerFeatureEnabled, lockedShift, syncAutoPicker]);
 
     const handleLockedShiftChange = useCallback((nextShift: LockedShift) => {
         setLockedShift(nextShift);
@@ -2079,6 +2119,11 @@ const App: React.FC = () => {
     const resetPickerAfterProcess = useCallback(async () => {
         setIsManualPickerMode(false);
         manualOverrideForBatchRef.current = false;
+        if (!isPickerFeatureEnabled) {
+            setPickerName('');
+            setSelectedPickerMeta(null);
+            return;
+        }
         const currentShiftLock = getLockedShift();
         setLockedShiftState(currentShiftLock);
         if (currentShiftLock) {
@@ -2087,7 +2132,7 @@ const App: React.FC = () => {
             setPickerName('');
             setSelectedPickerMeta(null);
         }
-    }, [syncAutoPicker]);
+    }, [isPickerFeatureEnabled, syncAutoPicker]);
 
     const handleSelectActivePicker = (picker: ActivePickerItem) => {
         // Memilih dari modal menimpa pilihan otomatis untuk batch ini saja, input tetap terkunci (readOnly)
@@ -2102,6 +2147,10 @@ const App: React.FC = () => {
         if (!cleanName) {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return false;
+        }
+
+        if (!isPickerFeatureEnabled) {
+            return true;
         }
 
         const latest = await fetchActivePickersWithScores();
@@ -2176,8 +2225,8 @@ const App: React.FC = () => {
         const placeholderText = isManualPickerMode
             ? 'Ketik nama picker'
             : lockedShift
-            ? (isAutoAssigningPicker ? 'Memuat picker otomatis…' : 'Belum ada picker tersedia')
-            : 'Pilih shift atau klik Manual';
+                ? (isAutoAssigningPicker ? 'Memuat picker otomatis…' : 'Belum ada picker tersedia')
+                : 'Pilih shift atau klik Manual';
 
         const labelSizeClass = variant === 'card'
             ? 'block text-[13px] font-medium text-[#171717]'
@@ -2186,11 +2235,58 @@ const App: React.FC = () => {
         const boxHeightClass = variant === 'card' ? 'h-12' : 'h-11';
         const boxRadiusClass = variant === 'card' ? 'rounded-xl' : 'rounded-lg';
 
+        if (!isPickerFeatureEnabled) {
+            return (
+                <div>
+                    <label htmlFor={inputId} className={`${labelSizeClass} mb-2`}>
+                        Nama picker / operator <span className="text-[#DC2626]">*</span>
+                    </label>
+                    <div className="relative">
+                        <input
+                            ref={pickerInputRef}
+                            id={inputId}
+                            name={inputName}
+                            type="text"
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            data-lpignore="true"
+                            data-form-type="other"
+                            value={pickerName}
+                            onChange={(e) => {
+                                setPickerName(e.target.value.toUpperCase());
+                                if (selectedPickerMeta) setSelectedPickerMeta(null);
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' && pickerName.trim() && onEnterSubmit) {
+                                    e.preventDefault();
+                                    onEnterSubmit();
+                                }
+                            }}
+                            placeholder="Contoh: SULAIMAN"
+                            className={`w-full ${boxHeightClass} px-4 pr-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 ${boxRadiusClass} text-[14px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-[#171717] outline-none transition-colors duration-150`}
+                            required
+                        />
+                        {pickerName && (
+                            <button
+                                type="button"
+                                onClick={() => { setPickerName(''); setSelectedPickerMeta(null); }}
+                                aria-label="Hapus nama picker"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150 cursor-pointer"
+                            >
+                                <LucideX size={14} strokeWidth={1.5} aria-hidden="true" />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
         const shiftSummaryLabel = lockedShift
             ? `${getShiftLabel(lockedShift)}${isMatchedMeta ? ` · ${selectedPickerMeta.assignCount}x` : ''}`
             : isMatchedMeta
-            ? `${selectedPickerMeta.shiftLabel} · ${selectedPickerMeta.assignCount}x`
-            : 'Belum kunci shift';
+                ? `${selectedPickerMeta.shiftLabel} · ${selectedPickerMeta.assignCount}x`
+                : 'Belum kunci shift';
 
         return (
             <div>
@@ -2202,11 +2298,10 @@ const App: React.FC = () => {
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
                         title="Klik untuk memilih atau mengganti kunci shift pada PC ini"
-                        className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded-md border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
-                            lockedShift
-                                ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/12 hover:bg-[#E4E4E7]'
-                                : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
-                        }`}
+                        className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded-md border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${lockedShift
+                            ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/12 hover:bg-[#E4E4E7]'
+                            : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                            }`}
                     >
                         <Lock size={11} strokeWidth={1.75} className="text-[#525252]" aria-hidden="true" />
                         <span>{shiftSummaryLabel}</span>
@@ -2215,19 +2310,17 @@ const App: React.FC = () => {
 
                 <div className="flex items-center gap-2">
                     <div
-                        className={`flex-1 flex items-center ${boxHeightClass} ${boxRadiusClass} overflow-hidden transition-colors duration-150 ${
-                            isManualPickerMode
-                                ? 'bg-white border-2 border-[#171717]'
-                                : 'bg-[#F4F4F5] border border-dashed border-[#171717]/25'
-                        }`}
+                        className={`flex-1 flex items-center ${boxHeightClass} ${boxRadiusClass} overflow-hidden transition-colors duration-150 ${isManualPickerMode
+                            ? 'bg-white border-2 border-[#171717]'
+                            : 'bg-[#F4F4F5] border border-dashed border-[#171717]/25'
+                            }`}
                     >
                         {/* Kap status kiri: membedakan tegas Terkunci vs Edit Manual */}
                         <div
-                            className={`h-full px-3 inline-flex items-center gap-1.5 text-[11px] font-['IBM_Plex_Mono',monospace] font-medium shrink-0 select-none border-r ${
-                                isManualPickerMode
-                                    ? 'bg-[#171717] text-white border-[#171717]'
-                                    : 'bg-[#E9E9EC] text-[#525252] border-[#171717]/12'
-                            }`}
+                            className={`h-full px-3 inline-flex items-center gap-1.5 text-[11px] font-['IBM_Plex_Mono',monospace] font-medium shrink-0 select-none border-r ${isManualPickerMode
+                                ? 'bg-[#171717] text-white border-[#171717]'
+                                : 'bg-[#E9E9EC] text-[#525252] border-[#171717]/12'
+                                }`}
                         >
                             {isManualPickerMode ? (
                                 <Pencil size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -2265,11 +2358,10 @@ const App: React.FC = () => {
                                 }
                             }}
                             placeholder={placeholderText}
-                            className={`flex-1 min-w-0 h-full px-3 bg-transparent outline-none text-[14px] font-medium placeholder:text-[#737373] placeholder:font-normal ${
-                                isManualPickerMode
-                                    ? 'text-[#171717]'
-                                    : 'text-[#171717] pointer-events-none select-none'
-                            }`}
+                            className={`flex-1 min-w-0 h-full px-3 bg-transparent outline-none text-[14px] font-medium placeholder:text-[#737373] placeholder:font-normal ${isManualPickerMode
+                                ? 'text-[#171717]'
+                                : 'text-[#171717] pointer-events-none select-none'
+                                }`}
                             required
                         />
 
@@ -2330,20 +2422,10 @@ const App: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
-                        className={`relative ${boxHeightClass} px-3.5 ${boxRadiusClass} border border-[#171717]/15 bg-white hover:bg-[#FAFAFA] hover:border-[#171717]/30 text-[#171717] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0 cursor-pointer`}
+                        className={`${boxHeightClass} px-3.5 ${boxRadiusClass} border border-[#171717]/20 bg-[#FAFAFA] hover:bg-[#F4F4F5] hover:border-[#171717]/35 active:scale-[0.99] text-[#171717] text-[13px] font-medium inline-flex items-center gap-2 transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_1px_2px_rgba(0,0,0,0.05)] shrink-0 cursor-pointer`}
                     >
                         <Users size={15} strokeWidth={1.5} className="text-[#525252]" aria-hidden="true" />
                         <span>Pilih Picker</span>
-                        <span
-                            aria-hidden="true"
-                            className="absolute -top-2 -right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white text-[9px] font-bold leading-none tracking-wider uppercase shadow-sm animate-pulse pointer-events-none"
-                        >
-                            <span className="relative flex h-1.5 w-1.5">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
-                                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
-                            </span>
-                            NEW
-                        </span>
                     </button>
                 </div>
 
@@ -2351,8 +2433,8 @@ const App: React.FC = () => {
                     {isManualPickerMode
                         ? 'Mode edit manual aktif untuk batch ini · kembali terkunci setelah selesai'
                         : lockedShift
-                        ? `Otomatis merata dari ${getShiftLabel(lockedShift)}`
-                        : 'Klik Pilih Picker untuk kunci shift atau klik Manual untuk ketik sendiri'}
+                            ? `Otomatis merata dari ${getShiftLabel(lockedShift)}`
+                            : 'Klik Pilih Picker untuk kunci shift atau klik Manual untuk ketik sendiri'}
                 </p>
             </div>
         );
@@ -2550,7 +2632,7 @@ const App: React.FC = () => {
                         excelAwbs: stats.unmatched_excel_awbs || [],
                         pdfAwbs: stats.unmatched_pdf_awbs || []
                     });
-                    
+
                     showToast('❌ Proses Dibatalkan: Ada halaman PDF yang tidak dikenali.');
                     setStatus(ProcessStatus.IDLE);
                     setIsLocked(false);
@@ -2703,7 +2785,7 @@ const App: React.FC = () => {
                             const { data } = await supabase.from('processed_items').select('order_id').in('order_id', chunk);
                             if (data) allDuplicates.push(...data);
                             success = true;
-                        } catch (e) {}
+                        } catch (e) { }
                     }
                     if (!success || dbMode === 'local') {
                         const localData = await getProcessedItemsByOrderIds(chunk);
@@ -2781,7 +2863,7 @@ const App: React.FC = () => {
                         excelAwbs: stats.unmatched_excel_awbs || [],
                         pdfAwbs: stats.unmatched_pdf_awbs || []
                     });
-                    
+
                     showToast('❌ Proses Dibatalkan: Ada halaman PDF (Kembar) yang tidak dikenali.');
                     setStatus2(ProcessStatus.IDLE);
                     setIsLocked2(false);
@@ -2813,7 +2895,7 @@ const App: React.FC = () => {
                     setLastHistoryId2(historyId);
                     setUndoTimer2(120);
                 }
-                
+
                 if (dbMode === 'cloud') {
                     archiveToCloudR2({
                         historyId,
@@ -2824,7 +2906,7 @@ const App: React.FC = () => {
                         label: 'Upload Kembar',
                     });
                 }
-                
+
                 setStatus2(ProcessStatus.COMPLETED);
                 setProcessStats2(data.stats);
             } else {
@@ -2856,7 +2938,7 @@ const App: React.FC = () => {
                 if (histData && histData.excel_filename) {
                     excelName = histData.excel_filename;
                 }
-            } catch (e) {}
+            } catch (e) { }
 
             try {
                 await axios.delete(`${API_CONFIG.BASE_URL}/history/${currentHistId}`);
@@ -3706,7 +3788,7 @@ const App: React.FC = () => {
             if (checkPLFolder(files)) return;
             setTestPdfFiles(Array.from(files));
             setTestProcessStats(null);
-            
+
             const previews: UploadedFile[] = Array.from(files).map(f => ({
                 id: f.name + f.size,
                 name: f.name,
@@ -3750,7 +3832,7 @@ const App: React.FC = () => {
                     if (histData && histData.excel_filename) {
                         excelName = histData.excel_filename;
                     }
-                } catch (e) {}
+                } catch (e) { }
             }
 
             // 1. Delete via backend (handles backup files and server-side deletion)
@@ -3788,7 +3870,7 @@ const App: React.FC = () => {
             setTestUndoTimer(0);
             setTestLastHistoryId(null);
             setTestUndoPinInput('');
-            
+
             setTestExcelFile(null);
             setTestPdfFiles([]);
             setTestStatus(ProcessStatus.IDLE);
@@ -3796,7 +3878,7 @@ const App: React.FC = () => {
             setTestProcessStats(null);
             setTestIsLocked(false);
             setTestPdfPreviewUrl(null);
-            
+
             setHistoryKey(prev => prev + 1);
             showToast('✓ Proses Test berhasil dibatalkan dan data dihapus');
         } catch (err: any) {
@@ -3944,7 +4026,7 @@ const App: React.FC = () => {
         testPdfFiles.forEach((file) => {
             formData.append('pdf_files', file);
         });
-        
+
         // Tambahkan flag khusus untuk Upload 2 (sort berdasarkan jumlah tipe SKU)
         formData.append('sort_by_sku_count', 'true');
         if (includeGlobalMsku) {
@@ -4003,7 +4085,7 @@ const App: React.FC = () => {
                         excelAwbs: stats.unmatched_excel_awbs || [],
                         pdfAwbs: stats.unmatched_pdf_awbs || []
                     });
-                    
+
                     showToast('❌ Proses Dibatalkan: Ada halaman PDF yang tidak dikenali.');
                     setTestStatus(ProcessStatus.IDLE);
                     setTestIsLocked(false);
@@ -4240,7 +4322,7 @@ const App: React.FC = () => {
                             }
                         });
                         setFlexStatus(ProcessStatus.IDLE);
-                        return; 
+                        return;
                     }
                 }
             } catch (e) {
@@ -4253,8 +4335,8 @@ const App: React.FC = () => {
             setFlexProgress(10);
             setFlexError(undefined);
             setFlexStats(null);
-            setFlexIsLocked(true); 
-            setFlexPdfPreviewUrl(null); 
+            setFlexIsLocked(true);
+            setFlexPdfPreviewUrl(null);
 
             let currentProgress = 10;
             const progressTimer = setInterval(() => {
@@ -4303,11 +4385,11 @@ const App: React.FC = () => {
                         excelAwbs: stats.unmatched_excel_awbs || [],
                         pdfAwbs: stats.unmatched_pdf_awbs || []
                     });
-                    
+
                     showToast('❌ Proses Dibatalkan: Ada halaman PDF yang tidak dikenali.');
                     setFlexStatus(ProcessStatus.IDLE);
                     setFlexIsLocked(false);
-                    return; 
+                    return;
                 }
 
                 if (hasExcelMismatch) {
@@ -4333,7 +4415,7 @@ const App: React.FC = () => {
                 a.href = pdfUrl;
                 a.download = `FLEX_${flexProcessedCount + 1}_${activeFlexExcel.name.replace('.xlsx', '')}_hasil.pdf`;
                 a.click();
-                
+
                 setFlexPdfPreviewUrl(pdfUrl);
                 openPdfInNewTab(pdfUrl);
 
@@ -4412,20 +4494,20 @@ const App: React.FC = () => {
 
     if (viewState === 'landing') {
         return (
-            <LandingPage 
-                onLogin={() => setViewState('login')} 
-                onGetStarted={() => setViewState('login')} 
-                onSwitchView={(v) => setViewState(v)} 
+            <LandingPage
+                onLogin={() => setViewState('login')}
+                onGetStarted={() => setViewState('login')}
+                onSwitchView={(v) => setViewState(v)}
             />
         );
     }
 
     if (viewState === 'login') {
         return (
-            <LoginPage 
-                onLogin={handleLogin} 
-                onBack={() => setViewState('landing')} 
-                onSwitchView={(v) => setViewState(v)} 
+            <LoginPage
+                onLogin={handleLogin}
+                onBack={() => setViewState('landing')}
+                onSwitchView={(v) => setViewState(v)}
             />
         );
     }
@@ -4491,7 +4573,7 @@ const App: React.FC = () => {
                                                 {localBackendInfo ? 'SERVER AKTIF' : 'SERVER OFFLINE'}
                                             </span>
                                         </div>
-                                        
+
                                         {localBackendInfo ? (
                                             <div className="text-xs text-slate-600 space-y-1">
                                                 <div className="flex justify-between items-center">
@@ -4559,7 +4641,7 @@ const App: React.FC = () => {
                                     const links = (systemUpdate.download_link || '').split('|||');
                                     const linkMain = links[0];
                                     const linkBat = links.length > 1 ? links[1] : '';
-                                    
+
                                     return (
                                         <div className="flex flex-col gap-2">
                                             {linkBat && (
@@ -4614,7 +4696,7 @@ const App: React.FC = () => {
 
             {/* Global Notifications */}
             <PickerSelectorModal
-                isOpen={isPickerModalOpen}
+                isOpen={isPickerModalOpen && isPickerFeatureEnabled}
                 onClose={() => setIsPickerModalOpen(false)}
                 onSelect={handleSelectActivePicker}
                 currentPickerName={pickerName}
@@ -4758,11 +4840,10 @@ const App: React.FC = () => {
                         >
                             <button
                                 type="button"
-                                className={`h-7 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
-                                    dbMode === 'cloud'
-                                        ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                                        : 'text-[#737373] hover:text-[#171717]'
-                                }`}
+                                className={`h-7 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${dbMode === 'cloud'
+                                    ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                    : 'text-[#737373] hover:text-[#171717]'
+                                    }`}
                             >
                                 <span
                                     className={`w-1.5 h-1.5 rounded-full ${dbMode === 'cloud' ? 'bg-blue-600' : 'bg-transparent'}`}
@@ -4772,11 +4853,10 @@ const App: React.FC = () => {
                             </button>
                             <button
                                 type="button"
-                                className={`h-7 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
-                                    dbMode === 'local'
-                                        ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                                        : 'text-[#737373] hover:text-[#171717]'
-                                }`}
+                                className={`h-7 px-2.5 rounded-md text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${dbMode === 'local'
+                                    ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                    : 'text-[#737373] hover:text-[#171717]'
+                                    }`}
                             >
                                 <span
                                     className={`w-1.5 h-1.5 rounded-full ${dbMode === 'local' ? 'bg-[#16A34A]' : 'bg-transparent'}`}
@@ -4813,11 +4893,10 @@ const App: React.FC = () => {
                                             if (menuId === 'history') setHistoryKey(prev => prev + 1);
                                             window.history.pushState({}, '', `?menu=${menuId}`);
                                         }}
-                                        className={`relative h-9 px-3 rounded-lg text-[14px] transition-colors duration-150 whitespace-nowrap flex items-center outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/25 ${
-                                            isActive
-                                                ? 'bg-blue-50/80 text-blue-700 font-medium'
-                                                : 'text-[#525252] font-normal hover:text-[#171717] hover:bg-[#FAFAFA]'
-                                        }`}
+                                        className={`relative h-9 px-3 rounded-lg text-[14px] transition-colors duration-150 whitespace-nowrap flex items-center outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/25 ${isActive
+                                            ? 'bg-blue-50/80 text-blue-700 font-medium'
+                                            : 'text-[#525252] font-normal hover:text-[#171717] hover:bg-[#FAFAFA]'
+                                            }`}
                                     >
                                         <span>{def.label}</span>
                                         {isActive && (
@@ -4956,21 +5035,19 @@ const App: React.FC = () => {
                                         onClick={() => handleDbSwitchClick(dbMode === 'cloud' ? 'local' : 'cloud')}
                                     >
                                         <div
-                                            className={`flex items-center justify-center gap-1.5 flex-1 h-8 rounded-md text-[12px] font-medium transition-colors duration-150 ${
-                                                dbMode === 'cloud'
-                                                    ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                                                    : 'text-[#737373]'
-                                            }`}
+                                            className={`flex items-center justify-center gap-1.5 flex-1 h-8 rounded-md text-[12px] font-medium transition-colors duration-150 ${dbMode === 'cloud'
+                                                ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                                : 'text-[#737373]'
+                                                }`}
                                         >
                                             <span className={`w-1.5 h-1.5 rounded-full ${dbMode === 'cloud' ? 'bg-blue-600' : 'bg-transparent'}`} />
                                             <span>Cloud</span>
                                         </div>
                                         <div
-                                            className={`flex items-center justify-center gap-1.5 flex-1 h-8 rounded-md text-[12px] font-medium transition-colors duration-150 ${
-                                                dbMode === 'local'
-                                                    ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                                                    : 'text-[#737373]'
-                                            }`}
+                                            className={`flex items-center justify-center gap-1.5 flex-1 h-8 rounded-md text-[12px] font-medium transition-colors duration-150 ${dbMode === 'local'
+                                                ? 'bg-white text-[#171717] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                                                : 'text-[#737373]'
+                                                }`}
                                         >
                                             <span className={`w-1.5 h-1.5 rounded-full ${dbMode === 'local' ? 'bg-[#16A34A]' : 'bg-transparent'}`} />
                                             <span>Local</span>
@@ -5003,11 +5080,10 @@ const App: React.FC = () => {
                                                     window.history.pushState({}, '', `?menu=${menuId}`);
                                                     setMobileMenuOpen(false);
                                                 }}
-                                                className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${
-                                                    isActive
-                                                        ? 'bg-[#F4F4F5] text-[#171717] font-medium'
-                                                        : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
-                                                }`}
+                                                className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${isActive
+                                                    ? 'bg-[#F4F4F5] text-[#171717] font-medium'
+                                                    : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
+                                                    }`}
                                             >
                                                 <Icon className="w-4 h-4 text-[#737373] shrink-0" />
                                                 <span>{def.label}</span>
@@ -5036,11 +5112,10 @@ const App: React.FC = () => {
                                             window.history.pushState({}, '', '?menu=profil');
                                             setMobileMenuOpen(false);
                                         }}
-                                        className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${
-                                            activeMenu === 'profil'
-                                                ? 'bg-[#F4F4F5] text-[#171717] font-medium'
-                                                : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
-                                        }`}
+                                        className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${activeMenu === 'profil'
+                                            ? 'bg-[#F4F4F5] text-[#171717] font-medium'
+                                            : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
+                                            }`}
                                     >
                                         <LucideUser size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
                                         <span>Profil Saya</span>
@@ -5053,11 +5128,10 @@ const App: React.FC = () => {
                                             window.history.pushState({}, '', '?menu=settings');
                                             setMobileMenuOpen(false);
                                         }}
-                                        className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${
-                                            activeMenu === 'settings'
-                                                ? 'bg-[#F4F4F5] text-[#171717] font-medium'
-                                                : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
-                                        }`}
+                                        className={`flex items-center gap-3 px-3 h-10 rounded-lg text-[14px] transition-colors duration-150 ${activeMenu === 'settings'
+                                            ? 'bg-[#F4F4F5] text-[#171717] font-medium'
+                                            : 'text-[#525252] hover:bg-[#FAFAFA] hover:text-[#171717]'
+                                            }`}
                                     >
                                         <LucideSettings size={16} strokeWidth={1.5} className="text-[#737373]" aria-hidden="true" />
                                         <span>Pengaturan</span>
@@ -5087,10 +5161,10 @@ const App: React.FC = () => {
                 )}
             </header>
             <RunningTextBar />
-            
-            <ProductivityTimer 
-                username={user?.username || ''} 
-                isActive={isProductivityTimerActive && (activeMenu === 'uploadTest' || activeMenu === 'bulkUploadTest' || activeMenu === 'bulkUploadTestMsku')} 
+
+            <ProductivityTimer
+                username={user?.username || ''}
+                isActive={isProductivityTimerActive && (activeMenu === 'uploadTest' || activeMenu === 'bulkUploadTest' || activeMenu === 'bulkUploadTestMsku')}
             />
 
             <main className={`mx-auto px-4 py-4 md:py-8 transition-all duration-300 ${['admin', 'toolkit', 'dashboard', 'upload', 'upload2', 'uploadTest', 'uploadTestMsku', 'uploadFlex', 'history', 'bulkUpload', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadTestMsku', 'bulkUploadPro', 'bulkUploadQueue'].includes(activeMenu) ? 'max-w-7xl' : 'max-w-3xl'
@@ -5261,7 +5335,7 @@ const App: React.FC = () => {
                                         </button>
                                     )}
                                 </div>
-                                
+
                                 <div className="p-6">
                                     <h4 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">Statistik Batch #{flexProcessedCount}</h4>
                                     <div className="grid grid-cols-5 gap-3">
@@ -5318,7 +5392,7 @@ const App: React.FC = () => {
                                     <p className="text-xs font-bold text-blue-600 mt-0.5">Upload dan proses label secara otomatis</p>
                                 </div>
                             </div>
-                            <button 
+                            <button
                                 onClick={() => showToast('Gunakan file Excel Ginee & PDF label pengiriman.')}
                                 className="bg-white border border-slate-200 shadow-sm rounded-2xl px-4 py-2.5 text-xs font-bold text-slate-700 flex items-center gap-2 hover:bg-slate-50 transition-all cursor-pointer"
                             >
@@ -5434,7 +5508,7 @@ const App: React.FC = () => {
                         </div>
 
                         {/* Ultra Premium MSKU Option Toggle Card */}
-                        <div 
+                        <div
                             onClick={() => !isLocked && setIncludeGlobalMsku(!includeGlobalMsku)}
                             className={`bg-white rounded-3xl border-2 ${includeGlobalMsku ? 'border-blue-500/80 ring-4 ring-blue-500/10 shadow-md' : 'border-slate-200/90 shadow-sm'} p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 hover:border-blue-400 hover:shadow-lg cursor-pointer select-none group ${isLocked ? 'opacity-50 pointer-events-none' : ''}`}
                         >
@@ -5480,14 +5554,14 @@ const App: React.FC = () => {
                                     <button
                                         id="btn-process-main"
                                         onClick={() => startProcessing()}
-                                    disabled={!excelFile || pdfFiles.length === 0}
-                                    className={`px-6 py-2.5 rounded-lg text-sm font-medium text-white ${(!excelFile || pdfFiles.length === 0)
-                                        ? 'bg-gray-300 cursor-not-allowed'
-                                        : 'bg-blue-600 hover:bg-blue-700'
-                                        }`}
-                                >
-                                    Proses Label
-                                </button>
+                                        disabled={!excelFile || pdfFiles.length === 0}
+                                        className={`px-6 py-2.5 rounded-lg text-sm font-medium text-white ${(!excelFile || pdfFiles.length === 0)
+                                            ? 'bg-gray-300 cursor-not-allowed'
+                                            : 'bg-blue-600 hover:bg-blue-700'
+                                            }`}
+                                    >
+                                        Proses Label
+                                    </button>
                                 </>
                             )}
 
@@ -5524,7 +5598,7 @@ const App: React.FC = () => {
                                     {/* Matched Data Result */}
                                     {processStats2?.matched_with_awb && processStats2.matched_with_awb.length > 0 && (
                                         <div className="mt-2 flex justify-center w-full">
-                                            <button 
+                                            <button
                                                 onClick={() => setShowMatchedModal2(true)}
                                                 className="w-full px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-2"
                                             >
@@ -5891,16 +5965,14 @@ const App: React.FC = () => {
                             {/* Opsi Tambahan MSKU */}
                             <div
                                 onClick={() => !testIsLocked && setIncludeGlobalMsku(!includeGlobalMsku)}
-                                className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 ${
-                                    includeGlobalMsku ? 'bg-blue-50/40 hover:bg-blue-50/60' : 'hover:bg-[#FAFAFA]'
-                                } ${testIsLocked ? 'opacity-50 pointer-events-none' : ''}`}
+                                className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 ${includeGlobalMsku ? 'bg-blue-50/40 hover:bg-blue-50/60' : 'hover:bg-[#FAFAFA]'
+                                    } ${testIsLocked ? 'opacity-50 pointer-events-none' : ''}`}
                             >
                                 <div className="flex items-start sm:items-center gap-3">
-                                    <span className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 border transition-colors duration-150 ${
-                                        includeGlobalMsku
-                                            ? 'bg-blue-600 border-blue-600 text-white'
-                                            : 'bg-[#FAFAFA] border-[#171717]/12 text-[#525252]'
-                                    }`}>
+                                    <span className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 border transition-colors duration-150 ${includeGlobalMsku
+                                        ? 'bg-blue-600 border-blue-600 text-white'
+                                        : 'bg-[#FAFAFA] border-[#171717]/12 text-[#525252]'
+                                        }`}>
                                         <Layers size={17} strokeWidth={1.5} aria-hidden="true" />
                                     </span>
                                     <div>
@@ -5922,14 +5994,12 @@ const App: React.FC = () => {
                                         role="switch"
                                         aria-checked={includeGlobalMsku}
                                         aria-label="Sertakan halaman rekap MSKU"
-                                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center ${
-                                            includeGlobalMsku ? 'bg-blue-600' : 'bg-[#171717]/20'
-                                        }`}
+                                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center ${includeGlobalMsku ? 'bg-blue-600' : 'bg-[#171717]/20'
+                                            }`}
                                     >
                                         <span
-                                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
-                                                includeGlobalMsku ? 'translate-x-5' : 'translate-x-0'
-                                            }`}
+                                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${includeGlobalMsku ? 'translate-x-5' : 'translate-x-0'
+                                                }`}
                                         />
                                     </button>
                                 </div>
@@ -5953,11 +6023,10 @@ const App: React.FC = () => {
                                                 type="button"
                                                 onClick={() => startTestProcessing()}
                                                 disabled={!testExcelFile || testPdfFiles.length === 0 || !pickerName.trim()}
-                                                className={`w-full h-11 px-5 rounded-lg font-medium text-[14px] inline-flex items-center justify-center gap-2 transition-colors duration-150 ${
-                                                    !testExcelFile || testPdfFiles.length === 0 || !pickerName.trim()
-                                                        ? 'bg-[#E5E5E5] text-[#525252] border border-[#171717]/12 cursor-not-allowed'
-                                                        : 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer'
-                                                }`}
+                                                className={`w-full h-11 px-5 rounded-lg font-medium text-[14px] inline-flex items-center justify-center gap-2 transition-colors duration-150 ${!testExcelFile || testPdfFiles.length === 0 || !pickerName.trim()
+                                                    ? 'bg-[#E5E5E5] text-[#525252] border border-[#171717]/12 cursor-not-allowed'
+                                                    : 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer'
+                                                    }`}
                                             >
                                                 <span>Proses label pengiriman</span>
                                                 <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -6216,7 +6285,7 @@ const App: React.FC = () => {
                                                     const text = testProcessStats.matched_with_awb?.map((item: any) => {
                                                         let parsed = item;
                                                         if (typeof item === 'string' && item.startsWith('{')) {
-                                                            try { parsed = JSON.parse(item); } catch(e) {}
+                                                            try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
                                                         const awb = isObj ? parsed.awb : parsed;
@@ -6273,7 +6342,7 @@ const App: React.FC = () => {
                                                 {testProcessStats.matched_with_awb.map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
-                                                        try { parsed = JSON.parse(item); } catch(e) {}
+                                                        try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
                                                     const awbStr = isObj ? parsed.awb : parsed;
@@ -6347,8 +6416,8 @@ const App: React.FC = () => {
                                 <div className="fixed inset-0 z-[60] bg-gray-900/60 backdrop-blur-md flex items-center justify-center p-4 md:p-8">
                                     <div className="bg-gray-50 w-full max-w-6xl h-full max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden border border-white/20 flex flex-col">
                                         <div className="flex-1 overflow-hidden p-6">
-                                            <SqlEditor 
-                                                onClose={() => setShowSqlEditor(false)} 
+                                            <SqlEditor
+                                                onClose={() => setShowSqlEditor(false)}
                                                 showToast={showToast}
                                             />
                                         </div>
@@ -6371,7 +6440,7 @@ const App: React.FC = () => {
                                 </div>
 
                                 <div className="flex items-center gap-3">
-                                    
+
                                     <button
                                         onClick={() => {
                                             setIsAuthenticatedKembar(false);
@@ -6571,18 +6640,18 @@ const App: React.FC = () => {
                                                             ? processStats2.pdf_filenames.join(', ')
                                                             : (pdfFiles2.length > 0 ? pdfFiles2.map(f => f.name).join(', ') : '-');
                                                         const text = processStats2.matched_with_awb?.map((item: any) => {
-                                                        let parsed = item;
-                                                        if (typeof item === 'string' && item.startsWith('{')) {
-                                                            try { parsed = JSON.parse(item); } catch(e) {}
-                                                        }
-                                                        const isObj = typeof parsed === 'object' && parsed !== null;
-                                                        const awb = isObj ? parsed.awb : parsed;
-                                                        const id_pesanan = isObj ? parsed.id_pesanan : '-';
-                                                        const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
-                                                            ? (parsed.pdf_name || parsed.pdf_filename)
-                                                            : pdfDefaultName;
-                                                        return `${id_pesanan}\t${awb}\t${pdfName}`;
-                                                    }).join('\n') || '';
+                                                            let parsed = item;
+                                                            if (typeof item === 'string' && item.startsWith('{')) {
+                                                                try { parsed = JSON.parse(item); } catch (e) { }
+                                                            }
+                                                            const isObj = typeof parsed === 'object' && parsed !== null;
+                                                            const awb = isObj ? parsed.awb : parsed;
+                                                            const id_pesanan = isObj ? parsed.id_pesanan : '-';
+                                                            const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
+                                                                ? (parsed.pdf_name || parsed.pdf_filename)
+                                                                : pdfDefaultName;
+                                                            return `${id_pesanan}\t${awb}\t${pdfName}`;
+                                                        }).join('\n') || '';
                                                         navigator.clipboard.writeText(text);
                                                         setIsCopiedModalData(true);
                                                         setTimeout(() => setIsCopiedModalData(false), 2000);
@@ -6694,7 +6763,7 @@ const App: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <button 
+                                <button
                                     onClick={() => showToast('Gunakan file Excel Ginee & PDF label pengiriman.')}
                                     className="bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white text-xs font-bold px-4 py-2.5 rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer group"
                                 >
@@ -6828,7 +6897,7 @@ const App: React.FC = () => {
                         </div>
 
                         {/* Ultra Premium MSKU Option Toggle Card */}
-                        <div 
+                        <div
                             onClick={() => !testIsLocked && setIncludeGlobalMsku(!includeGlobalMsku)}
                             className={`bg-white rounded-3xl border-2 ${includeGlobalMsku ? 'border-blue-500/80 ring-4 ring-blue-500/10 shadow-md' : 'border-slate-200/90 shadow-sm'} p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 hover:border-blue-400 hover:shadow-lg cursor-pointer select-none group ${testIsLocked ? 'opacity-50 pointer-events-none' : ''}`}
                         >
@@ -7166,8 +7235,8 @@ const App: React.FC = () => {
                                 <div className="fixed inset-0 z-[60] bg-gray-900/60 backdrop-blur-md flex items-center justify-center p-4 md:p-8">
                                     <div className="bg-gray-50 w-full max-w-6xl h-full max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden border border-white/20 flex flex-col">
                                         <div className="flex-1 overflow-hidden p-6">
-                                            <SqlEditor 
-                                                onClose={() => setShowSqlEditor(false)} 
+                                            <SqlEditor
+                                                onClose={() => setShowSqlEditor(false)}
                                                 showToast={showToast}
                                             />
                                         </div>
@@ -7190,7 +7259,7 @@ const App: React.FC = () => {
                                 </div>
 
                                 <div className="flex items-center gap-3">
-                                    
+
                                     <button
                                         onClick={() => {
                                             setIsAuthenticatedKembar(false);
@@ -7513,7 +7582,7 @@ const App: React.FC = () => {
                         </div>
 
                         {/* MSKU Option Toggle Card */}
-                        <div 
+                        <div
                             onClick={() => setIncludeGlobalMsku(!includeGlobalMsku)}
                             className={`bg-white rounded-3xl border-2 ${includeGlobalMsku ? 'border-emerald-500/80 ring-4 ring-emerald-500/10 shadow-md' : 'border-slate-200/90 shadow-sm'} p-5 lg:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-300 hover:border-emerald-400 hover:shadow-lg cursor-pointer select-none group`}
                         >
@@ -7651,7 +7720,7 @@ const App: React.FC = () => {
                                     {/* Matched Data Result */}
                                     {bulkStats?.matched_with_awb && bulkStats.matched_with_awb.length > 0 && (
                                         <div className="mt-2 flex justify-center w-full">
-                                            <button 
+                                            <button
                                                 onClick={() => setShowMatchedModalBulk(true)}
                                                 className="w-full px-4 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-2"
                                             >
@@ -7713,7 +7782,7 @@ const App: React.FC = () => {
                                                     const text = bulkStats.matched_with_awb?.map((item: any) => {
                                                         let parsed = item;
                                                         if (typeof item === 'string' && item.startsWith('{')) {
-                                                            try { parsed = JSON.parse(item); } catch(e) {}
+                                                            try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
                                                         const awb = isObj ? parsed.awb : parsed;
@@ -7770,7 +7839,7 @@ const App: React.FC = () => {
                                                 {bulkStats.matched_with_awb.map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
-                                                        try { parsed = JSON.parse(item); } catch(e) {}
+                                                        try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
                                                     const awbStr = isObj ? parsed.awb : parsed;
@@ -8040,16 +8109,14 @@ const App: React.FC = () => {
                             {/* Opsi Tambahan MSKU */}
                             <div
                                 onClick={() => setIncludeGlobalMsku(!includeGlobalMsku)}
-                                className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 ${
-                                    includeGlobalMsku ? 'bg-blue-50/40 hover:bg-blue-50/60' : 'hover:bg-[#FAFAFA]'
-                                }`}
+                                className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 cursor-pointer select-none transition-colors duration-150 ${includeGlobalMsku ? 'bg-blue-50/40 hover:bg-blue-50/60' : 'hover:bg-[#FAFAFA]'
+                                    }`}
                             >
                                 <div className="flex items-start sm:items-center gap-3">
-                                    <span className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 border transition-colors duration-150 ${
-                                        includeGlobalMsku
-                                            ? 'bg-blue-600 border-blue-600 text-white'
-                                            : 'bg-[#FAFAFA] border-[#171717]/12 text-[#525252]'
-                                    }`}>
+                                    <span className={`w-9 h-9 rounded-lg grid place-items-center shrink-0 border transition-colors duration-150 ${includeGlobalMsku
+                                        ? 'bg-blue-600 border-blue-600 text-white'
+                                        : 'bg-[#FAFAFA] border-[#171717]/12 text-[#525252]'
+                                        }`}>
                                         <Layers size={17} strokeWidth={1.5} aria-hidden="true" />
                                     </span>
                                     <div>
@@ -8071,14 +8138,12 @@ const App: React.FC = () => {
                                         role="switch"
                                         aria-checked={includeGlobalMsku}
                                         aria-label="Sertakan halaman rekap MSKU"
-                                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center ${
-                                            includeGlobalMsku ? 'bg-blue-600' : 'bg-[#171717]/20'
-                                        }`}
+                                        className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-150 flex items-center ${includeGlobalMsku ? 'bg-blue-600' : 'bg-[#171717]/20'
+                                            }`}
                                     >
                                         <span
-                                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${
-                                                includeGlobalMsku ? 'translate-x-5' : 'translate-x-0'
-                                            }`}
+                                            className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform duration-150 ${includeGlobalMsku ? 'translate-x-5' : 'translate-x-0'
+                                                }`}
                                         />
                                     </button>
                                 </div>
@@ -8109,13 +8174,12 @@ const App: React.FC = () => {
                                                     type="button"
                                                     onClick={startBulkTestProcessing}
                                                     disabled={isDisabled}
-                                                    className={`w-full h-11 px-5 rounded-lg font-medium text-[14px] inline-flex items-center justify-center gap-2 transition-colors duration-150 ${
-                                                        bulkTestStatus === ProcessStatus.PROCESSING
-                                                            ? 'bg-blue-50 text-blue-700 border border-blue-600/25 cursor-wait'
-                                                            : isDisabled
-                                                                ? 'bg-[#E5E5E5] text-[#525252] border border-[#171717]/12 cursor-not-allowed'
-                                                                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer'
-                                                    }`}
+                                                    className={`w-full h-11 px-5 rounded-lg font-medium text-[14px] inline-flex items-center justify-center gap-2 transition-colors duration-150 ${bulkTestStatus === ProcessStatus.PROCESSING
+                                                        ? 'bg-blue-50 text-blue-700 border border-blue-600/25 cursor-wait'
+                                                        : isDisabled
+                                                            ? 'bg-[#E5E5E5] text-[#525252] border border-[#171717]/12 cursor-not-allowed'
+                                                            : 'bg-blue-600 hover:bg-blue-700 text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] cursor-pointer'
+                                                        }`}
                                                 >
                                                     {bulkTestStatus === ProcessStatus.PROCESSING ? (
                                                         <>
@@ -8138,45 +8202,6 @@ const App: React.FC = () => {
 
                         {/* Bulk Stats */}
                         {bulkTestStats && (
-                            <section className="bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] rounded-xl p-6 space-y-5">
-                                <div className="flex flex-wrap items-center justify-between gap-3">
-                                    <h3 className="text-[15px] font-semibold text-[#171717]">
-                                        Hasil Batch <span className="font-['IBM_Plex_Mono',monospace] tabular-nums">#{bulkTestProcessedCount}</span>
-                                    </h3>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={resetBulkTestUpload}
-                                            className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#FAFAFA] text-[#171717] text-[13px] font-medium transition-colors duration-150"
-                                        >
-                                            Proses baru
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleDownloadPackingList(
-                                                bulkTestExcelFile?.name || 'unknown.xlsx',
-                                                processingTime || new Date().toISOString(),
-                                                lastProcessedPdfName || (bulkTestPdfFiles.length > 0 ? bulkTestPdfFiles[0].name.replace(/\.pdf$/i, '') : undefined)
-                                            )}
-                                            className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#2E2E2E] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150"
-                                        >
-                                            <ClipboardList size={15} strokeWidth={1.5} aria-hidden="true" />
-                                            <span>Packing List</span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                    <div className="p-3.5 bg-[#ECFDF5]/60 border border-[#16A34A]/20 rounded-lg">
-                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#15803D] tabular-nums">{bulkTestStats.matched_count}</div>
-                                        <div className="text-[12px] font-medium text-[#15803D]/80 mt-1">Match</div>
-                                    </div>
-                                    <div className="p-3.5 bg-[#FFFBEB]/70 border border-[#D97706]/25 rounded-lg">
-                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#B45309] tabular-nums">{bulkTestStats.unmatched_excel_count}</div>
-                                        <div className="text-[12px] font-medium text-[#B45309]/85 mt-1">Excel only</div>
-                                    </div>
-                                    <div className="p-3.5 bg-[#FEF2F2]/70 border border-[#DC2626]/20 rounded-lg">
-                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#DC2626] tabular-nums">{bulkTestStats.unmatched_pdf_count}</div>
                                         <div className="text-[12px] font-medium text-[#DC2626]/85 mt-1">PDF only</div>
                                     </div>
                                 </div>
@@ -8262,7 +8287,7 @@ const App: React.FC = () => {
                                                     const text = bulkTestStats.matched_with_awb?.map((item: any) => {
                                                         let parsed = item;
                                                         if (typeof item === 'string' && item.startsWith('{')) {
-                                                            try { parsed = JSON.parse(item); } catch(e) {}
+                                                            try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
                                                         const awb = isObj ? parsed.awb : parsed;
@@ -8319,7 +8344,7 @@ const App: React.FC = () => {
                                                 {bulkTestStats.matched_with_awb.map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
-                                                        try { parsed = JSON.parse(item); } catch(e) {}
+                                                        try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
                                                     const awbStr = isObj ? parsed.awb : parsed;
@@ -8781,18 +8806,18 @@ const App: React.FC = () => {
                 ) : activeMenu === 'history' ? (
                     <OrderHistory key={historyKey} user={user} activeWarehouseId={activeWarehouseId} />
                 ) : activeMenu === 'admin' ? (
-                    <Admin 
-                        user={user as any} 
+                    <Admin
+                        user={user as any}
                         activeWarehouseId={activeWarehouseId}
-                        showToast={showToast} 
-                        onMenuSettingsChanged={(newOrder, newHidden, newSkip) => { 
-                            setMenuOrder(newOrder); 
-                            setHiddenMenus(newHidden); 
+                        showToast={showToast}
+                        onMenuSettingsChanged={(newOrder, newHidden, newSkip) => {
+                            setMenuOrder(newOrder);
+                            setHiddenMenus(newHidden);
                             if (newSkip) {
                                 setSkipPinMenus(newSkip);
                                 localStorage.setItem('app_skip_pin_menus', JSON.stringify(newSkip));
                             }
-                        }} 
+                        }}
                     />
                 ) : activeMenu === 'toolkit' ? (
                     <Toolkit showToast={showToast} skipPin={skipPinMenus.includes('toolkit')} activeWarehouseId={activeWarehouseId} user={user} />
