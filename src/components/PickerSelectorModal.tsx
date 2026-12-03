@@ -93,10 +93,19 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     const onExcludedEvent = () => {
       setPersistedExcluded(getExcludedPickers());
     };
+    const onWindowFocus = () => {
+      loadPickers(true);
+    };
+    const pollInterval = window.setInterval(() => {
+      loadPickers(true);
+    }, 10000);
     window.addEventListener('excludedpickerschange', onExcludedEvent);
+    window.addEventListener('focus', onWindowFocus);
     return () => {
       unsub();
+      window.clearInterval(pollInterval);
       window.removeEventListener('excludedpickerschange', onExcludedEvent);
+      window.removeEventListener('focus', onWindowFocus);
     };
   }, [isOpen]);
 

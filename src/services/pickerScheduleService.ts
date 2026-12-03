@@ -485,7 +485,6 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
         event: '*',
         schema: 'public',
         table: 'picker_daily_claims',
-        filter: `work_date=eq.${today.workDate}`,
       },
       () => onUpdate()
     )
@@ -495,7 +494,6 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
         event: '*',
         schema: 'public',
         table: 'picker_daily_exclusions',
-        filter: `work_date=eq.${today.workDate}`,
       },
       () => onUpdate()
     )

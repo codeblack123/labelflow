@@ -2004,12 +2004,25 @@ const App: React.FC = () => {
                 void syncAutoPicker(lockedShift, true);
             }
         };
+        const onWindowFocus = () => {
+            if (!manualOverrideForBatchRef.current && lockedShift) {
+                void syncAutoPicker(lockedShift);
+            }
+        };
+        const pollInterval = window.setInterval(() => {
+            if (!manualOverrideForBatchRef.current && lockedShift) {
+                void syncAutoPicker(lockedShift);
+            }
+        }, 15000);
         window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
         window.addEventListener('excludedpickerschange', onExcludedPickersEvent);
+        window.addEventListener('focus', onWindowFocus);
         return () => {
             unsubscribe();
+            window.clearInterval(pollInterval);
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
             window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);
+            window.removeEventListener('focus', onWindowFocus);
         };
     }, [lockedShift, syncAutoPicker]);
 
@@ -2069,16 +2082,30 @@ const App: React.FC = () => {
             return false;
         }
 
-        let targetMeta =
-            selectedPickerMeta && selectedPickerMeta.staffName === cleanName
-                ? selectedPickerMeta
-                : null;
-
-        if (!targetMeta) {
-            const latest = await fetchActivePickersWithScores();
-            if (!latest.claimsTableReady) return true;
-            targetMeta = latest.pickers.find((p) => p.staffName === cleanName) ?? null;
+        const latest = await fetchActivePickersWithScores();
+        if (!isManualPickerMode && latest.excludedNames.has(cleanName)) {
+            const next = lockedShift ? getLeastAssignedPicker(latest.pickers, latest.excludedNames, lockedShift) : null;
+            if (next) {
+                setPickerName(next.staffName);
+                setSelectedPickerMeta(next);
+            } else {
+                setPickerName('');
+                setSelectedPickerMeta(null);
+            }
+            const msg = `Picker "${cleanName}" baru saja dikecualikan untuk hari ini oleh admin/PC lain. Daftar telah diperbarui.`;
+            showToast(`⛔ ${msg}`);
+            alert(msg);
+            setIsPickerModalOpen(true);
+            return false;
         }
+
+        let targetMeta =
+            latest.pickers.find((p) => p.staffName === cleanName) ??
+            (selectedPickerMeta && selectedPickerMeta.staffName === cleanName
+                ? selectedPickerMeta
+                : null);
+
+        if (!latest.claimsTableReady) return true;
 
         if (!targetMeta) {
             return true;

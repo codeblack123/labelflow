@@ -132,6 +132,9 @@ CREATE POLICY "Allow all on picker_daily_exclusions"
   USING (true)
   WITH CHECK (true);
 
+ALTER TABLE public.picker_daily_claims REPLICA IDENTITY FULL;
+ALTER TABLE public.picker_daily_exclusions REPLICA IDENTITY FULL;
+
 DO $$
 BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE public.picker_daily_exclusions;
