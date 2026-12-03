@@ -24,6 +24,7 @@ import {
   getLeastAssignedPicker,
   getLockedShift,
   getShiftLabel,
+  resetShiftClaimCounts,
   setLockedShift,
   subscribePickerUpdates,
   toggleExcludedPicker,
@@ -83,7 +84,10 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [showTutorial, setShowTutorial] = useState(false);
   const [tutorialCountdown, setTutorialCountdown] = useState(TUTORIAL_DURATION_SEC);
   const [calloutGeo, setCalloutGeo] = useState<CalloutGeometry | null>(null);
+  const [devModeNew, setDevModeNew] = useState(false);
+  const [resettingShift, setResettingShift] = useState<ShiftKey | 'all' | null>(null);
 
+  const secretBufferRef = useRef('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const modalBoxRef = useRef<HTMLDivElement | null>(null);
   const shiftTargetRef = useRef<HTMLDivElement | null>(null);
@@ -312,6 +316,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    secretBufferRef.current = '';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (showTutorial) {
@@ -319,6 +324,22 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           return;
         }
         onClose();
+        return;
+      }
+
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.length === 1 &&
+        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      ) {
+        const next = (secretBufferRef.current + e.key.toLowerCase()).slice(-10);
+        secretBufferRef.current = next;
+        if (next === 'devmodenew') {
+          setDevModeNew((prev) => !prev);
+          secretBufferRef.current = '';
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -380,6 +401,20 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     await loadPickers(true);
   };
 
+  const handleResetShiftClaims = async (targetShift: ShiftKey | 'all') => {
+    if (resettingShift) return;
+    setResettingShift(targetShift);
+    try {
+      const res = await resetShiftClaimCounts(targetShift, data?.today.workDate);
+      if (res.ok) {
+        await loadPickers(true);
+        window.dispatchEvent(new CustomEvent('excludedpickerschange'));
+      }
+    } finally {
+      setResettingShift(null);
+    }
+  };
+
   if (!isOpen) return null;
 
   const totalExcludedToday = persistedExcluded.size;
@@ -424,9 +459,22 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => handleSetLockedShift(isShiftLocked ? null : shiftKey)}
+          <div className="flex items-center gap-2 shrink-0">
+            {devModeNew && (
+              <button
+                type="button"
+                disabled={resettingShift !== null}
+                onClick={() => void handleResetShiftClaims(shiftKey)}
+                title={`Reset skor ${title} (1x, 2x, ...) menjadi 0x`}
+                className="h-8 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 border border-[#dc2626]/30 bg-[#fef2f2] text-[#dc2626] hover:bg-[#fee2e2] transition-colors duration-150 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${resettingShift === shiftKey ? 'animate-spin' : ''}`} strokeWidth={1.5} />
+                <span>{resettingShift === shiftKey ? 'Mereset…' : 'Reset 0x'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleSetLockedShift(isShiftLocked ? null : shiftKey)}
             className={`h-8 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border transition-colors duration-150 shrink-0 cursor-pointer ${
               isShiftLocked
                 ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
@@ -445,6 +493,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             )}
             <span>{isShiftLocked ? 'Terkunci' : 'Kunci shift'}</span>
           </button>
+          </div>
         </div>
 
         {/* Daftar picker gaya manifest gudang */}

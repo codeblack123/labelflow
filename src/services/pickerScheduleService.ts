@@ -425,6 +425,31 @@ export function getLeastAssignedPicker(
   return null;
 }
 
+export async function resetShiftClaimCounts(
+  shiftKey?: ShiftKey | 'all',
+  workDate?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const targetDate = workDate || getTodayJakartaInfo().workDate;
+  let query = vpsScheduleSupabase
+    .from('picker_daily_claims')
+    .update({
+      assign_count: 0,
+      last_claimed_by: null,
+      last_claimed_at: null,
+    })
+    .eq('work_date', targetDate);
+
+  if (shiftKey === 'akmal' || shiftKey === 'rian') {
+    query = query.eq('shift_key', shiftKey);
+  }
+
+  const { error } = await query;
+  if (error) {
+    return { ok: false, error: `Gagal mereset skor picker: ${error.message}` };
+  }
+  return { ok: true };
+}
+
 export async function claimPickerSlot(
   shiftKey: ShiftKey,
   staffName: string,
