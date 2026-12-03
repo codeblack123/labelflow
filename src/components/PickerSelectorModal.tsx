@@ -290,7 +290,13 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   }, [isOpen, showTutorial, data, measureTutorialGeometry]);
 
   const openTutorialLayer = () => {
-    setTutorialCountdown(TUTORIAL_DURATION_SEC);
+    let seen = false;
+    try {
+      seen = Boolean(localStorage.getItem(TUTORIAL_SEEN_KEY));
+    } catch {
+      seen = false;
+    }
+    setTutorialCountdown(seen ? 0 : TUTORIAL_DURATION_SEC);
     setShowTutorial(true);
   };
 
@@ -636,11 +642,12 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <button
               type="button"
               onClick={openTutorialLayer}
-              className="h-9 px-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#232325] rounded-lg border border-[#171717]/10 dark:border-white/[0.08] transition-colors duration-150 cursor-pointer"
-              title="Lihat panduan penggunaan modal picker"
+              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#171717] dark:text-[#ededed] bg-[#fafafa] dark:bg-[#232325] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.1] rounded-lg border border-[#171717]/15 dark:border-white/[0.12] transition-colors duration-150 cursor-pointer"
+              title="Buka ulang tutorial penggunaan modal picker"
+              aria-label="Buka tutorial"
             >
-              <HelpCircle className="w-4 h-4" strokeWidth={1.5} />
-              <span className="hidden sm:inline">Panduan</span>
+              <HelpCircle className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.75} />
+              <span>Tutorial</span>
             </button>
             <button
               type="button"
