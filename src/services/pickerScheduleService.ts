@@ -427,7 +427,8 @@ export function getLeastAssignedPicker(
 
 export async function resetShiftClaimCounts(
   shiftKey?: ShiftKey | 'all',
-  workDate?: string
+  workDate?: string,
+  staffName?: string
 ): Promise<{ ok: boolean; error?: string }> {
   const targetDate = workDate || getTodayJakartaInfo().workDate;
   let query = vpsScheduleSupabase
@@ -441,6 +442,9 @@ export async function resetShiftClaimCounts(
 
   if (shiftKey === 'akmal' || shiftKey === 'rian') {
     query = query.eq('shift_key', shiftKey);
+  }
+  if (staffName) {
+    query = query.eq('staff_name', staffName.trim().toUpperCase());
   }
 
   const { error } = await query;

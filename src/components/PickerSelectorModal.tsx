@@ -334,9 +334,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         e.key.length === 1 &&
         !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
       ) {
-        const next = (secretBufferRef.current + e.key.toLowerCase()).slice(-10);
+        const next = (secretBufferRef.current + e.key.toLowerCase()).slice(-7);
         secretBufferRef.current = next;
-        if (next === 'devmodenew') {
+        if (next === 'devmenu') {
           setDevModeNew((prev) => !prev);
           secretBufferRef.current = '';
         }
@@ -401,11 +401,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     await loadPickers(true);
   };
 
-  const handleResetShiftClaims = async (targetShift: ShiftKey | 'all') => {
+  const handleResetShiftClaims = async (targetShift: ShiftKey | 'all', staffName?: string) => {
     if (resettingShift) return;
     setResettingShift(targetShift);
     try {
-      const res = await resetShiftClaimCounts(targetShift, data?.today.workDate);
+      const res = await resetShiftClaimCounts(targetShift, data?.today.workDate, staffName);
       if (res.ok) {
         await loadPickers(true);
         window.dispatchEvent(new CustomEvent('excludedpickerschange'));
@@ -570,6 +570,21 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                             {isZero ? '0x · Siap' : `${picker.assignCount}x`}
                           </span>
 
+                          {devModeNew && !isZero && (
+                            <button
+                              type="button"
+                              disabled={resettingShift !== null}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleResetShiftClaims(picker.shiftKey, picker.staffName);
+                              }}
+                              title={`Reset skor ${picker.staffName} menjadi 0x`}
+                              className="h-8 px-2 rounded-md border border-[#dc2626]/30 bg-[#fef2f2] text-[11px] font-medium text-[#dc2626] hover:bg-[#fee2e2] inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
+                              <span>0x</span>
+                            </button>
+                          )}
                           <button
                             ref={attachExcludeTutorialRef ? excludeTargetRef : undefined}
                             type="button"
@@ -673,6 +688,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               <span className="text-xs text-[#525252] dark:text-[#a1a1a6] bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/8 dark:border-white/[0.08] px-2 py-0.5 rounded-md">
                 Sinkron langsung
               </span>
+              {devModeNew && (
+                <span className="text-[11px] font-['IBM_Plex_Mono',monospace] font-medium text-[#dc2626] bg-[#fef2f2] border border-[#dc2626]/25 px-2 py-0.5 rounded-md">
+                  DEV MENU
+                </span>
+              )}
               {activeLockedShift && (
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#171717] dark:text-[#ededed] bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/12 dark:border-white/[0.1] px-2 py-0.5 rounded-md">
                   <Lock className="w-3.5 h-3.5 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
@@ -808,12 +828,20 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               className="w-4 h-4 text-[#737373] dark:text-[#85858b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
               strokeWidth={1.5}
             />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama picker"
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val.trim().toLowerCase() === 'devmenu') {
+                    setDevModeNew((prev) => !prev);
+                    setSearch('');
+                    return;
+                  }
+                  setSearch(val);
+                }}
+                placeholder="Cari nama picker"
               className="w-full h-10 pl-9 pr-9 text-sm bg-[#fafafa] focus:bg-white dark:bg-[#232325] dark:focus:bg-[#232325] text-[#171717] dark:text-[#ededed] placeholder:text-[#737373] dark:placeholder:text-[#85858b] border border-[#171717]/15 dark:border-white/[0.1] rounded-lg outline-none focus:border-[#171717]/40 dark:focus:border-white/30 transition-colors duration-150"
             />
             {search && (
