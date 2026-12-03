@@ -42,6 +42,7 @@ import {
     getLeastAssignedPicker,
     getLockedShift,
     getShiftLabel,
+    getTodayJakartaInfo,
     setLockedShift,
     subscribePickerUpdates,
 } from './services/pickerScheduleService';
@@ -145,6 +146,7 @@ const App: React.FC = () => {
     const [isManualPickerMode, setIsManualPickerMode] = useState<boolean>(false);
     const [isAutoAssigningPicker, setIsAutoAssigningPicker] = useState<boolean>(false);
     const manualOverrideForBatchRef = useRef<boolean>(false);
+    const activeWibDateRef = useRef<string>(getTodayJakartaInfo().workDate);
     const pickerInputRef = useRef<HTMLInputElement | null>(null);
     const pickerFieldId = useId();
     // Menu state with persistence
@@ -1980,19 +1982,36 @@ const App: React.FC = () => {
         }
     }, []);
 
-    // Sinkronisasi awal & realtime skor picker + kunci shift per PC
+    // Sinkronisasi awal & realtime skor picker + kunci shift per PC (otomatis reset tiap ganti hari WIB)
     useEffect(() => {
+        const handleWibDayRolloverIfNeeded = (): boolean => {
+            const currentWibDate = getTodayJakartaInfo().workDate;
+            if (currentWibDate === activeWibDateRef.current) return false;
+            activeWibDateRef.current = currentWibDate;
+            setLockedShift(null);
+            setLockedShiftState(null);
+            setIsManualPickerMode(false);
+            manualOverrideForBatchRef.current = false;
+            setPickerName('');
+            setSelectedPickerMeta(null);
+            window.dispatchEvent(new CustomEvent<string>('labelflow-wib-day-change', { detail: currentWibDate }));
+            return true;
+        };
+
+        handleWibDayRolloverIfNeeded();
         setIsManualPickerMode(false);
         manualOverrideForBatchRef.current = false;
         if (lockedShift) {
             void syncAutoPicker(lockedShift, true);
         }
         const unsubscribe = subscribePickerUpdates(() => {
+            if (handleWibDayRolloverIfNeeded()) return;
             if (!manualOverrideForBatchRef.current && lockedShift) {
                 void syncAutoPicker(lockedShift);
             }
         });
         const onLockedShiftEvent = (e: Event) => {
+            if (handleWibDayRolloverIfNeeded()) return;
             const detail = (e as CustomEvent<LockedShift>).detail ?? getLockedShift();
             setLockedShiftState(detail);
             setIsManualPickerMode(false);
@@ -2000,16 +2019,19 @@ const App: React.FC = () => {
             void syncAutoPicker(detail, true);
         };
         const onExcludedPickersEvent = () => {
+            if (handleWibDayRolloverIfNeeded()) return;
             if (!manualOverrideForBatchRef.current && lockedShift) {
                 void syncAutoPicker(lockedShift, true);
             }
         };
         const onWindowFocus = () => {
+            if (handleWibDayRolloverIfNeeded()) return;
             if (!manualOverrideForBatchRef.current && lockedShift) {
                 void syncAutoPicker(lockedShift);
             }
         };
         const pollInterval = window.setInterval(() => {
+            if (handleWibDayRolloverIfNeeded()) return;
             if (!manualOverrideForBatchRef.current && lockedShift) {
                 void syncAutoPicker(lockedShift);
             }
@@ -2308,10 +2330,20 @@ const App: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
-                        className={`${boxHeightClass} px-3.5 ${boxRadiusClass} border border-[#171717]/15 bg-white hover:bg-[#FAFAFA] hover:border-[#171717]/30 text-[#171717] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0 cursor-pointer`}
+                        className={`relative ${boxHeightClass} px-3.5 ${boxRadiusClass} border border-[#171717]/15 bg-white hover:bg-[#FAFAFA] hover:border-[#171717]/30 text-[#171717] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0 cursor-pointer`}
                     >
                         <Users size={15} strokeWidth={1.5} className="text-[#525252]" aria-hidden="true" />
                         <span>Pilih Picker</span>
+                        <span
+                            aria-hidden="true"
+                            className="absolute -top-2 -right-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white text-[9px] font-bold leading-none tracking-wider uppercase shadow-sm animate-pulse pointer-events-none"
+                        >
+                            <span className="relative flex h-1.5 w-1.5">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-90" />
+                                <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-white" />
+                            </span>
+                            NEW
+                        </span>
                     </button>
                 </div>
 

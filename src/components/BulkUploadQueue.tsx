@@ -17,6 +17,7 @@ import {
     getExcludedPickers,
     getLockedShift,
     getShiftLabel,
+    getTodayJakartaInfo,
     setLockedShift,
     subscribePickerUpdates,
 } from '../services/pickerScheduleService';
@@ -60,13 +61,35 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
     const [isPickerLockModalOpen, setIsPickerLockModalOpen] = useState(false);
     const [isDistributing, setIsDistributing] = useState(false);
     const [lockedShift, setLockedShiftState] = useState<LockedShift>(() => getLockedShift());
+    const activeWibDateRef = useRef<string>(getTodayJakartaInfo().workDate);
 
     useEffect(() => {
+        const resetIfWibDayChanged = () => {
+            const nowWib = getTodayJakartaInfo().workDate;
+            if (nowWib === activeWibDateRef.current) return false;
+            activeWibDateRef.current = nowWib;
+            setLockedShift(null);
+            setLockedShiftState(null);
+            setBatches(prev =>
+                prev.map(b =>
+                    b.status === 'done'
+                        ? b
+                        : { ...b, pickerName: '', pickerMeta: null, isManual: false }
+                )
+            );
+            return true;
+        };
+
         const onLockedShiftEvent = (e: Event) => {
+            if (resetIfWibDayChanged()) return;
             const detail = (e as CustomEvent<LockedShift>).detail ?? getLockedShift();
             setLockedShiftState(detail);
         };
+        const onWibDayChange = () => {
+            resetIfWibDayChanged();
+        };
         const onExcludedPickersEvent = (e: Event) => {
+            if (resetIfWibDayChanged()) return;
             const list = (e as CustomEvent<string[]>).detail;
             const excludedSet = Array.isArray(list) ? new Set(list) : getExcludedPickers();
             setBatches(prev =>
@@ -78,8 +101,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
             );
         };
         window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+        window.addEventListener('labelflow-wib-day-change', onWibDayChange);
         window.addEventListener('excludedpickerschange', onExcludedPickersEvent);
+        window.addEventListener('focus', resetIfWibDayChanged);
+        const dayPoll = window.setInterval(resetIfWibDayChanged, 30000);
         const unsubRealtime = subscribePickerUpdates(() => {
+            if (resetIfWibDayChanged()) return;
             void fetchActivePickersWithScores().then((res) => {
                 setBatches(prev =>
                     prev.map(b =>
@@ -92,8 +119,11 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
         });
         return () => {
             unsubRealtime();
+            window.clearInterval(dayPoll);
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+            window.removeEventListener('labelflow-wib-day-change', onWibDayChange);
             window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);
+            window.removeEventListener('focus', resetIfWibDayChanged);
         };
     }, []);
 
@@ -683,7 +713,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                             onClick={() => setIsPickerLockModalOpen(true)}
                             disabled={isRunning}
                             title="Pilih kunci shift otomatis pada PC ini"
-                            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-50 ${
+                            className={`relative flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-50 ${
                                 lockedShift
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                                     : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
@@ -691,6 +721,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                         >
                             <Lock className="w-3.5 h-3.5" />
                             <span>{lockedShift ? `Kunci: ${getShiftLabel(lockedShift)}` : 'Belum Kunci Shift'}</span>
+                            <span
+                                aria-hidden="true"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white text-[9px] font-bold leading-none tracking-wider uppercase animate-pulse"
+                            >
+                                NEW
+                            </span>
                         </button>
                         {batches.length > 0 && (
                             <button

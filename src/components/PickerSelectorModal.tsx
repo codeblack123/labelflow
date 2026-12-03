@@ -97,6 +97,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       loadPickers(true);
     };
     const pollInterval = window.setInterval(() => {
+      setInternalLockedShift(getLockedShift());
       loadPickers(true);
     }, 10000);
     window.addEventListener('excludedpickerschange', onExcludedEvent);

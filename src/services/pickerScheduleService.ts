@@ -10,7 +10,21 @@ const EXCLUDED_PICKERS_STORAGE_KEY = 'labelflow_excluded_pickers';
 export function getLockedShift(): LockedShift {
   try {
     const raw = localStorage.getItem(LOCKED_SHIFT_STORAGE_KEY);
-    if (raw === 'akmal' || raw === 'rian' || raw === 'all') return raw;
+    if (!raw) return null;
+    const todayWib = getTodayJakartaInfo().workDate;
+    if (raw.startsWith('{')) {
+      const parsed = JSON.parse(raw) as { shift?: unknown; workDate?: unknown };
+      if (
+        parsed.workDate === todayWib &&
+        (parsed.shift === 'akmal' || parsed.shift === 'rian' || parsed.shift === 'all')
+      ) {
+        return parsed.shift;
+      }
+      localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
+      return null;
+    }
+    // Reset format lama yang belum terikat tanggal WIB
+    localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
     return null;
   } catch {
     return null;
@@ -22,7 +36,11 @@ export function setLockedShift(shift: LockedShift): void {
     if (!shift) {
       localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
     } else {
-      localStorage.setItem(LOCKED_SHIFT_STORAGE_KEY, shift);
+      const todayWib = getTodayJakartaInfo().workDate;
+      localStorage.setItem(
+        LOCKED_SHIFT_STORAGE_KEY,
+        JSON.stringify({ shift, workDate: todayWib })
+      );
     }
     window.dispatchEvent(new CustomEvent<LockedShift>('lockedshiftchange', { detail: shift }));
   } catch {
