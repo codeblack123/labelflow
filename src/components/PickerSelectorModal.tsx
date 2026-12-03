@@ -58,7 +58,7 @@ interface CalloutGeometry {
     sy: number;
     dx: number;
     dy: number;
-    midY: number;
+    points: string;
     targetBox: RectBox;
   }>;
   modalW: number;
@@ -187,31 +187,89 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       };
     };
 
-    const defs: Array<{
-      id: string;
-      num: string;
-      src: HTMLElement | null;
-      dst: HTMLElement | null;
-      srcXRatio: number;
-      stepOffset: number;
-    }> = [
-      { id: 'shift', num: '01', src: shiftTargetRef.current, dst: card1Ref.current, srcXRatio: 0.28, stepOffset: 44 },
-      { id: 'search', num: '02', src: searchTargetRef.current, dst: card2Ref.current, srcXRatio: 0.48, stepOffset: 32 },
-      { id: 'exclude', num: '03', src: excludeTargetRef.current || columnsFallbackRef.current, dst: card3Ref.current, srcXRatio: 0.5, stepOffset: 20 },
-      { id: 'autopick', num: '04', src: autoPickTargetRef.current, dst: card4Ref.current, srcXRatio: 0.52, stepOffset: 54 },
-    ];
+    const sShift = toLocal(shiftTargetRef.current);
+    const d1 = toLocal(card1Ref.current);
+    const sSearch = toLocal(searchTargetRef.current);
+    const d2 = toLocal(card2Ref.current);
+    const sExclude = toLocal(excludeTargetRef.current || columnsFallbackRef.current);
+    const d3 = toLocal(card3Ref.current);
+    const sAuto = toLocal(autoPickTargetRef.current);
+    const d4 = toLocal(card4Ref.current);
 
     const lines: CalloutGeometry['lines'] = [];
-    for (const def of defs) {
-      const s = toLocal(def.src);
-      const d = toLocal(def.dst);
-      if (!s || !d) continue;
-      const sx = s.left + s.width * def.srcXRatio;
-      const sy = s.top + s.height;
-      const dx = d.left + d.width * 0.5;
-      const dy = d.top;
-      const midY = Math.max(sy + 14, dy - def.stepOffset);
-      lines.push({ id: def.id, num: def.num, sx, sy, dx, dy, midY, targetBox: s });
+
+    if (sShift && d1) {
+      const sx = sShift.left - 4;
+      const sy = sShift.top + sShift.height * 0.5;
+      const dx = d1.left + d1.width * 0.5;
+      const dy = d1.top;
+      const gutterX = 12;
+      const midY = dy - 28;
+      lines.push({
+        id: 'shift',
+        num: '01',
+        sx,
+        sy,
+        dx,
+        dy,
+        points: `${sx},${sy} ${gutterX},${sy} ${gutterX},${midY} ${dx},${midY} ${dx},${dy}`,
+        targetBox: sShift,
+      });
+    }
+
+    if (sSearch && d2) {
+      const sx = sSearch.left + sSearch.width * 0.36;
+      const sy = sSearch.top + sSearch.height + 4;
+      const dx = d2.left + d2.width * 0.5;
+      const dy = d2.top;
+      const midY = Math.max(sy + 14, dy - 20);
+      lines.push({
+        id: 'search',
+        num: '02',
+        sx,
+        sy,
+        dx,
+        dy,
+        points: `${sx},${sy} ${sx},${midY} ${dx},${midY} ${dx},${dy}`,
+        targetBox: sSearch,
+      });
+    }
+
+    if (sExclude && d3) {
+      const sx = sExclude.left + sExclude.width * 0.5;
+      const sy = sExclude.top + sExclude.height + 4;
+      const dx = d3.left + d3.width * 0.5;
+      const dy = d3.top;
+      const midY = Math.max(sy + 14, dy - 16);
+      lines.push({
+        id: 'exclude',
+        num: '03',
+        sx,
+        sy,
+        dx,
+        dy,
+        points: `${sx},${sy} ${sx},${midY} ${dx},${midY} ${dx},${dy}`,
+        targetBox: sExclude,
+      });
+    }
+
+    if (sAuto && d4) {
+      const sx = sAuto.left + sAuto.width + 4;
+      const sy = sAuto.top + sAuto.height * 0.5;
+      const dx = d4.left + d4.width * 0.5;
+      const dy = d4.top;
+      const gutterX = mRect.width - 12;
+      const midY = dy - 28;
+      lines.push({
+        id: 'autopick',
+        num: '04',
+        sx,
+        sy,
+        dx,
+        dy,
+        points: `${sx},${sy} ${gutterX},${sy} ${gutterX},${midY} ${dx},${midY} ${dx},${dy}`,
+        targetBox: sAuto,
+      });
     }
 
     setCalloutGeo({
@@ -772,17 +830,61 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           {renderShiftColumn('rian', 'Shift Rian', rianFiltered, rianAll)}
         </div>
 
-        {/* Layer Panduan / Tutorial dengan Garis Penunjuk & Hitung Mundur 7 Detik */}
+        {/* Layer Panduan / Tutorial dengan Spotlight Mask SVG & Hitung Mundur 7 Detik */}
         {showTutorial && (
           <div
             role="region"
             aria-label="Panduan penggunaan pemilih picker"
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 z-30 bg-[#0f0f10]/80 flex flex-col justify-end overflow-y-auto"
+            className="absolute inset-0 z-30 flex flex-col justify-end overflow-y-auto bg-[#0f0f10]/75 lg:bg-transparent"
           >
-            {/* Sorotan target UI + garis panjang SVG ke setiap kartu penjelasan */}
+            {/* Scrim spotlight + garis panjang SVG non-overlapping pada desktop */}
             {calloutGeo && (
               <div className="hidden lg:block absolute inset-0 pointer-events-none">
+                <svg
+                  width={calloutGeo.modalW}
+                  height={calloutGeo.modalH}
+                  className="absolute inset-0 w-full h-full"
+                >
+                  <defs>
+                    <mask id="picker-tutorial-spotlight">
+                      <rect x="0" y="0" width={calloutGeo.modalW} height={calloutGeo.modalH} fill="white" />
+                      {calloutGeo.lines.map((item) => (
+                        <rect
+                          key={`cut-${item.id}`}
+                          x={item.targetBox.left - 4}
+                          y={item.targetBox.top - 4}
+                          width={item.targetBox.width + 8}
+                          height={item.targetBox.height + 8}
+                          rx={8}
+                          fill="black"
+                        />
+                      ))}
+                    </mask>
+                  </defs>
+                  <rect
+                    x="0"
+                    y="0"
+                    width={calloutGeo.modalW}
+                    height={calloutGeo.modalH}
+                    fill="rgba(15, 15, 16, 0.70)"
+                    mask="url(#picker-tutorial-spotlight)"
+                  />
+                  {calloutGeo.lines.map((item) => (
+                    <g key={`line-${item.id}`}>
+                      <circle cx={item.sx} cy={item.sy} r={3.5} fill="#ffffff" />
+                      <polyline
+                        fill="none"
+                        stroke="#ffffff"
+                        strokeOpacity={0.95}
+                        strokeWidth={1.75}
+                        points={item.points}
+                      />
+                      <circle cx={item.dx} cy={item.dy} r={3} fill="#ffffff" />
+                    </g>
+                  ))}
+                </svg>
+
                 {calloutGeo.lines.map((item) => (
                   <div
                     key={`spot-${item.id}`}
@@ -792,126 +894,106 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                       width: item.targetBox.width + 8,
                       height: item.targetBox.height + 8,
                     }}
-                    className="absolute rounded-lg border border-white/85 bg-white/[0.07]"
+                    className="absolute rounded-lg border-2 border-white shadow-[0_0_0_1px_rgba(23,23,23,0.18)]"
                   >
-                    <span className="absolute -top-2.5 -left-1 px-1.5 py-0.5 rounded bg-[#ededed] text-[#141415] font-['IBM_Plex_Mono',monospace] text-[10px] font-medium leading-none tabular-nums">
+                    <span className="absolute -top-3 left-1.5 px-1.5 py-0.5 rounded bg-[#171717] text-white border border-white/80 font-['IBM_Plex_Mono',monospace] text-[10px] font-medium leading-none tabular-nums">
                       {item.num}
                     </span>
                   </div>
                 ))}
-
-                <svg
-                  width={calloutGeo.modalW}
-                  height={calloutGeo.modalH}
-                  className="absolute inset-0 w-full h-full"
-                >
-                  {calloutGeo.lines.map((item) => (
-                    <g key={`line-${item.id}`}>
-                      <circle cx={item.sx} cy={item.sy} r={3.5} fill="#ededed" />
-                      <polyline
-                        fill="none"
-                        stroke="#e5e5e5"
-                        strokeOpacity={0.85}
-                        strokeWidth={1.5}
-                        points={`${item.sx},${item.sy} ${item.sx},${item.midY} ${item.dx},${item.midY} ${item.dx},${item.dy}`}
-                      />
-                      <circle cx={item.dx} cy={item.dy} r={2.5} fill="#ededed" />
-                    </g>
-                  ))}
-                </svg>
               </div>
             )}
 
-            {/* Kartu keterangan fitur + bar hitung mundur 7 detik */}
+            {/* Kartu keterangan fitur kontras tinggi + bar hitung mundur 7 detik */}
             <div className="relative z-10 p-4 sm:p-5 flex flex-col gap-3 mt-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div
                   ref={card1Ref}
-                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                  className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] p-3.5 flex flex-col gap-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)]"
                 >
-                  <div className="flex items-center gap-2 text-[#ededed]">
-                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                  <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
                       01
                     </span>
-                    <Lock className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <Lock className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Kunci shift PC ini</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                  <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
                     Pilih dan kunci shift yang ditangani komputer ini lebih dulu agar nama picker terisi otomatis merata. Tersimpan khusus PC ini dan reset otomatis tiap ganti hari WIB
                   </p>
                 </div>
 
                 <div
                   ref={card2Ref}
-                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                  className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] p-3.5 flex flex-col gap-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)]"
                 >
-                  <div className="flex items-center gap-2 text-[#ededed]">
-                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                  <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
                       02
                     </span>
-                    <Search className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <Search className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Pencarian cepat</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                  <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
                     Ketik nama picker untuk menyaring kedua shift, lalu klik ikon silang untuk menghapus pencarian. Kolom cari selalu kembali kosong saat modal ditutup
                   </p>
                 </div>
 
                 <div
                   ref={card3Ref}
-                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                  className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] p-3.5 flex flex-col gap-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)]"
                 >
-                  <div className="flex items-center gap-2 text-[#ededed]">
-                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                  <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
                       03
                     </span>
-                    <UserX className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <UserX className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Kecualikan staf hari ini</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                  <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
                     Tekan Kecualikan bila picker tidak masuk atau dialihkan tugas hari ini agar tidak masuk pembagian otomatis. Berlaku serentak di semua PC admin hari ini
                   </p>
                 </div>
 
                 <div
                   ref={card4Ref}
-                  className="rounded-xl border border-white/15 bg-[#19191b] p-3.5 flex flex-col gap-1.5"
+                  className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] p-3.5 flex flex-col gap-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.28)]"
                 >
-                  <div className="flex items-center gap-2 text-[#ededed]">
-                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-[#141415] bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                  <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
+                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
                       04
                     </span>
-                    <UserCheck className="w-4 h-4 text-[#a1a1a6]" strokeWidth={1.5} />
+                    <UserCheck className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Pilih otomatis &amp; manual</span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#a1a1a6]">
+                  <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
                     Klik Pilih Otomatis untuk mengambil picker giliran paling sedikit (0x · Siap), atau klik baris nama langsung. Gunakan Pulihkan untuk mengaktifkan picker lagi
                   </p>
                 </div>
               </div>
 
               {/* Footer hitung mundur 7 detik */}
-              <div className="rounded-xl border border-white/15 bg-[#19191b] overflow-hidden">
-                <div className="h-1 w-full bg-white/[0.08]">
+              <div className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
+                <div className="h-1 w-full bg-[#e4e4e7] dark:bg-white/[0.08]">
                   <div
-                    className="h-full w-full bg-[#ededed] origin-left transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                    className="h-full w-full bg-[#171717] dark:bg-[#ededed] origin-left transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
                     style={{
                       transform: `scaleX(${(TUTORIAL_DURATION_SEC - tutorialCountdown) / TUTORIAL_DURATION_SEC})`,
                     }}
                   />
                 </div>
                 <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 text-xs text-[#a1a1a6] tabular-nums">
-                    <Clock className="w-4 h-4 text-[#85858b] shrink-0" strokeWidth={1.5} />
+                  <div className="flex items-center gap-2.5 text-xs text-[#525252] dark:text-[#a1a1a6] tabular-nums">
+                    <Clock className="w-4 h-4 text-[#737373] dark:text-[#85858b] shrink-0" strokeWidth={1.5} />
                     {tutorialCountdown > 0 ? (
                       <span>
                         Mohon baca panduan di atas sebelum melanjutkan ·{' '}
-                        <strong className="font-medium text-[#ededed]">
+                        <strong className="font-medium text-[#171717] dark:text-[#ededed]">
                           {tutorialCountdown} detik tersisa
                         </strong>
                       </span>
                     ) : (
-                      <span className="text-[#ededed]">
+                      <span className="text-[#171717] dark:text-[#ededed] font-medium">
                         Panduan selesai dibaca · tutup lapisan ini untuk memakai pemilih picker
                       </span>
                     )}
@@ -923,8 +1005,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                     onClick={closeTutorialLayer}
                     className={`h-9 px-4 rounded-lg text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150 tabular-nums shrink-0 ${
                       tutorialCountdown > 0
-                        ? 'bg-[#232325] text-[#85858b] border border-white/[0.08] cursor-not-allowed'
-                        : 'bg-[#ededed] hover:bg-white text-[#141415] cursor-pointer'
+                        ? 'bg-[#f4f4f5] text-[#737373] border border-[#171717]/10 dark:bg-[#232325] dark:text-[#85858b] dark:border-white/[0.08] cursor-not-allowed'
+                        : 'bg-[#171717] hover:bg-[#262626] text-white dark:bg-[#ededed] dark:hover:bg-white dark:text-[#141415] cursor-pointer'
                     }`}
                   >
                     <Check className="w-4 h-4" strokeWidth={1.5} />
