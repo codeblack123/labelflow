@@ -197,11 +197,39 @@ function sanitizeUuid(input: string | null | undefined): string | null {
     : null;
 }
 
+function formatJakartaDate(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
 function sanitizeDate(input: string | null | undefined): string {
-  if (input && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())) {
-    return input.trim();
+  if (input) {
+    const trimmed = input.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatJakartaDate(parsed);
+    }
   }
-  return new Date().toISOString().slice(0, 10);
+  return formatJakartaDate(new Date());
+}
+
+function getCandidateDates(primaryDate: string): string[] {
+  const candidates = [primaryDate];
+  const parsed = new Date(`${primaryDate}T00:00:00Z`);
+  if (!Number.isNaN(parsed.getTime())) {
+    const prevDate = new Date(parsed.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (prevDate !== primaryDate) {
+      candidates.push(prevDate);
+    }
+  }
+  return candidates;
 }
 
 function assertWarehouseAllowed(claims: SessionClaims, gudangId: string): boolean {
@@ -610,82 +638,85 @@ async function handleDownloadLink(request: Request, env: BrokerEnv): Promise<Res
   };
   const targetKind = kindMap[reqType];
 
-  for (const gid of candidateWarehouses) {
-    const prefix = `${gid}/${batchDate}/${historyId}/`;
-    const manifestObj = await env.LABEL_BUCKET.get(`${prefix}manifest.json`);
+  const candidateDates = getCandidateDates(batchDate);
+  for (const dateFolder of candidateDates) {
+    for (const gid of candidateWarehouses) {
+      const prefix = `${gid}/${dateFolder}/${historyId}/`;
+      const manifestObj = await env.LABEL_BUCKET.get(`${prefix}manifest.json`);
 
-    if (manifestObj) {
-      const manifest = (await manifestObj.json()) as BatchManifest;
-      const matched = manifest.files.filter((f) => f.kind === targetKind);
-      if (matched.length > 0) {
-        const urls = await Promise.all(
-          matched.map(async (f) => ({
-            key: f.key,
-            filename: f.filename,
-            url: await createSignedFileUrl(
-              origin,
-              f.key,
-              f.filename,
-              f.content_type === "application/pdf",
-              env.AUTH_TOKEN_SECRET!
-            ),
-          }))
-        );
-        return jsonResponse({ ok: true, urls }, 200, request, env);
+      if (manifestObj) {
+        const manifest = (await manifestObj.json()) as BatchManifest;
+        const matched = manifest.files.filter((f) => f.kind === targetKind);
+        if (matched.length > 0) {
+          const urls = await Promise.all(
+            matched.map(async (f) => ({
+              key: f.key,
+              filename: f.filename,
+              url: await createSignedFileUrl(
+                origin,
+                f.key,
+                f.filename,
+                f.content_type === "application/pdf",
+                env.AUTH_TOKEN_SECRET!
+              ),
+            }))
+          );
+          return jsonResponse({ ok: true, urls }, 200, request, env);
+        }
       }
-    }
 
-    // Fallback direct key head checks if manifest wasn't finalized
-    const fallbackCandidates: Array<{ key: string; filename: string; inline: boolean }> = [];
-    if (reqType === "excel" && body.excel_filename) {
-      const name = sanitizeSegment(body.excel_filename, "data.xlsx");
-      fallbackCandidates.push({ key: `${prefix}excel_original/${name}`, filename: name, inline: false });
-    } else if (reqType === "pdf-original" && Array.isArray(body.pdf_filenames)) {
-      body.pdf_filenames.forEach((p, idx) => {
-        const name = sanitizeSegment(p, "original.pdf");
-        fallbackCandidates.push({ key: `${prefix}pdf_original/${idx}_${name}`, filename: name, inline: true });
-      });
-    } else if (reqType === "pdf-result") {
-      fallbackCandidates.push({
-        key: `${prefix}pdf_hasil/Labels_Custom_Gabungan.pdf`,
-        filename: "Labels_Custom_Gabungan.pdf",
-        inline: true,
-      });
-    } else if (reqType === "packing-list") {
-      const excelBase = body.excel_filename
-        ? sanitizeSegment(body.excel_filename.replace(/\.xlsx?$/i, ""), "Packing_List")
-        : "Packing_List";
-      fallbackCandidates.push({
-        key: `${prefix}packing_list/Packing_List_${excelBase}.xlsx`,
-        filename: `Packing_List_${excelBase}.xlsx`,
-        inline: false,
-      });
-      fallbackCandidates.push({
-        key: `${prefix}packing_list/packing_list.csv`,
-        filename: "packing_list.csv",
-        inline: false,
-      });
-    }
-
-    const foundUrls: Array<{ key: string; filename: string; url: string }> = [];
-    for (const cand of fallbackCandidates) {
-      const head = await env.LABEL_BUCKET.head(cand.key);
-      if (head) {
-        foundUrls.push({
-          key: cand.key,
-          filename: cand.filename,
-          url: await createSignedFileUrl(
-            origin,
-            cand.key,
-            cand.filename,
-            cand.inline,
-            env.AUTH_TOKEN_SECRET!
-          ),
+      // Fallback direct key head checks if manifest wasn't finalized
+      const fallbackCandidates: Array<{ key: string; filename: string; inline: boolean }> = [];
+      if (reqType === "excel" && body.excel_filename) {
+        const name = sanitizeSegment(body.excel_filename, "data.xlsx");
+        fallbackCandidates.push({ key: `${prefix}excel_original/${name}`, filename: name, inline: false });
+      } else if (reqType === "pdf-original" && Array.isArray(body.pdf_filenames)) {
+        body.pdf_filenames.forEach((p, idx) => {
+          const name = sanitizeSegment(p, "original.pdf");
+          fallbackCandidates.push({ key: `${prefix}pdf_original/${idx}_${name}`, filename: name, inline: true });
+        });
+      } else if (reqType === "pdf-result") {
+        fallbackCandidates.push({
+          key: `${prefix}pdf_hasil/Labels_Custom_Gabungan.pdf`,
+          filename: "Labels_Custom_Gabungan.pdf",
+          inline: true,
+        });
+      } else if (reqType === "packing-list") {
+        const excelBase = body.excel_filename
+          ? sanitizeSegment(body.excel_filename.replace(/\.xlsx?$/i, ""), "Packing_List")
+          : "Packing_List";
+        fallbackCandidates.push({
+          key: `${prefix}packing_list/Packing_List_${excelBase}.xlsx`,
+          filename: `Packing_List_${excelBase}.xlsx`,
+          inline: false,
+        });
+        fallbackCandidates.push({
+          key: `${prefix}packing_list/packing_list.csv`,
+          filename: "packing_list.csv",
+          inline: false,
         });
       }
-    }
-    if (foundUrls.length > 0) {
-      return jsonResponse({ ok: true, urls: foundUrls }, 200, request, env);
+
+      const foundUrls: Array<{ key: string; filename: string; url: string }> = [];
+      for (const cand of fallbackCandidates) {
+        const head = await env.LABEL_BUCKET.head(cand.key);
+        if (head) {
+          foundUrls.push({
+            key: cand.key,
+            filename: cand.filename,
+            url: await createSignedFileUrl(
+              origin,
+              cand.key,
+              cand.filename,
+              cand.inline,
+              env.AUTH_TOKEN_SECRET!
+            ),
+          });
+        }
+      }
+      if (foundUrls.length > 0) {
+        return jsonResponse({ ok: true, urls: foundUrls }, 200, request, env);
+      }
     }
   }
 
@@ -739,26 +770,29 @@ async function handleBatchLinks(request: Request, env: BrokerEnv): Promise<Respo
     "packing-list": [],
   };
 
-  for (const gid of candidateWarehouses) {
-    const prefix = `${gid}/${batchDate}/${historyId}/`;
-    const manifestObj = await env.LABEL_BUCKET.get(`${prefix}manifest.json`);
-    if (manifestObj) {
-      const manifest = (await manifestObj.json()) as BatchManifest;
-      for (const f of manifest.files) {
-        const signedUrl = await createSignedFileUrl(
-          origin,
-          f.key,
-          f.filename,
-          f.content_type === "application/pdf",
-          env.AUTH_TOKEN_SECRET
-        );
-        const entry = { key: f.key, filename: f.filename, url: signedUrl };
-        if (f.kind === "excel") links.excel.push(entry);
-        else if (f.kind === "pdf_original") links["pdf-original"].push(entry);
-        else if (f.kind === "pdf_result") links["pdf-result"].push(entry);
-        else if (f.kind === "packing_list") links["packing-list"].push(entry);
+  const candidateDates = getCandidateDates(batchDate);
+  for (const dateFolder of candidateDates) {
+    for (const gid of candidateWarehouses) {
+      const prefix = `${gid}/${dateFolder}/${historyId}/`;
+      const manifestObj = await env.LABEL_BUCKET.get(`${prefix}manifest.json`);
+      if (manifestObj) {
+        const manifest = (await manifestObj.json()) as BatchManifest;
+        for (const f of manifest.files) {
+          const signedUrl = await createSignedFileUrl(
+            origin,
+            f.key,
+            f.filename,
+            f.content_type === "application/pdf",
+            env.AUTH_TOKEN_SECRET
+          );
+          const entry = { key: f.key, filename: f.filename, url: signedUrl };
+          if (f.kind === "excel") links.excel.push(entry);
+          else if (f.kind === "pdf_original") links["pdf-original"].push(entry);
+          else if (f.kind === "pdf_result") links["pdf-result"].push(entry);
+          else if (f.kind === "packing_list") links["packing-list"].push(entry);
+        }
+        return jsonResponse({ ok: true, links }, 200, request, env);
       }
-      return jsonResponse({ ok: true, links }, 200, request, env);
     }
   }
 
@@ -848,28 +882,31 @@ async function handleDeleteBatch(request: Request, env: BrokerEnv): Promise<Resp
     candidateWarehouses.push(...claims.allowed_warehouses);
   }
 
+  const candidateDates = getCandidateDates(batchDate);
   const keysToDelete = new Set<string>();
-  for (const gid of candidateWarehouses) {
-    const prefix = `${gid}/${batchDate}/${historyId}/`;
-    const manifestKey = `${prefix}manifest.json`;
-    const manifestObj = await env.LABEL_BUCKET.get(manifestKey);
-    if (manifestObj) {
-      keysToDelete.add(manifestKey);
-      const manifest = (await manifestObj.json()) as BatchManifest;
-      for (const f of manifest.files) {
-        if (f.key.startsWith(prefix)) keysToDelete.add(f.key);
+  for (const dateFolder of candidateDates) {
+    for (const gid of candidateWarehouses) {
+      const prefix = `${gid}/${dateFolder}/${historyId}/`;
+      const manifestKey = `${prefix}manifest.json`;
+      const manifestObj = await env.LABEL_BUCKET.get(manifestKey);
+      if (manifestObj) {
+        keysToDelete.add(manifestKey);
+        const manifest = (await manifestObj.json()) as BatchManifest;
+        for (const f of manifest.files) {
+          if (f.key.startsWith(prefix)) keysToDelete.add(f.key);
+        }
       }
+      if (body.excel_filename) {
+        keysToDelete.add(`${prefix}excel_original/${sanitizeSegment(body.excel_filename)}`);
+      }
+      if (Array.isArray(body.pdf_filenames)) {
+        body.pdf_filenames.forEach((p, idx) => {
+          keysToDelete.add(`${prefix}pdf_original/${idx}_${sanitizeSegment(p)}`);
+        });
+      }
+      keysToDelete.add(`${prefix}pdf_hasil/Labels_Custom_Gabungan.pdf`);
+      keysToDelete.add(`${prefix}packing_list/packing_list.csv`);
     }
-    if (body.excel_filename) {
-      keysToDelete.add(`${prefix}excel_original/${sanitizeSegment(body.excel_filename)}`);
-    }
-    if (Array.isArray(body.pdf_filenames)) {
-      body.pdf_filenames.forEach((p, idx) => {
-        keysToDelete.add(`${prefix}pdf_original/${idx}_${sanitizeSegment(p)}`);
-      });
-    }
-    keysToDelete.add(`${prefix}pdf_hasil/Labels_Custom_Gabungan.pdf`);
-    keysToDelete.add(`${prefix}packing_list/packing_list.csv`);
   }
 
   const keysArray = Array.from(keysToDelete);

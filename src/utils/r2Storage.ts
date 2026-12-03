@@ -174,19 +174,34 @@ export function resolveEffectiveGudangId(
     return null;
 }
 
-export function resolveUtcBatchDate(dateOrIso?: string | null): string {
+function formatJakartaDate(date: Date): string {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).format(date);
+}
+
+export function resolveWibBatchDate(dateOrIso?: string | null): string {
     if (dateOrIso) {
         const trimmed = dateOrIso.trim();
-        if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
-            return trimmed.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+            return trimmed;
         }
         const parsed = new Date(trimmed);
         if (!Number.isNaN(parsed.getTime())) {
-            return parsed.toISOString().slice(0, 10);
+            return formatJakartaDate(parsed);
+        }
+        if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+            return trimmed.slice(0, 10);
         }
     }
-    return new Date().toISOString().slice(0, 10);
+    return formatJakartaDate(new Date());
 }
+
+// Alias kompatibilitas agar pemanggil lama tetap berjalan dengan tanggal WIB (Asia/Jakarta)
+export const resolveUtcBatchDate = resolveWibBatchDate;
 
 function base64PdfToBlob(base64Str: string): Blob {
     const clean = base64Str.includes(',') ? base64Str.split(',')[1] : base64Str;
