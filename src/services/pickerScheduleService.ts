@@ -1,7 +1,50 @@
 import { vpsScheduleSupabase } from '../vpsScheduleClient';
 
 export type ShiftKey = 'akmal' | 'rian';
+export type LockedShift = ShiftKey | 'all' | null;
 export type DayColumnKey = 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu';
+
+const LOCKED_SHIFT_STORAGE_KEY = 'labelflow_locked_shift';
+
+export function getLockedShift(): LockedShift {
+  try {
+    const raw = localStorage.getItem(LOCKED_SHIFT_STORAGE_KEY);
+    if (raw === 'akmal' || raw === 'rian' || raw === 'all') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLockedShift(shift: LockedShift): void {
+  try {
+    if (!shift) {
+      localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
+    } else {
+      localStorage.setItem(LOCKED_SHIFT_STORAGE_KEY, shift);
+    }
+    window.dispatchEvent(new CustomEvent<LockedShift>('lockedshiftchange', { detail: shift }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getShiftLabel(shift: LockedShift): string {
+  if (shift === 'akmal') return 'Shift Akmal';
+  if (shift === 'rian') return 'Shift Rian';
+  if (shift === 'all') return 'Semua Shift';
+  return 'Belum Pilih Shift';
+}
+
+export function filterPickersByShift(
+  pickers: ActivePickerItem[],
+  shiftFilter?: LockedShift
+): ActivePickerItem[] {
+  if (shiftFilter === 'akmal' || shiftFilter === 'rian') {
+    return pickers.filter((p) => p.shiftKey === shiftFilter);
+  }
+  return pickers;
+}
 
 export interface TodayJakartaInfo {
   workDate: string; // YYYY-MM-DD
@@ -158,9 +201,11 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
 
 export function getLeastAssignedPicker(
   pickers: ActivePickerItem[],
-  excludeNames?: Set<string>
+  excludeNames?: Set<string>,
+  shiftFilter?: LockedShift
 ): ActivePickerItem | null {
-  const sorted = [...pickers].sort((a, b) => {
+  const scoped = filterPickersByShift(pickers, shiftFilter);
+  const sorted = [...scoped].sort((a, b) => {
     if (a.assignCount !== b.assignCount) return a.assignCount - b.assignCount;
     return a.staffName.localeCompare(b.staffName);
   });

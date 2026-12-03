@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import axios from 'axios';
 import { API_CONFIG } from '../constants';
 import { supabase } from '../supabaseClient';
@@ -7,11 +7,25 @@ import { FaFilePdf, FaFileExcel } from 'react-icons/fa';
 import { ProcessStatus } from '../types';
 import { ensureWarehouseAndBackendReady } from '../utils/warehouseGuard';
 import { archiveBatchToR2 } from '../utils/r2Storage';
+import { PickerSelectorModal } from './PickerSelectorModal';
+import {
+    ActivePickerItem,
+    LockedShift,
+    claimPickerSlot,
+    fetchActivePickersWithScores,
+    filterPickersByShift,
+    getLockedShift,
+    getShiftLabel,
+    setLockedShift,
+} from '../services/pickerScheduleService';
+import { Lock, Pencil, Sparkles, Users } from 'lucide-react';
 
 interface BatchItem {
     id: string;
     pdfFile: File;
     pickerName: string;
+    pickerMeta?: ActivePickerItem | null;
+    isManual?: boolean;
     status: 'idle' | 'validating' | 'processing' | 'done' | 'error' | 'skipped';
     resultUrl?: string;
     resultFilename?: string;
@@ -40,6 +54,30 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
     const excelInputRef = useRef<HTMLInputElement>(null);
     const pdfInputRef = useRef<HTMLInputElement>(null);
     const abortRef = useRef(false);
+    const [activeModalBatchId, setActiveModalBatchId] = useState<string | null>(null);
+    const [isPickerLockModalOpen, setIsPickerLockModalOpen] = useState(false);
+    const [isDistributing, setIsDistributing] = useState(false);
+    const [lockedShift, setLockedShiftState] = useState<LockedShift>(() => getLockedShift());
+
+    useEffect(() => {
+        const onLockedShiftEvent = (e: Event) => {
+            const detail = (e as CustomEvent<LockedShift>).detail ?? getLockedShift();
+            setLockedShiftState(detail);
+        };
+        window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+        return () => window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+    }, []);
+
+    const handleLockedShiftChange = (nextShift: LockedShift) => {
+        setLockedShift(nextShift);
+        setLockedShiftState(nextShift);
+        window.dispatchEvent(new CustomEvent('labelflow-locked-shift-change', { detail: nextShift }));
+        if (nextShift) {
+            showToast(`🔒 Kunci shift queue diset ke: ${getShiftLabel(nextShift)}`);
+        } else {
+            showToast('🔓 Kunci shift queue dilepas');
+        }
+    };
 
     const genId = () => `batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -61,24 +99,110 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
     };
 
     // ─── Tambah PDF Batch ──────────────────────────────────────────────────────
-    const handleAddPdfBatches = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleAddPdfBatches = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (files.length === 0) return;
+
         const newBatches: BatchItem[] = files.map((f, i) => ({
             id: genId() + '-' + i,
             pdfFile: f,
             pickerName: '',
+            isManual: false,
             status: 'idle',
         }));
+
+        const currentShiftLock = getLockedShift();
+        if (currentShiftLock) {
+            try {
+                const res = await fetchActivePickersWithScores();
+                const filtered = filterPickersByShift(res.pickers, currentShiftLock);
+                if (filtered.length > 0) {
+                    const pool = filtered.map(p => ({ ...p, virtualCount: p.assignCount }));
+                    newBatches.forEach((batch) => {
+                        pool.sort((a, x) => {
+                            if (a.virtualCount !== x.virtualCount) return a.virtualCount - x.virtualCount;
+                            return a.staffName.localeCompare(x.staffName);
+                        });
+                        const chosen = pool[0];
+                        batch.pickerName = chosen.staffName;
+                        batch.pickerMeta = { ...chosen, assignCount: chosen.virtualCount };
+                        chosen.virtualCount += 1;
+                    });
+                }
+            } catch (err) {
+                console.warn('[QUEUE AUTO] Gagal auto-fill picker untuk batch baru:', err);
+            }
+        }
+
         setBatches(prev => [...prev, ...newBatches]);
-        e.target.value = '';
     };
 
     const removeBatch = (id: string) => {
         setBatches(prev => prev.filter(b => b.id !== id));
     };
 
-    const updatePickerName = (id: string, name: string) => {
-        setBatches(prev => prev.map(b => b.id === id ? { ...b, pickerName: name } : b));
+    const updatePickerName = (id: string, name: string, meta?: ActivePickerItem | null, isManual?: boolean) => {
+        setBatches(prev =>
+            prev.map(b =>
+                b.id === id
+                    ? {
+                        ...b,
+                        pickerName: name,
+                        pickerMeta: meta !== undefined ? meta : (b.pickerMeta?.staffName === name.trim().toUpperCase() ? b.pickerMeta : null),
+                        ...(isManual !== undefined ? { isManual } : {}),
+                    }
+                    : b
+            )
+        );
+    };
+
+    const toggleBatchManualMode = (id: string, enable: boolean) => {
+        setBatches(prev => prev.map(b => (b.id === id ? { ...b, isManual: enable } : b)));
+    };
+
+    const handleAutoDistributePickers = async () => {
+        if (batches.length === 0 || isRunning) return;
+        setIsDistributing(true);
+        try {
+            const res = await fetchActivePickersWithScores();
+            if (res.error) {
+                showToast(`❌ ${res.error}`);
+                return;
+            }
+            const activePool = filterPickersByShift(res.pickers, lockedShift);
+            if (activePool.length === 0) {
+                showToast(`⚠️ Tidak ada picker yang berstatus MASUK (${getShiftLabel(lockedShift)}) hari ini.`);
+                return;
+            }
+
+            // Simulasi pembagian merata berdasarkan assignCount terendah
+            const pool = activePool.map(p => ({ ...p, virtualCount: p.assignCount }));
+            setBatches(prev =>
+                prev.map(b => {
+                    if (b.status === 'done') return { ...b, isManual: false };
+                    pool.sort((a, x) => {
+                        if (a.virtualCount !== x.virtualCount) return a.virtualCount - x.virtualCount;
+                        return a.staffName.localeCompare(x.staffName);
+                    });
+                    const chosen = pool[0];
+                    const assignedMeta: ActivePickerItem = {
+                        ...chosen,
+                        assignCount: chosen.virtualCount,
+                    };
+                    chosen.virtualCount += 1;
+                    return {
+                        ...b,
+                        pickerName: chosen.staffName,
+                        pickerMeta: assignedMeta,
+                        isManual: false,
+                    };
+                })
+            );
+            showToast(`✓ ${batches.length} batch dibagi merata (${getShiftLabel(lockedShift)} - ${res.today.dayLabel})`);
+        } finally {
+            setIsDistributing(false);
+        }
     };
 
     const resetAll = () => {
@@ -108,6 +232,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
         // Reset semua status ke idle
         setBatches(prev => prev.map(b => ({ ...b, status: 'idle', error: undefined, resultUrl: undefined })));
 
+        const latestSchedule = await fetchActivePickersWithScores();
+        const serverPickerMap = new Map<string, ActivePickerItem>();
+        for (const p of latestSchedule.pickers) {
+            serverPickerMap.set(p.staffName, p);
+        }
+
         let completed = 0;
         const total = batches.length;
 
@@ -116,6 +246,46 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
 
             const batch = batches[i];
             setCurrentBatchIdx(i);
+
+            // ── Step 0: Verifikasi & klaim picker atomik di server VPS ──────────
+            const cleanPicker = batch.pickerName.trim().toUpperCase();
+            if (latestSchedule.claimsTableReady) {
+                const targetMeta = batch.pickerMeta && batch.pickerMeta.staffName === cleanPicker
+                    ? batch.pickerMeta
+                    : serverPickerMap.get(cleanPicker);
+
+                if (targetMeta) {
+                    const claimRes = await claimPickerSlot(
+                        targetMeta.shiftKey,
+                        targetMeta.staffName,
+                        targetMeta.assignCount,
+                        user?.email || undefined
+                    );
+                    if (!claimRes.ok) {
+                        const conflictMsg =
+                            claimRes.errorMessage ||
+                            `Picker "${cleanPicker}" baru saja dipilih oleh admin/PC lain. Silakan pilih picker lain.`;
+                        setBatches(prev =>
+                            prev.map(b =>
+                                b.id === batch.id
+                                    ? { ...b, status: 'error', error: `⛔ ${conflictMsg}` }
+                                    : b
+                            )
+                        );
+                        showToast(`⛔ Batch ${i + 1}: ${conflictMsg}`);
+                        alert(`Batch ${i + 1} (${batch.pdfFile.name}):\n${conflictMsg}`);
+                        completed++;
+                        setOverallProgress(Math.round((completed / total) * 100));
+                        continue;
+                    }
+                    // Update serverPickerMap lokal jika batch berikutnya memakai picker yang sama
+                    serverPickerMap.set(cleanPicker, {
+                        ...targetMeta,
+                        assignCount: claimRes.newCount,
+                        lastClaimedBy: claimRes.claimedBy,
+                    });
+                }
+            }
 
             // ── Step 1: Validasi duplikat ────────────────────────────────────────
             setBatches(prev => prev.map(b => b.id === batch.id ? { ...b, status: 'validating' } : b));
@@ -315,6 +485,8 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
 
         setCurrentBatchIdx(null);
         setIsRunning(false);
+        // Kembalikan semua input picker ke mode terkunci default setelah antrian selesai
+        setBatches(prev => prev.map(b => ({ ...b, isManual: false })));
 
         if (abortRef.current) {
             showToast('⏹ Antrian dihentikan oleh pengguna');
@@ -466,19 +638,46 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
 
             {/* ── Upload PDF Batches ────────────────────────────────────────────── */}
             <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label className="block text-sm font-semibold text-slate-700">
                         2. File PDF Batch ({batches.length} batch)
                     </label>
-                    <button
-                        type="button"
-                        onClick={() => pdfInputRef.current?.click()}
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={() => setIsPickerLockModalOpen(true)}
+                            disabled={isRunning}
+                            title="Pilih kunci shift otomatis pada PC ini"
+                            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors disabled:opacity-50 ${
+                                lockedShift
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                            }`}
+                        >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>{lockedShift ? `Kunci: ${getShiftLabel(lockedShift)}` : 'Belum Kunci Shift'}</span>
+                        </button>
+                        {batches.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleAutoDistributePickers}
+                                disabled={isRunning || isDistributing}
+                                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 transition-colors disabled:opacity-50"
+                            >
+                                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                                {isDistributing ? 'Membagi...' : 'Bagi Merata Otomatis'}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => pdfInputRef.current?.click()}
                         disabled={isRunning}
                         className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
                     >
                         <FiPlus className="w-3.5 h-3.5" />
                         Tambah PDF Batch
                     </button>
+                    </div>
                     <input
                         ref={pdfInputRef}
                         type="file"
@@ -525,23 +724,57 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                                             {/* Nama picker input */}
                                             <div className="flex items-center gap-2">
                                                 <label className="text-xs text-slate-500 flex-shrink-0 w-20">Nama Picker:</label>
-                                                <input
-                                                    type="text"
-                                                    name={`op-queue-${batch.id}`}
-                                                    autoComplete="off"
-                                                    autoCorrect="off"
-                                                    spellCheck={false}
-                                                    data-lpignore="true"
-                                                    data-form-type="other"
-                                                    value={batch.pickerName}
-                                                    onChange={e => updatePickerName(batch.id, e.target.value)}
+                                                <div className="relative flex-1">
+                                                    <span className={`absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${batch.isManual ? 'text-blue-600' : 'text-slate-400'}`}>
+                                                        {batch.isManual ? <Pencil className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                                                    </span>
+                                                    <input
+                                                        type="text"
+                                                        name={`op-queue-${batch.id}`}
+                                                        readOnly={!batch.isManual}
+                                                        autoComplete="off"
+                                                        autoCorrect="off"
+                                                        spellCheck={false}
+                                                        data-lpignore="true"
+                                                        data-form-type="other"
+                                                        value={batch.pickerName}
+                                                        onChange={e => {
+                                                            if (!batch.isManual) return;
+                                                            updatePickerName(batch.id, e.target.value.toUpperCase());
+                                                        }}
+                                                        disabled={isRunning}
+                                                        placeholder={batch.isManual ? 'Ketik manual nama picker...' : 'Otomatis / klik Pilih atau Pensil...'}
+                                                        className={`w-full pl-8 pr-9 py-1.5 text-sm border rounded-lg outline-none transition-all ${batch.isManual
+                                                            ? 'border-blue-400 bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100'
+                                                            : batch.pickerName.trim()
+                                                            ? 'border-emerald-300 bg-emerald-50/70 text-slate-800 cursor-default select-none'
+                                                            : 'border-slate-200 bg-slate-100 text-slate-700 cursor-default select-none'
+                                                            } disabled:opacity-60 disabled:cursor-not-allowed font-medium`}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        disabled={isRunning}
+                                                        onClick={() => toggleBatchManualMode(batch.id, !batch.isManual)}
+                                                        title={batch.isManual ? 'Kunci kembali input' : 'Edit manual nama picker'}
+                                                        aria-label={batch.isManual ? 'Kunci kembali input' : 'Edit manual nama picker'}
+                                                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded transition-colors disabled:opacity-50 ${
+                                                            batch.isManual
+                                                                ? 'text-blue-700 bg-blue-50 hover:bg-blue-100'
+                                                                : 'text-slate-500 hover:text-slate-800 hover:bg-white'
+                                                        }`}
+                                                    >
+                                                        {batch.isManual ? <Lock className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                                                    </button>
+                                                </div>
+                                                <button
+                                                    type="button"
                                                     disabled={isRunning}
-                                                    placeholder="Masukkan nama picker..."
-                                                    className={`flex-1 px-3 py-1.5 text-sm border rounded-lg outline-none transition-all ${batch.pickerName.trim()
-                                                        ? 'border-emerald-300 bg-emerald-50 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
-                                                        : 'border-slate-300 bg-white focus:border-violet-400 focus:ring-2 focus:ring-violet-100'
-                                                        } disabled:opacity-60 disabled:cursor-not-allowed font-medium`}
-                                                />
+                                                    onClick={() => setActiveModalBatchId(batch.id)}
+                                                    className="px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg inline-flex items-center gap-1 transition-colors disabled:opacity-50 flex-shrink-0"
+                                                >
+                                                    <Users className="w-3.5 h-3.5" />
+                                                    Pilih
+                                                </button>
                                             </div>
 
                                             {/* Keterangan error atau stats */}
@@ -711,6 +944,24 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
             <p className="text-xs text-slate-400 text-center pt-2">
                 Validasi duplikat aktif per batch · Rak & sorting SKU sesuai gudang aktif · History tersimpan otomatis
             </p>
+
+            <PickerSelectorModal
+                isOpen={activeModalBatchId !== null || isPickerLockModalOpen}
+                onClose={() => {
+                    setActiveModalBatchId(null);
+                    setIsPickerLockModalOpen(false);
+                }}
+                onSelect={(picker) => {
+                    if (activeModalBatchId) {
+                        updatePickerName(activeModalBatchId, picker.staffName, picker, false);
+                    }
+                }}
+                currentPickerName={
+                    batches.find((b) => b.id === activeModalBatchId)?.pickerName
+                }
+                lockedShift={lockedShift}
+                onLockShiftChange={handleLockedShiftChange}
+            />
         </div>
     );
 };

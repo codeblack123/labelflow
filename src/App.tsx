@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useId } from 'react';
+import React, { useState, useRef, useEffect, useId, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { FiCopy, FiActivity, FiDownload, FiClipboard, FiUser, FiSettings, FiSearch, FiGlobe, FiDatabase, FiUnlock, FiTerminal, FiLayout, FiBell, FiUploadCloud, FiBookOpen, FiAlertTriangle, FiInfo, FiFileText, FiCheckCircle, FiZap, FiLayers } from 'react-icons/fi';
@@ -22,7 +22,7 @@ import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLoca
 import { archiveBatchToR2, loginR2Session, clearR2Session, deleteR2Batch } from './utils/r2Storage';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
-import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users } from 'lucide-react';
+import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users, Lock, Pencil } from 'lucide-react';
 import ProfilMenu from './components/ProfilMenu';
 import Profil from './components/Profil';
 import Settings from './components/Settings';
@@ -34,7 +34,17 @@ import ProductivityTimer from './components/ProductivityTimer';
 import BulkUploadQueue from './components/BulkUploadQueue';
 import { ensureWarehouseAndBackendReady } from './utils/warehouseGuard';
 import { PickerSelectorModal } from './components/PickerSelectorModal';
-import { ActivePickerItem, claimPickerSlot, fetchActivePickersWithScores } from './services/pickerScheduleService';
+import {
+    ActivePickerItem,
+    LockedShift,
+    claimPickerSlot,
+    fetchActivePickersWithScores,
+    getLeastAssignedPicker,
+    getLockedShift,
+    getShiftLabel,
+    setLockedShift,
+    subscribePickerUpdates,
+} from './services/pickerScheduleService';
 
 interface DuplicateAWB {
     id_pesanan: string;
@@ -131,6 +141,11 @@ const App: React.FC = () => {
     const [pickerName, setPickerName] = useState('');
     const [selectedPickerMeta, setSelectedPickerMeta] = useState<ActivePickerItem | null>(null);
     const [isPickerModalOpen, setIsPickerModalOpen] = useState(false);
+    const [lockedShift, setLockedShiftState] = useState<LockedShift>(() => getLockedShift());
+    const [isManualPickerMode, setIsManualPickerMode] = useState<boolean>(false);
+    const [isAutoAssigningPicker, setIsAutoAssigningPicker] = useState<boolean>(false);
+    const manualOverrideForBatchRef = useRef<boolean>(false);
+    const pickerInputRef = useRef<HTMLInputElement | null>(null);
     const pickerFieldId = useId();
     // Menu state with persistence
     const [activeMenu, setActiveMenu] = useState<'upload' | 'upload2' | 'history' | 'dashboard' | 'bulkUpload' | 'bulkUploadPro' | 'bulkUploadTest' | 'bulkUploadTes' | 'bulkUploadTestMsku' | 'admin' | 'toolkit' | 'profil' | 'settings' | 'uploadFlex' | 'uploadTest' | 'uploadTestMsku' | 'bulkUploadQueue'>(() => {
@@ -1543,7 +1558,7 @@ const App: React.FC = () => {
     };
 
     const resetForm2 = () => {
-        setPickerName('');
+        void resetPickerAfterProcess();
         setExcelFile2(null);
         setPdfFiles2([]);
         setStatus2(ProcessStatus.IDLE);
@@ -1556,7 +1571,7 @@ const App: React.FC = () => {
     };
 
     const resetForm = () => {
-        setPickerName('');
+        void resetPickerAfterProcess();
         console.log('[RESET] Clearing all data...');
         setExcelFile(null);
         setPdfFiles([]);
@@ -1932,7 +1947,110 @@ const App: React.FC = () => {
         return activeExcelFile;
     };
 
+    const syncAutoPicker = useCallback(async (targetShift: LockedShift, forceOverrideClear = false) => {
+        if (forceOverrideClear) {
+            manualOverrideForBatchRef.current = false;
+        }
+        if (!targetShift) {
+            if (forceOverrideClear || !manualOverrideForBatchRef.current) {
+                setPickerName('');
+                setSelectedPickerMeta(null);
+            }
+            return;
+        }
+        if (manualOverrideForBatchRef.current) return;
+
+        setIsAutoAssigningPicker(true);
+        try {
+            const res = await fetchActivePickersWithScores();
+            const next = getLeastAssignedPicker(res.pickers, undefined, targetShift);
+            if (!manualOverrideForBatchRef.current) {
+                if (next) {
+                    setPickerName(next.staffName);
+                    setSelectedPickerMeta(next);
+                } else {
+                    setPickerName('');
+                    setSelectedPickerMeta(null);
+                }
+            }
+        } catch (err) {
+            console.warn('[PICKER AUTO] Gagal memuat picker aktif:', err);
+        } finally {
+            setIsAutoAssigningPicker(false);
+        }
+    }, []);
+
+    // Sinkronisasi awal & realtime skor picker + kunci shift per PC
+    useEffect(() => {
+        setIsManualPickerMode(false);
+        manualOverrideForBatchRef.current = false;
+        if (lockedShift) {
+            void syncAutoPicker(lockedShift, true);
+        }
+        const unsubscribe = subscribePickerUpdates(() => {
+            if (!manualOverrideForBatchRef.current && lockedShift) {
+                void syncAutoPicker(lockedShift);
+            }
+        });
+        const onLockedShiftEvent = (e: Event) => {
+            const detail = (e as CustomEvent<LockedShift>).detail ?? getLockedShift();
+            setLockedShiftState(detail);
+            setIsManualPickerMode(false);
+            manualOverrideForBatchRef.current = false;
+            void syncAutoPicker(detail, true);
+        };
+        window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+        return () => {
+            unsubscribe();
+            window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+        };
+    }, [lockedShift, syncAutoPicker]);
+
+    const handleLockedShiftChange = useCallback((nextShift: LockedShift) => {
+        setLockedShift(nextShift);
+        setLockedShiftState(nextShift);
+        setIsManualPickerMode(false);
+        manualOverrideForBatchRef.current = false;
+        if (nextShift) {
+            showToast(`🔒 Kunci PC ini diset ke: ${getShiftLabel(nextShift)}`);
+        } else {
+            showToast('🔓 Kunci shift dilepas');
+        }
+        void syncAutoPicker(nextShift, true);
+    }, [syncAutoPicker]);
+
+    const enableManualPickerMode = () => {
+        manualOverrideForBatchRef.current = true;
+        setIsManualPickerMode(true);
+        setTimeout(() => {
+            pickerInputRef.current?.focus();
+            pickerInputRef.current?.select();
+        }, 20);
+    };
+
+    const lockPickerToAutoMode = () => {
+        setIsManualPickerMode(false);
+        manualOverrideForBatchRef.current = false;
+        void syncAutoPicker(lockedShift, true);
+    };
+
+    const resetPickerAfterProcess = useCallback(async () => {
+        setIsManualPickerMode(false);
+        manualOverrideForBatchRef.current = false;
+        const currentShiftLock = getLockedShift();
+        setLockedShiftState(currentShiftLock);
+        if (currentShiftLock) {
+            await syncAutoPicker(currentShiftLock, true);
+        } else {
+            setPickerName('');
+            setSelectedPickerMeta(null);
+        }
+    }, [syncAutoPicker]);
+
     const handleSelectActivePicker = (picker: ActivePickerItem) => {
+        // Memilih dari modal menimpa pilihan otomatis untuk batch ini saja, input tetap terkunci (readOnly)
+        setIsManualPickerMode(false);
+        manualOverrideForBatchRef.current = true;
         setPickerName(picker.staffName);
         setSelectedPickerMeta(picker);
     };
@@ -1982,6 +2100,184 @@ const App: React.FC = () => {
             lastClaimedBy: claimRes.claimedBy,
         });
         return true;
+    };
+
+    const renderPickerField = ({
+        inputId,
+        inputName,
+        onEnterSubmit,
+        variant = 'compact',
+    }: {
+        inputId?: string;
+        inputName: string;
+        onEnterSubmit?: () => void;
+        variant?: 'compact' | 'card';
+    }) => {
+        const cleanUpper = pickerName.trim().toUpperCase();
+        const isMatchedMeta = selectedPickerMeta && selectedPickerMeta.staffName === cleanUpper;
+        const isOverridden = manualOverrideForBatchRef.current || isManualPickerMode;
+
+        const placeholderText = isManualPickerMode
+            ? 'Ketik nama picker manual...'
+            : lockedShift
+            ? (isAutoAssigningPicker ? 'Memuat picker otomatis...' : 'Otomatis dari shift terkunci')
+            : "Pilih kunci shift di 'Pilih Picker' atau klik pensil";
+
+        const labelSizeClass = variant === 'card'
+            ? 'block text-xs font-black text-slate-800 uppercase tracking-wider'
+            : 'block text-[13px] font-medium text-[#171717]';
+
+        const inputHeightClass = variant === 'card'
+            ? 'h-12 rounded-2xl border-2 text-sm font-extrabold'
+            : 'h-11 rounded-lg border text-[14px] font-medium';
+
+        const buttonHeightClass = variant === 'card'
+            ? 'h-12 px-4 rounded-2xl text-xs font-semibold'
+            : 'h-11 px-3.5 rounded-lg text-[13px] font-medium';
+
+        return (
+            <div>
+                <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <label htmlFor={inputId} className={labelSizeClass}>
+                        Nama picker / operator <span className="text-[#DC2626]">*</span>
+                    </label>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                        {isMatchedMeta && (
+                            <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                                {selectedPickerMeta.shiftLabel} · {selectedPickerMeta.assignCount}x
+                            </span>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setIsPickerModalOpen(true)}
+                            title={lockedShift ? 'Klik untuk mengganti shift yang dikunci' : 'Klik untuk mengunci shift picker pada PC ini'}
+                            className={`text-[11px] font-medium px-2 py-0.5 rounded-full border inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                lockedShift
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                            }`}
+                        >
+                            <Lock size={10} strokeWidth={2} aria-hidden="true" />
+                            <span>{lockedShift ? getShiftLabel(lockedShift) : 'Belum Kunci Shift'}</span>
+                        </button>
+                    </div>
+                </div>
+                <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                        <span
+                            aria-hidden="true"
+                            className={`absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+                                isManualPickerMode ? 'text-blue-600' : 'text-[#737373]'
+                            }`}
+                        >
+                            {isManualPickerMode ? (
+                                <Pencil size={14} strokeWidth={1.75} />
+                            ) : (
+                                <Lock size={14} strokeWidth={1.75} />
+                            )}
+                        </span>
+                        <input
+                            ref={pickerInputRef}
+                            id={inputId}
+                            name={inputName}
+                            type="text"
+                            readOnly={!isManualPickerMode}
+                            autoComplete="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            data-lpignore="true"
+                            data-form-type="other"
+                            value={pickerName}
+                            onChange={(e) => {
+                                if (!isManualPickerMode) return;
+                                const next = e.target.value.toUpperCase();
+                                setPickerName(next);
+                                if (selectedPickerMeta && next !== selectedPickerMeta.staffName) {
+                                    setSelectedPickerMeta(null);
+                                }
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' && pickerName.trim() && onEnterSubmit) {
+                                    e.preventDefault();
+                                    onEnterSubmit();
+                                }
+                            }}
+                            placeholder={placeholderText}
+                            className={`w-full ${inputHeightClass} pl-9 pr-20 transition-colors duration-150 outline-none ${
+                                isManualPickerMode
+                                    ? 'bg-white border-blue-600 ring-2 ring-blue-600/15 text-[#171717] placeholder:text-[#737373] placeholder:font-normal'
+                                    : 'bg-[#F4F4F5] border-[#171717]/15 text-[#171717] placeholder:text-[#737373] placeholder:font-normal cursor-default select-none'
+                            }`}
+                            required
+                        />
+                        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                            {isManualPickerMode ? (
+                                <>
+                                    {pickerName && (
+                                        <button
+                                            type="button"
+                                            onClick={() => { setPickerName(''); setSelectedPickerMeta(null); }}
+                                            aria-label="Hapus nama picker"
+                                            title="Hapus"
+                                            className="w-7 h-7 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150 cursor-pointer"
+                                        >
+                                            <LucideX size={14} strokeWidth={1.5} aria-hidden="true" />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={lockPickerToAutoMode}
+                                        aria-label="Kunci kembali ke mode otomatis"
+                                        title={lockedShift ? 'Kunci & kembali otomatis' : 'Kunci input'}
+                                        className="w-7 h-7 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 grid place-items-center transition-colors duration-150 cursor-pointer"
+                                    >
+                                        <Lock size={13} strokeWidth={2} aria-hidden="true" />
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    {isOverridden && lockedShift && (
+                                        <button
+                                            type="button"
+                                            onClick={lockPickerToAutoMode}
+                                            aria-label="Kembalikan ke picker otomatis shift terkunci"
+                                            title="Kembali ke otomatis shift terkunci"
+                                            className="w-7 h-7 rounded-md text-amber-700 hover:bg-amber-50 grid place-items-center transition-colors duration-150 cursor-pointer"
+                                        >
+                                            <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={enableManualPickerMode}
+                                        aria-label="Edit manual nama picker"
+                                        title="Edit manual nama picker (kembali terkunci setelah batch selesai)"
+                                        className="w-7 h-7 rounded-md text-[#525252] hover:text-[#171717] hover:bg-white border border-transparent hover:border-[#171717]/15 grid place-items-center transition-colors duration-150 cursor-pointer"
+                                    >
+                                        <Pencil size={13} strokeWidth={1.75} aria-hidden="true" />
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setIsPickerModalOpen(true)}
+                        className={`${buttonHeightClass} border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 inline-flex items-center gap-1.5 transition-colors flex-shrink-0 cursor-pointer`}
+                    >
+                        <Users size={15} strokeWidth={1.75} aria-hidden="true" />
+                        <span>Pilih Picker</span>
+                    </button>
+                </div>
+                <p className="mt-1.5 text-[11px] text-[#737373]">
+                    {isManualPickerMode
+                        ? 'Mode edit manual aktif untuk batch ini. Akan otomatis terkunci lagi setelah selesai proses.'
+                        : lockedShift
+                        ? `Terkunci otomatis (${getShiftLabel(lockedShift)}). Klik ikon pensil jika ingin mengetik manual.`
+                        : 'Input terkunci default. Klik Pilih Picker untuk mengunci shift otomatis, atau klik pensil untuk ketik manual.'}
+                </p>
+            </div>
+        );
     };
 
     const startProcessing = async (forceProcess: boolean = false) => {
@@ -2153,7 +2449,6 @@ const App: React.FC = () => {
 
             clearInterval(progressTimer);
             setProgress(100);
-            setPickerName('');
 
             console.log('[API] Response:', response.data);
             const data = response.data;
@@ -2229,7 +2524,7 @@ const App: React.FC = () => {
                     setUndoTimer(120);
                 }
 
-                setPickerName('');
+                void resetPickerAfterProcess();
                 setStatus(ProcessStatus.COMPLETED);
 
                 setProcessStats({
@@ -2552,7 +2847,7 @@ const App: React.FC = () => {
     };
 
     const resetBulkProUpload = async () => {
-        setPickerName('');
+        void resetPickerAfterProcess();
         setBulkProExcelFile(null);
         setBulkProPdfFiles([]);
         setBulkProStatus(ProcessStatus.IDLE);
@@ -2819,7 +3114,7 @@ const App: React.FC = () => {
     };
 
     const resetBulkUpload = async () => {
-        setPickerName('');
+        void resetPickerAfterProcess();
         setBulkExcelFile(null);
         setBulkPdfFiles([]);
         setBulkStatus(ProcessStatus.IDLE);
@@ -2860,7 +3155,7 @@ const App: React.FC = () => {
     };
 
     const resetBulkTestUpload = async () => {
-        setPickerName('');
+        void resetPickerAfterProcess();
         setBulkTestExcelFile(null);
         setBulkTestPdfFiles([]);
         setBulkTestStatus(ProcessStatus.IDLE);
@@ -3059,7 +3354,7 @@ const App: React.FC = () => {
                     setUndoTimer(120);
                 }
 
-                setPickerName('');
+                void resetPickerAfterProcess();
                 setBulkStatus(ProcessStatus.COMPLETED);
 
 
@@ -3294,7 +3589,7 @@ const App: React.FC = () => {
                     setUndoTimer(120);
                 }
 
-                setPickerName('');
+                void resetPickerAfterProcess();
                 await resetProductivityTimer();
                 setBulkTestStatus(ProcessStatus.COMPLETED);
 
@@ -3345,7 +3640,7 @@ const App: React.FC = () => {
     };
 
     const resetTestForm = () => {
-        setPickerName('');
+        void resetPickerAfterProcess();
         setTestExcelFile(null);
         setTestPdfFiles([]);
         setTestStatus(ProcessStatus.IDLE);
@@ -3686,7 +3981,7 @@ const App: React.FC = () => {
                     setTestUndoTimer(120);
                 }
 
-                setPickerName('');
+                void resetPickerAfterProcess();
                 await resetProductivityTimer();
                 setTestStatus(ProcessStatus.COMPLETED);
 
@@ -3980,7 +4275,7 @@ const App: React.FC = () => {
                     setUndoTimer(120);
                 }
 
-                setPickerName('');
+                void resetPickerAfterProcess();
                 setFlexStatus(ProcessStatus.COMPLETED);
                 setFlexProcessedCount(prev => prev + 1);
 
@@ -4240,6 +4535,14 @@ const App: React.FC = () => {
             )}
 
             {/* Global Notifications */}
+            <PickerSelectorModal
+                isOpen={isPickerModalOpen}
+                onClose={() => setIsPickerModalOpen(false)}
+                onSelect={handleSelectActivePicker}
+                currentPickerName={pickerName}
+                lockedShift={lockedShift}
+                onLockShiftChange={handleLockedShiftChange}
+            />
             <GlobalNotificationModal />
 
             {/* Toast */}
@@ -4824,40 +5127,14 @@ const App: React.FC = () => {
                         {/* Action Buttons (Idle) */}
                         {flexStatus === ProcessStatus.IDLE && (
                             <div className="flex flex-col items-center justify-center mt-6">
-                                <div className="mb-4 w-full max-w-sm">
-                                    <label className="block text-sm font-medium text-gray-700 mb-1">Nama Picker <span className="text-red-500">*</span></label>
-                                    <div className="relative w-full">
-                                        <input
-                                            type="text"
-                                            name={`op-flex-${pickerFieldId}`}
-                                            autoComplete="off"
-                                            autoCorrect="off"
-                                            spellCheck={false}
-                                            data-lpignore="true"
-                                            data-form-type="other"
-                                            value={pickerName}
-                                            onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    e.preventDefault();
-                                                    const btn = document.getElementById('btn-process-flex') as HTMLButtonElement;
-                                                    if (btn && !btn.disabled) btn.click();
-                                                }
-                                            }}
-                                            placeholder="Masukkan nama picker"
-                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 pr-10"
-                                            required
-                                        />
-                                        {pickerName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setPickerName('')}
-                                                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                            </button>
-                                        )}
-                                    </div>
+                                <div className="mb-4 w-full max-w-md">
+                                    {renderPickerField({
+                                        inputName: `op-flex-${pickerFieldId}`,
+                                        onEnterSubmit: () => {
+                                            const btn = document.getElementById('btn-process-flex') as HTMLButtonElement;
+                                            if (btn && !btn.disabled) btn.click();
+                                        },
+                                    })}
                                 </div>
                                 <button
                                     id="btn-process-flex"
@@ -5112,40 +5389,14 @@ const App: React.FC = () => {
                         <div className="mt-8 flex flex-col items-center">
                             {(status === ProcessStatus.IDLE || status === ProcessStatus.ERROR) && !isLocked && (
                                 <>
-                                    <div className="mb-4 w-full max-w-sm">
-                                        <label className="block text-sm font-medium text-gray-700 mb-1">Nama Picker <span className="text-red-500">*</span></label>
-                                        <div className="relative w-full">
-                                        <input
-                                            type="text"
-                                            name={`op-main-${pickerFieldId}`}
-                                            autoComplete="off"
-                                            autoCorrect="off"
-                                            spellCheck={false}
-                                            data-lpignore="true"
-                                            data-form-type="other"
-                                            value={pickerName}
-                                            onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    e.preventDefault();
-                                                    const btn = document.getElementById('btn-process-main') as HTMLButtonElement;
-                                                    if (btn && !btn.disabled) btn.click();
-                                                }
-                                            }}
-                                            placeholder="Masukkan nama picker"
-                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 pr-10"
-                                            required
-                                        />
-                                        {pickerName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setPickerName('')}
-                                                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                            </button>
-                                        )}
-                                    </div>
+                                    <div className="mb-4 w-full max-w-md">
+                                        {renderPickerField({
+                                            inputName: `op-main-${pickerFieldId}`,
+                                            onEnterSubmit: () => {
+                                                const btn = document.getElementById('btn-process-main') as HTMLButtonElement;
+                                                if (btn && !btn.disabled) btn.click();
+                                            },
+                                        })}
                                     </div>
                                     <button
                                         id="btn-process-main"
@@ -5608,46 +5859,16 @@ const App: React.FC = () => {
                             {/* Form Nama Picker & Aksi */}
                             <div className="p-6">
                                 {(testStatus === ProcessStatus.IDLE || testStatus === ProcessStatus.ERROR) && !testIsLocked && (
-                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                                         <div className="md:col-span-7">
-                                            <label htmlFor={`op-test-${pickerFieldId}`} className="block text-[13px] font-medium text-[#171717] mb-2">
-                                                Nama picker / operator <span className="text-[#DC2626]">*</span>
-                                            </label>
-                                            <div className="relative">
-                                                <input
-                                                    id={`op-test-${pickerFieldId}`}
-                                                    name={`op-test-${pickerFieldId}`}
-                                                    type="text"
-                                                    autoComplete="off"
-                                                    autoCorrect="off"
-                                                    spellCheck={false}
-                                                    data-lpignore="true"
-                                                    data-form-type="other"
-                                                    value={pickerName}
-                                                    onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter' && pickerName.trim()) {
-                                                            startTestProcessing();
-                                                        }
-                                                    }}
-                                                    placeholder="Contoh: SULAIMAN"
-                                                    className="w-full h-11 px-4 pr-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg text-[14px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
-                                                    required
-                                                />
-                                                {pickerName && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setPickerName('')}
-                                                        aria-label="Hapus nama picker"
-                                                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150"
-                                                    >
-                                                        <LucideX size={14} strokeWidth={1.5} aria-hidden="true" />
-                                                    </button>
-                                                )}
-                                            </div>
+                                            {renderPickerField({
+                                                inputId: `op-test-${pickerFieldId}`,
+                                                inputName: `op-test-${pickerFieldId}`,
+                                                onEnterSubmit: () => startTestProcessing(),
+                                            })}
                                         </div>
 
-                                        <div className="md:col-span-5">
+                                        <div className="md:col-span-5 md:mt-[27px]">
                                             <button
                                                 id="btn-process-test"
                                                 type="button"
@@ -6150,40 +6371,14 @@ const App: React.FC = () => {
                             <div className="mt-8 flex flex-col items-center">
                                 {(status2 === ProcessStatus.IDLE || status2 === ProcessStatus.ERROR) && !isLocked2 && (
                                     <>
-                                        <div className="mb-4 w-full max-w-sm">
-                                            <label className="block text-sm font-medium text-gray-700 mb-1">Nama Picker <span className="text-red-500">*</span></label>
-                                            <div className="relative w-full">
-                                        <input
-                                            type="text"
-                                            name={`op-main2-${pickerFieldId}`}
-                                            autoComplete="off"
-                                            autoCorrect="off"
-                                            spellCheck={false}
-                                            data-lpignore="true"
-                                            data-form-type="other"
-                                            value={pickerName}
-                                            onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    e.preventDefault();
+                                        <div className="mb-4 w-full max-w-md">
+                                            {renderPickerField({
+                                                inputName: `op-main2-${pickerFieldId}`,
+                                                onEnterSubmit: () => {
                                                     const btn = document.getElementById('btn-process-main-2') as HTMLButtonElement;
                                                     if (btn && !btn.disabled) btn.click();
-                                                }
-                                            }}
-                                            placeholder="Masukkan nama picker"
-                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 pr-10"
-                                            required
-                                        />
-                                        {pickerName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setPickerName('')}
-                                                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                            </button>
-                                        )}
-                                    </div>
+                                                },
+                                            })}
                                         </div>
                                         <button
                                             id="btn-process-main-2"
@@ -6590,41 +6785,11 @@ const App: React.FC = () => {
                             {(testStatus === ProcessStatus.IDLE || testStatus === ProcessStatus.ERROR) && !testIsLocked && (
                                 <div className="w-full max-w-lg flex flex-col items-center">
                                     <div className="mb-6 w-full">
-                                        <label className="block text-xs font-black text-slate-800 mb-2.5 uppercase tracking-wider">
-                                            Nama Picker / Operator <span className="text-rose-500">*</span>
-                                        </label>
-                                        <div className="relative w-full">
-                                            <input
-                                                type="text"
-                                                name={`op-legacy-test-${pickerFieldId}`}
-                                                autoComplete="off"
-                                                autoCorrect="off"
-                                                spellCheck={false}
-                                                data-lpignore="true"
-                                                data-form-type="other"
-                                                value={pickerName}
-                                                onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        if (pickerName.trim()) {
-                                                            startTestProcessing();
-                                                        }
-                                                    }
-                                                }}
-                                                placeholder="Masukkan nama picker..."
-                                                className="w-full px-5 py-3.5 bg-slate-50/60 border-2 border-slate-300 rounded-2xl text-sm font-extrabold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-100 transition-all outline-none shadow-xs pr-12"
-                                                required
-                                            />
-                                            {pickerName && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setPickerName('')}
-                                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 bg-slate-200/60 hover:bg-slate-300/80 rounded-full p-1 transition-colors focus:outline-none"
-                                                >
-                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                                </button>
-                                            )}
-                                        </div>
+                                        {renderPickerField({
+                                            inputName: `op-legacy-test-${pickerFieldId}`,
+                                            onEnterSubmit: () => startTestProcessing(),
+                                            variant: 'card',
+                                        })}
                                     </div>
 
                                     <button
@@ -7025,33 +7190,11 @@ const App: React.FC = () => {
                             <div className="mt-8 flex flex-col items-center">
                                 {(testStatus === ProcessStatus.IDLE || testStatus === ProcessStatus.ERROR) && !testIsLocked && (
                                     <>
-                                        <div className="mb-4 w-full max-w-sm">
-                                            <label className="block text-sm font-medium text-gray-700 mb-1">Nama Picker <span className="text-red-500">*</span></label>
-                                            <div className="relative w-full">
-                                        <input
-                                            type="text"
-                                            name={`op-bulkpro-${pickerFieldId}`}
-                                            autoComplete="off"
-                                            autoCorrect="off"
-                                            spellCheck={false}
-                                            data-lpignore="true"
-                                            data-form-type="other"
-                                            value={pickerName}
-                                            onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                            placeholder="Masukkan nama picker"
-                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 pr-10"
-                                            required
-                                        />
-                                        {pickerName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setPickerName('')}
-                                                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none"
-                                            >
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                            </button>
-                                        )}
-                                    </div>
+                                        <div className="mb-4 w-full max-w-md">
+                                            {renderPickerField({
+                                                inputName: `op-bulkpro-${pickerFieldId}`,
+                                                onEnterSubmit: () => startTestProcessing(),
+                                            })}
                                         </div>
                                         <button
                                             onClick={() => startTestProcessing()}
@@ -7326,41 +7469,14 @@ const App: React.FC = () => {
                         <div className="mt-8 bg-white rounded-3xl border-2 border-slate-200 shadow-xl p-6 sm:p-8 lg:p-10 flex flex-col items-center">
                             <div className="w-full max-w-lg flex flex-col items-center">
                                 <div className="mb-6 w-full">
-                                    <label className="block text-xs font-black text-slate-800 mb-2.5 uppercase tracking-wider">
-                                        Nama Picker / Operator <span className="text-rose-500">*</span>
-                                    </label>
-                                    <div className="relative w-full">
-                                        <input
-                                            type="text"
-                                            name={`op-bulk-${pickerFieldId}`}
-                                            autoComplete="off"
-                                            autoCorrect="off"
-                                            spellCheck={false}
-                                            data-lpignore="true"
-                                            data-form-type="other"
-                                            value={pickerName}
-                                            onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    e.preventDefault();
-                                                    const btn = document.getElementById('btn-process-bulk') as HTMLButtonElement;
-                                                    if (btn && !btn.disabled) btn.click();
-                                                }
-                                            }}
-                                            placeholder="Masukkan nama picker..."
-                                            className="w-full px-5 py-3.5 bg-slate-50/60 border-2 border-slate-300 rounded-2xl text-sm font-extrabold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-100 transition-all outline-none shadow-xs pr-12"
-                                            required
-                                        />
-                                        {pickerName && (
-                                            <button
-                                                type="button"
-                                                onClick={() => setPickerName('')}
-                                                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 bg-slate-200/60 hover:bg-slate-300/80 rounded-full p-1 transition-colors focus:outline-none"
-                                            >
-                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12"></path></svg>
-                                            </button>
-                                        )}
-                                    </div>
+                                    {renderPickerField({
+                                        inputName: `op-bulk-${pickerFieldId}`,
+                                        onEnterSubmit: () => {
+                                            const btn = document.getElementById('btn-process-bulk') as HTMLButtonElement;
+                                            if (btn && !btn.disabled) btn.click();
+                                        },
+                                        variant: 'card',
+                                    })}
                                 </div>
 
                                 <button
@@ -7891,48 +8007,19 @@ const App: React.FC = () => {
 
                             {/* Form Picker & Tombol Eksekusi Batch */}
                             <div className="p-6">
-                                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                                     <div className="md:col-span-7">
-                                        <label htmlFor={`op-bulktest-${pickerFieldId}`} className="block text-[13px] font-medium text-[#171717] mb-2">
-                                            Nama picker / operator <span className="text-[#DC2626]">*</span>
-                                        </label>
-                                        <div className="relative">
-                                            <input
-                                                id={`op-bulktest-${pickerFieldId}`}
-                                                name={`op-bulktest-${pickerFieldId}`}
-                                                type="text"
-                                                autoComplete="off"
-                                                autoCorrect="off"
-                                                spellCheck={false}
-                                                data-lpignore="true"
-                                                data-form-type="other"
-                                                value={pickerName}
-                                                onChange={(e) => setPickerName(e.target.value.toUpperCase())}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        e.preventDefault();
-                                                        const btn = document.getElementById('btn-process-bulk-test') as HTMLButtonElement;
-                                                        if (btn && !btn.disabled) btn.click();
-                                                    }
-                                                }}
-                                                placeholder="Contoh: SULAIMAN"
-                                                className="w-full h-11 px-4 pr-10 bg-[#FAFAFA] focus:bg-white border border-[#171717]/20 rounded-lg text-[14px] font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 outline-none transition-colors duration-150"
-                                                required
-                                            />
-                                            {pickerName && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setPickerName('')}
-                                                    aria-label="Hapus nama picker"
-                                                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md text-[#737373] hover:text-[#171717] hover:bg-[#F4F4F5] grid place-items-center transition-colors duration-150"
-                                                >
-                                                    <LucideX size={14} strokeWidth={1.5} aria-hidden="true" />
-                                                </button>
-                                            )}
-                                        </div>
+                                        {renderPickerField({
+                                            inputId: `op-bulktest-${pickerFieldId}`,
+                                            inputName: `op-bulktest-${pickerFieldId}`,
+                                            onEnterSubmit: () => {
+                                                const btn = document.getElementById('btn-process-bulk-test') as HTMLButtonElement;
+                                                if (btn && !btn.disabled) btn.click();
+                                            },
+                                        })}
                                     </div>
 
-                                    <div className="md:col-span-5">
+                                    <div className="md:col-span-5 md:mt-[27px]">
                                         {(() => {
                                             const pdfNames = bulkTestPdfFiles.map(f => f.name);
                                             const hasDuplicates = pdfNames.length !== new Set(pdfNames).size;
@@ -8758,6 +8845,14 @@ const App: React.FC = () => {
                     © 2026 Label Flow
                 </p>
             </footer>
+            <PickerSelectorModal
+                isOpen={isPickerModalOpen}
+                onClose={() => setIsPickerModalOpen(false)}
+                onSelect={handleSelectActivePicker}
+                currentPickerName={pickerName}
+                lockedShift={lockedShift}
+                onLockShiftChange={handleLockedShiftChange}
+            />
             <GlobalNotificationModal />
             {renderToastContent()}
             <BackendHealthCheck />
