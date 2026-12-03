@@ -14,6 +14,7 @@ import {
     claimPickerSlot,
     fetchActivePickersWithScores,
     filterPickersByShift,
+    getExcludedPickers,
     getLockedShift,
     getShiftLabel,
     setLockedShift,
@@ -64,8 +65,23 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
             const detail = (e as CustomEvent<LockedShift>).detail ?? getLockedShift();
             setLockedShiftState(detail);
         };
+        const onExcludedPickersEvent = (e: Event) => {
+            const list = (e as CustomEvent<string[]>).detail;
+            const excludedSet = Array.isArray(list) ? new Set(list) : getExcludedPickers();
+            setBatches(prev =>
+                prev.map(b =>
+                    b.status === 'idle' && !b.isManual && b.pickerName && excludedSet.has(b.pickerName.trim().toUpperCase())
+                        ? { ...b, pickerName: '', pickerMeta: null }
+                        : b
+                )
+            );
+        };
         window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
-        return () => window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+        window.addEventListener('excludedpickerschange', onExcludedPickersEvent);
+        return () => {
+            window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+            window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);
+        };
     }, []);
 
     const handleLockedShiftChange = (nextShift: LockedShift) => {
@@ -116,7 +132,10 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
         if (currentShiftLock) {
             try {
                 const res = await fetchActivePickersWithScores();
-                const filtered = filterPickersByShift(res.pickers, currentShiftLock);
+                const excludedSet = getExcludedPickers(res.today.workDate);
+                const filtered = filterPickersByShift(res.pickers, currentShiftLock).filter(
+                    (p) => !excludedSet.has(p.staffName)
+                );
                 if (filtered.length > 0) {
                     const pool = filtered.map(p => ({ ...p, virtualCount: p.assignCount }));
                     newBatches.forEach((batch) => {
@@ -170,9 +189,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 showToast(`❌ ${res.error}`);
                 return;
             }
-            const activePool = filterPickersByShift(res.pickers, lockedShift);
+            const excludedSet = getExcludedPickers(res.today.workDate);
+            const activePool = filterPickersByShift(res.pickers, lockedShift).filter(
+                (p) => !excludedSet.has(p.staffName)
+            );
             if (activePool.length === 0) {
-                showToast(`⚠️ Tidak ada picker yang berstatus MASUK (${getShiftLabel(lockedShift)}) hari ini.`);
+                showToast(`⚠️ Tidak ada picker aktif yang tersedia di ${getShiftLabel(lockedShift)} (mungkin dikecualikan).`);
                 return;
             }
 

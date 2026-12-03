@@ -1999,10 +1999,17 @@ const App: React.FC = () => {
             manualOverrideForBatchRef.current = false;
             void syncAutoPicker(detail, true);
         };
+        const onExcludedPickersEvent = () => {
+            if (!manualOverrideForBatchRef.current && lockedShift) {
+                void syncAutoPicker(lockedShift, true);
+            }
+        };
         window.addEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+        window.addEventListener('excludedpickerschange', onExcludedPickersEvent);
         return () => {
             unsubscribe();
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
+            window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);
         };
     }, [lockedShift, syncAutoPicker]);
 

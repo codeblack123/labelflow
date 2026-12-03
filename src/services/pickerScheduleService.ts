@@ -5,6 +5,7 @@ export type LockedShift = ShiftKey | 'all' | null;
 export type DayColumnKey = 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu';
 
 const LOCKED_SHIFT_STORAGE_KEY = 'labelflow_locked_shift';
+const EXCLUDED_PICKERS_STORAGE_KEY = 'labelflow_excluded_pickers';
 
 export function getLockedShift(): LockedShift {
   try {
@@ -44,6 +45,72 @@ export function filterPickersByShift(
     return pickers.filter((p) => p.shiftKey === shiftFilter);
   }
   return pickers;
+}
+
+function getExcludedStorageKey(workDate?: string): string {
+  const dateStr = workDate || getTodayJakartaInfo().workDate;
+  return `${EXCLUDED_PICKERS_STORAGE_KEY}_${dateStr}`;
+}
+
+export function getExcludedPickers(workDate?: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(getExcludedStorageKey(workDate));
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(
+      parsed
+        .map((n) => String(n ?? '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+export function setExcludedPickers(names: Iterable<string>, workDate?: string): Set<string> {
+  const normalized = Array.from(
+    new Set(
+      Array.from(names)
+        .map((n) => String(n ?? '').trim().toUpperCase())
+        .filter(Boolean)
+    )
+  ).sort();
+  try {
+    const key = getExcludedStorageKey(workDate);
+    if (normalized.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(normalized));
+    }
+    window.dispatchEvent(new CustomEvent<string[]>('excludedpickerschange', { detail: normalized }));
+  } catch {
+    // Ignore storage errors
+  }
+  return new Set(normalized);
+}
+
+export function toggleExcludedPicker(
+  staffName: string,
+  workDate?: string
+): { excluded: boolean; all: Set<string> } {
+  const clean = staffName.trim().toUpperCase();
+  const current = getExcludedPickers(workDate);
+  if (!clean) return { excluded: false, all: current };
+  let excluded: boolean;
+  if (current.has(clean)) {
+    current.delete(clean);
+    excluded = false;
+  } else {
+    current.add(clean);
+    excluded = true;
+  }
+  const all = setExcludedPickers(current, workDate);
+  return { excluded, all };
+}
+
+export function clearExcludedPickers(workDate?: string): Set<string> {
+  return setExcludedPickers([], workDate);
 }
 
 export interface TodayJakartaInfo {
@@ -204,16 +271,18 @@ export function getLeastAssignedPicker(
   excludeNames?: Set<string>,
   shiftFilter?: LockedShift
 ): ActivePickerItem | null {
+  const persistedExcluded = getExcludedPickers();
   const scoped = filterPickersByShift(pickers, shiftFilter);
   const sorted = [...scoped].sort((a, b) => {
     if (a.assignCount !== b.assignCount) return a.assignCount - b.assignCount;
     return a.staffName.localeCompare(b.staffName);
   });
   for (const p of sorted) {
+    if (persistedExcluded.has(p.staffName)) continue;
     if (excludeNames && excludeNames.has(p.staffName)) continue;
     return p;
   }
-  return sorted[0] ?? null;
+  return null;
 }
 
 export async function claimPickerSlot(
