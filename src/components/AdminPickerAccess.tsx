@@ -4,6 +4,7 @@ import { supabase } from '../supabaseClient';
 import {
   fetchPickerAccessConfig,
   savePickerAccessConfig,
+  subscribePickerAccessUpdates,
 } from '../services/pickerAccessService';
 
 interface WarehouseRow {
@@ -55,6 +56,13 @@ const AdminPickerAccess: React.FC<AdminPickerAccessProps> = ({ showToast }) => {
 
   useEffect(() => {
     void loadData();
+    const unsub = subscribePickerAccessUpdates((cfg) => {
+      setConfigured(cfg.configured);
+      if (cfg.configured) {
+        setAllowedIds(cfg.allowedWarehouseIds);
+      }
+    });
+    return () => unsub();
   }, []);
 
   const toggleWarehouse = (warehouseId: string) => {
