@@ -8202,6 +8202,45 @@ const App: React.FC = () => {
 
                         {/* Bulk Stats */}
                         {bulkTestStats && (
+                            <section className="bg-white border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] rounded-xl p-6 space-y-5">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <h3 className="text-[15px] font-semibold text-[#171717]">
+                                        Hasil Batch <span className="font-['IBM_Plex_Mono',monospace] tabular-nums">#{bulkTestProcessedCount}</span>
+                                    </h3>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={resetBulkTestUpload}
+                                            className="h-9 px-3.5 rounded-lg border border-[#171717]/12 bg-white hover:bg-[#FAFAFA] text-[#171717] text-[13px] font-medium transition-colors duration-150"
+                                        >
+                                            Proses baru
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDownloadPackingList(
+                                                bulkTestExcelFile?.name || 'unknown.xlsx',
+                                                processingTime || new Date().toISOString(),
+                                                lastProcessedPdfName || (bulkTestPdfFiles.length > 0 ? bulkTestPdfFiles[0].name.replace(/\.pdf$/i, '') : undefined)
+                                            )}
+                                            className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#2E2E2E] text-white text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150"
+                                        >
+                                            <ClipboardList size={15} strokeWidth={1.5} aria-hidden="true" />
+                                            <span>Packing List</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                    <div className="p-3.5 bg-[#ECFDF5]/60 border border-[#16A34A]/20 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#15803D] tabular-nums">{bulkTestStats.matched_count}</div>
+                                        <div className="text-[12px] font-medium text-[#15803D]/80 mt-1">Match</div>
+                                    </div>
+                                    <div className="p-3.5 bg-[#FFFBEB]/70 border border-[#D97706]/25 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#B45309] tabular-nums">{bulkTestStats.unmatched_excel_count}</div>
+                                        <div className="text-[12px] font-medium text-[#B45309]/85 mt-1">Excel only</div>
+                                    </div>
+                                    <div className="p-3.5 bg-[#FEF2F2]/70 border border-[#DC2626]/20 rounded-lg">
+                                        <div className="font-['IBM_Plex_Mono',monospace] text-[22px] font-semibold text-[#DC2626] tabular-nums">{bulkTestStats.unmatched_pdf_count}</div>
                                         <div className="text-[12px] font-medium text-[#DC2626]/85 mt-1">PDF only</div>
                                     </div>
                                 </div>
