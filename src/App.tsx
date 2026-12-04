@@ -1223,33 +1223,47 @@ const App: React.FC = () => {
     const [showMatchedModalBulk, setShowMatchedModalBulk] = useState(false);
     const [undoHistoryId, setUndoHistoryId] = useState<string | null>(null);
 
-    // Productivity Timer global enter key listener
+    const isTestProcessingRef = useRef(false);
+    const isBulkTestProcessingRef = useRef(false);
+
+    // Global Enter key listener: hanya 1x trigger saat tombol proses aktif & tidak ada modal terbuka
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Enter') {
-                if (activeMenu === 'uploadTest' || activeMenu === 'uploadTestMsku') {
-                    const btn = document.getElementById('btn-process-test') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                } else if (activeMenu === 'bulkUploadTest' || activeMenu === 'bulkUploadTes' || activeMenu === 'bulkUploadTestMsku') {
-                    const btn = document.getElementById('btn-process-bulk-test') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                } else if (activeMenu === 'upload') {
-                    const btn = document.getElementById('btn-process-main') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                } else if (activeMenu === 'upload2') {
-                    const btn = document.getElementById('btn-process-main-2') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                } else if (activeMenu === 'bulkUpload') {
-                    const btn = document.getElementById('btn-process-bulk') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                } else if (activeMenu === 'bulkUploadPro') {
-                    const btn = document.getElementById('btn-process-bulk-pro') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                } else if (activeMenu === 'uploadFlex') {
-                    const btn = document.getElementById('btn-process-flex') as HTMLButtonElement;
-                    if (btn && !btn.disabled) btn.click();
-                }
+            if (e.key !== 'Enter') return;
+            if (e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+            if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+
+            const target = e.target as HTMLElement | null;
+            const tag = target?.tagName;
+            if (tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+            let targetButtonId: string | null = null;
+            if (activeMenu === 'uploadTest' || activeMenu === 'uploadTestMsku') {
+                if (isTestProcessingRef.current) return;
+                targetButtonId = 'btn-process-test';
+            } else if (activeMenu === 'bulkUploadTest' || activeMenu === 'bulkUploadTes' || activeMenu === 'bulkUploadTestMsku') {
+                if (isBulkTestProcessingRef.current) return;
+                targetButtonId = 'btn-process-bulk-test';
+            } else if (activeMenu === 'upload') {
+                targetButtonId = 'btn-process-main';
+            } else if (activeMenu === 'upload2') {
+                targetButtonId = 'btn-process-main-2';
+            } else if (activeMenu === 'bulkUpload') {
+                targetButtonId = 'btn-process-bulk';
+            } else if (activeMenu === 'bulkUploadPro') {
+                targetButtonId = 'btn-process-bulk-pro';
+            } else if (activeMenu === 'uploadFlex') {
+                targetButtonId = 'btn-process-flex';
             }
+
+            if (!targetButtonId) return;
+            const btn = document.getElementById(targetButtonId) as HTMLButtonElement | null;
+            if (!btn || btn.disabled) return;
+            if ((tag === 'BUTTON' || tag === 'A') && target?.id !== targetButtonId) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+            btn.click();
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
@@ -2344,8 +2358,9 @@ const App: React.FC = () => {
                                 if (selectedPickerMeta) setSelectedPickerMeta(null);
                             }}
                             onKeyDown={(e) => {
-                                if (e.key === 'Enter' && pickerName.trim() && onEnterSubmit) {
+                                if (e.key === 'Enter' && !e.repeat && pickerName.trim() && onEnterSubmit) {
                                     e.preventDefault();
+                                    e.stopPropagation();
                                     onEnterSubmit();
                                 }
                             }}
@@ -2454,8 +2469,9 @@ const App: React.FC = () => {
                                 }
                             }}
                             onKeyDown={(e) => {
-                                if (e.key === 'Enter' && pickerName.trim() && onEnterSubmit) {
+                                if (e.key === 'Enter' && !e.repeat && pickerName.trim() && onEnterSubmit) {
                                     e.preventDefault();
+                                    e.stopPropagation();
                                     onEnterSubmit();
                                 }
                             }}
@@ -3670,6 +3686,9 @@ const App: React.FC = () => {
     };
 
     const startBulkTestProcessing = async () => {
+        if (isBulkTestProcessingRef.current) return;
+        isBulkTestProcessingRef.current = true;
+        try {
         if (!pickerName.trim()) {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
@@ -3883,6 +3902,9 @@ const App: React.FC = () => {
             const errorMessage = typeof detail === 'string' ? detail : (detail?.message || '❌ Error saat memproses batch');
             showToast(errorMessage.startsWith('DATA MISMATCH') ? `⚠️ ${errorMessage}` : errorMessage);
         }
+        } finally {
+            isBulkTestProcessingRef.current = false;
+        }
     };
 
 
@@ -4003,6 +4025,9 @@ const App: React.FC = () => {
     };
 
     const startTestProcessing = async (forceProcess: boolean = false) => {
+        if (isTestProcessingRef.current) return;
+        isTestProcessingRef.current = true;
+        try {
         if (!pickerName.trim()) {
             showToast('⚠️ Nama Picker wajib diisi sebelum memproses label!');
             return;
@@ -4307,6 +4332,9 @@ const App: React.FC = () => {
             } else {
                 setTestError("Gagal terhubung ke backend. Pastikan backend sudah menyala.");
             }
+        }
+        } finally {
+            isTestProcessingRef.current = false;
         }
     };
     const resetFlexUpload = () => {
