@@ -6010,7 +6010,7 @@ const App: React.FC = () => {
                                         </span>
                                     </div>
 
-                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#78350F]">
+                                    <div className="mb-4 px-3.5 py-2.5 md:min-h-[60px] rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#78350F]">
                                         <AlertTriangle size={15} strokeWidth={1.5} className="text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
                                         <span>
                                             Ekspor Ginee dengan opsi <span className="font-semibold text-[#451A03]">“Berdasarkan Produk (Baris terpisah)”</span> pada template default
@@ -6018,14 +6018,16 @@ const App: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <FileDropzone
-                                    label="Excel Ginee (.xlsx)"
-                                    accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                    onFilesSelected={handleTestExcelSelect}
-                                    selectedFileCount={testExcelFile ? 1 : 0}
-                                    icon={<FileSpreadsheet size={22} strokeWidth={1.5} aria-hidden="true" />}
-                                    tone="emerald"
-                                />
+                                <div className="mt-auto">
+                                    <FileDropzone
+                                        label="Excel Ginee (.xlsx)"
+                                        accept=".xlsx, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                        onFilesSelected={handleTestExcelSelect}
+                                        selectedFileCount={testExcelFile ? 1 : 0}
+                                        icon={<FileSpreadsheet size={22} strokeWidth={1.5} aria-hidden="true" />}
+                                        tone="emerald"
+                                    />
+                                </div>
                             </section>
 
                             {/* Card 2: PDF Labels */}
@@ -6049,7 +6051,7 @@ const App: React.FC = () => {
                                         </span>
                                     </div>
 
-                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-blue-600/70 bg-blue-50/50 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#334155]">
+                                    <div className="mb-4 px-3.5 py-2.5 md:min-h-[60px] rounded-r-lg border-l-[3px] border-blue-600/70 bg-blue-50/50 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#334155]">
                                         <LucideFileText size={15} strokeWidth={1.5} className="text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
                                         <span>
                                             Gunakan PDF cetakan <span className="font-semibold text-[#171717]">asli</span> unduhan sistem (bukan hasil scan atau foto) agar pemotongan presisi
@@ -6057,15 +6059,17 @@ const App: React.FC = () => {
                                     </div>
                                 </div>
 
-                                <FileDropzone
-                                    label="Label Pengiriman (.pdf)"
-                                    accept=".pdf"
-                                    multiple={true}
-                                    onFilesSelected={handleTestPdfSelect}
-                                    selectedFileCount={testPdfFiles.length}
-                                    icon={<LucideFileText size={22} strokeWidth={1.5} aria-hidden="true" />}
-                                    tone="rose"
-                                />
+                                <div className="mt-auto">
+                                    <FileDropzone
+                                        label="Label Pengiriman (.pdf)"
+                                        accept=".pdf"
+                                        multiple={true}
+                                        onFilesSelected={handleTestPdfSelect}
+                                        selectedFileCount={testPdfFiles.length}
+                                        icon={<LucideFileText size={22} strokeWidth={1.5} aria-hidden="true" />}
+                                        tone="rose"
+                                    />
+                                </div>
                             </section>
                         </div>
 
@@ -8103,7 +8107,7 @@ const App: React.FC = () => {
                                         </span>
                                     </div>
 
-                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#78350F]">
+                                    <div className="mb-4 px-3.5 py-2.5 md:min-h-[60px] rounded-r-lg border-l-[3px] border-[#D97706] bg-[#FFFBEB]/80 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#78350F]">
                                         <AlertTriangle size={15} strokeWidth={1.5} className="text-[#D97706] shrink-0 mt-0.5" aria-hidden="true" />
                                         <span>
                                             Ekspor Ginee dengan opsi <span className="font-semibold text-[#451A03]">“Berdasarkan Produk (Baris terpisah)”</span> pada template default
@@ -8161,7 +8165,7 @@ const App: React.FC = () => {
                                         </span>
                                     </div>
 
-                                    <div className="mb-4 px-3.5 py-2.5 rounded-r-lg border-l-[3px] border-blue-600/70 bg-blue-50/50 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#334155]">
+                                    <div className="mb-4 px-3.5 py-2.5 md:min-h-[60px] rounded-r-lg border-l-[3px] border-blue-600/70 bg-blue-50/50 flex items-start gap-2.5 text-[12px] leading-relaxed text-[#334155]">
                                         <LucideFileText size={15} strokeWidth={1.5} className="text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
                                         <span>
                                             Upload PDF label per batch setelah Excel master terhubung. Pastikan tidak ada nama file PDF ganda
