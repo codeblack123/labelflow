@@ -153,10 +153,12 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     controlledLockedShift !== undefined ? controlledLockedShift : internalLockedShift;
 
   const handleSetLockedShift = (nextShift: LockedShift) => {
-    setLockedShift(nextShift);
     setInternalLockedShift(nextShift);
+    setLockedShift(nextShift);
     if (onLockShiftChange) {
-      onLockShiftChange(nextShift);
+      window.setTimeout(() => {
+        onLockShiftChange(nextShift);
+      }, 0);
     }
   };
 
@@ -581,7 +583,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         aria-label={title}
         className={`flex flex-col min-h-0 min-w-0 ${
           isAkmal ? '' : 'border-t md:border-t-0 md:border-l border-[#e1e4e9] dark:border-[#262b33]'
-        } ${isDimmedByOtherLock ? 'opacity-65 hover:opacity-100 transition-opacity duration-150' : ''}`}
+        } ${isDimmedByOtherLock ? 'opacity-65 hover:opacity-100' : ''}`}
       >
         {/* Column header dengan top accent bar (biru Akmal / teal Rian) */}
         <div
@@ -621,7 +623,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <button
               type="button"
               onClick={() => handleSetLockedShift(isShiftLocked ? null : shiftKey)}
-              className={`h-7 px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 border transition-colors duration-150 shrink-0 cursor-pointer ${
+              className={`h-7 px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color,transform] duration-100 active:scale-[0.97] shrink-0 cursor-pointer outline-none focus:outline-none ${
                 isShiftLocked
                   ? isAkmal
                     ? 'bg-[#eaf0ff] dark:bg-[#1a2540] border-[#1f4fd8] dark:border-[#7da2ff] text-[#1f4fd8] dark:text-[#7da2ff]'
@@ -996,9 +998,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-start gap-4 px-6 pt-[18px] pb-[14px] shrink-0">
+        <div className="flex justify-between items-start gap-6 px-6 pt-5 pb-4 shrink-0">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-3">
               <h3
                 id="picker-modal-title"
                 className="text-[17px] font-semibold tracking-[-0.005em] text-[#14171c] dark:text-[#eceef1]"
@@ -1011,22 +1013,25 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-[13px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 mt-2 text-[13px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
               <span>
                 {data?.today ? `${data.today.dayLabel}, ${data.today.workDate}` : 'Memuat jadwal picker'}
               </span>
+              <span className="text-[#cfd4db] dark:text-[#343a44]" aria-hidden="true">·</span>
               <span>
                 <b className="font-medium text-[#4a515c] dark:text-[#a6adb8]">
                   {data?.pickers.length ?? 0}
                 </b>{' '}
                 picker masuk
               </span>
+              <span className="text-[#cfd4db] dark:text-[#343a44]" aria-hidden="true">·</span>
               <span>
                 <b className="font-medium text-[#4a515c] dark:text-[#a6adb8]">
                   {totalExcludedToday}
                 </b>{' '}
                 dikecualikan
               </span>
+              <span className="text-[#cfd4db] dark:text-[#343a44]" aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#12724f] dark:bg-[#5fd0a0]" />
                 <span>Sinkron langsung</span>
@@ -1090,18 +1095,18 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         </div>
 
         {/* Single Unified Toolbar */}
-        <div className="flex flex-wrap items-center gap-3 px-6 pb-[14px] shrink-0">
-          <span className="text-[13px] text-[#7a828e] dark:text-[#79818d] -mr-1">
+        <div className="flex flex-wrap items-center gap-3.5 px-6 pb-4 shrink-0">
+          <span className="text-[13px] text-[#7a828e] dark:text-[#79818d]">
             Shift PC ini
           </span>
           <div
             ref={shiftTargetRef}
-            className="inline-flex border border-[#cfd4db] dark:border-[#343a44] rounded-[6px] p-0.5 bg-[#f5f6f8] dark:bg-[#101317]"
+            className="inline-flex items-center gap-1 border border-[#cfd4db] dark:border-[#343a44] rounded-[6px] p-0.5 bg-[#f5f6f8] dark:bg-[#101317]"
           >
             <button
               type="button"
               onClick={() => handleSetLockedShift(null)}
-              className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-[4px] text-[13px] transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
                 !activeLockedShift
                   ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
                   : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
@@ -1112,9 +1117,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <button
               type="button"
               onClick={() => handleSetLockedShift('akmal')}
-              className={`h-7 px-3 rounded-[4px] text-[13px] tabular-nums transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-[4px] text-[13px] tabular-nums transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
                 activeLockedShift === 'akmal'
-                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
+                  ? 'bg-white dark:bg-[#16191e] text-[#1f4fd8] dark:text-[#7da2ff] font-medium shadow-[0_0_0_1px_#1f4fd8]/35'
                   : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
               }`}
             >
@@ -1123,9 +1128,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <button
               type="button"
               onClick={() => handleSetLockedShift('rian')}
-              className={`h-7 px-3 rounded-[4px] text-[13px] tabular-nums transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-[4px] text-[13px] tabular-nums transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
                 activeLockedShift === 'rian'
-                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
+                  ? 'bg-white dark:bg-[#16191e] text-[#0f766e] dark:text-[#4fd1c5] font-medium shadow-[0_0_0_1px_#0f766e]/35'
                   : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
               }`}
             >
@@ -1134,10 +1139,10 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <button
               type="button"
               onClick={() => handleSetLockedShift('all')}
-              className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-[4px] text-[13px] font-medium transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
                 activeLockedShift === 'all'
-                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
-                  : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
+                  ? 'bg-[#4338ca] dark:bg-[#6366f1] text-white shadow-sm'
+                  : 'bg-[#eef2ff] dark:bg-[#1e1b4b]/60 text-[#4338ca] dark:text-[#a5b4fc] hover:bg-[#e0e7ff] dark:hover:bg-[#312e81]/70'
               }`}
             >
               Gabungan
@@ -1181,7 +1186,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             )}
           </div>
 
-          {totalExcludedToday > 0 && (
+          {devModeNew && totalExcludedToday > 0 && (
             <button
               type="button"
               onClick={handleRestoreAllExcluded}

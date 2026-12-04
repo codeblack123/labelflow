@@ -2384,12 +2384,28 @@ const App: React.FC = () => {
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
                         title="Klik untuk memilih atau mengganti kunci shift pada PC ini"
-                        className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2 py-0.5 rounded-md border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${lockedShift
-                            ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/12 hover:bg-[#E4E4E7]'
-                            : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
-                            }`}
+                        className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2.5 py-1 rounded-md border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
+                            lockedShift === 'akmal'
+                                ? 'bg-[#f3f6ff] text-[#1f4fd8] border-[#1f4fd8]/25 hover:bg-[#eaf0ff]'
+                                : lockedShift === 'rian'
+                                ? 'bg-[#f0fdfa] text-[#0f766e] border-[#0f766e]/25 hover:bg-[#ccfbf1]/60'
+                                : lockedShift === 'all'
+                                ? 'bg-[#eef2ff] text-[#4338ca] border-[#4338ca]/25 hover:bg-[#e0e7ff]'
+                                : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                        }`}
                     >
-                        <Lock size={11} strokeWidth={1.75} className="text-[#525252]" aria-hidden="true" />
+                        <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${
+                                lockedShift === 'akmal'
+                                    ? 'bg-[#1f4fd8]'
+                                    : lockedShift === 'rian'
+                                    ? 'bg-[#0f766e]'
+                                    : lockedShift === 'all'
+                                    ? 'bg-[#4338ca]'
+                                    : 'bg-[#d97706]'
+                            }`}
+                        />
                         <span>{shiftSummaryLabel}</span>
                     </button>
                 </div>
@@ -2498,9 +2514,11 @@ const App: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
-                        className={`${boxHeightClass} px-3.5 ${boxRadiusClass} border border-[#171717]/20 bg-[#FAFAFA] hover:bg-[#F4F4F5] hover:border-[#171717]/35 active:scale-[0.99] text-[#171717] text-[13px] font-medium inline-flex items-center gap-2 transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] shadow-[0_1px_2px_rgba(0,0,0,0.05)] shrink-0 cursor-pointer`}
+                        className={`${boxHeightClass} pl-2.5 pr-3.5 ${boxRadiusClass} border border-[#14171c]/20 bg-white hover:bg-[#f3f6ff] hover:border-[#1f4fd8]/40 active:scale-[0.98] text-[#14171c] text-[13px] font-medium inline-flex items-center gap-2 transition-[background-color,border-color,transform] duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.06)] shrink-0 cursor-pointer outline-none focus:outline-none`}
                     >
-                        <Users size={15} strokeWidth={1.5} className="text-[#525252]" aria-hidden="true" />
+                        <span className="w-6 h-6 rounded-md bg-[#eaf0ff] text-[#1f4fd8] grid place-items-center shrink-0">
+                            <Users size={14} strokeWidth={1.75} aria-hidden="true" />
+                        </span>
                         <span>Pilih Picker</span>
                     </button>
                 </div>
