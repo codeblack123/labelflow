@@ -590,9 +590,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                     const attachExcludeTutorialRef = shiftKey === 'akmal' && idx === 0;
                     const rowKey = `${picker.shiftKey}-${picker.staffName}`;
                     const isExpanded = !isZero && expandedPickerKey === rowKey;
-                    const pickerLogs = (claimLogsMap.get(rowKey) || []).filter(
-                      (l) => l.claimSeq <= picker.assignCount
-                    );
+                    const pickerLogs = isZero ? [] : (claimLogsMap.get(rowKey) || []);
 
                     return (
                       <div
