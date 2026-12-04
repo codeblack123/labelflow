@@ -186,12 +186,16 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       setShowAddPickerForm(false);
       setNewPickerName('');
       setAddPickerError(null);
+      setDevModeNew(false);
       return;
     }
     setSearch('');
     setInternalLockedShift(getLockedShift());
     setPersistedExcluded(getExcludedPickers());
     void loadPickers(false);
+    window.setTimeout(() => {
+      modalBoxRef.current?.focus();
+    }, 0);
 
     try {
       const seen = localStorage.getItem(TUTORIAL_SEEN_KEY);
@@ -421,12 +425,18 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         return;
       }
 
+      const targetEl = e.target as HTMLElement | null;
+      const isModalTextInput =
+        targetEl === searchInputRef.current ||
+        (targetEl instanceof HTMLInputElement && targetEl.closest('form') !== null) ||
+        targetEl instanceof HTMLTextAreaElement;
+
       if (
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
         e.key.length === 1 &&
-        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+        !isModalTextInput
       ) {
         const next = (secretBufferRef.current + e.key.toLowerCase()).slice(-7);
         secretBufferRef.current = next;
@@ -987,10 +997,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     >
       <div
         ref={modalBoxRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="picker-modal-title"
-        className="relative w-full max-w-[1320px] h-[min(92vh,880px)] bg-[#F7F5F0] dark:bg-[#141415] text-[#171717] dark:text-[#ededed] rounded-[12px] border border-[#E5E0D8] dark:border-white/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.22)] flex flex-col overflow-hidden"
+        className="relative w-full max-w-[1320px] h-[min(92vh,880px)] bg-[#F7F5F0] dark:bg-[#141415] text-[#171717] dark:text-[#ededed] rounded-[12px] border border-[#E5E0D8] dark:border-white/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.22)] flex flex-col overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
