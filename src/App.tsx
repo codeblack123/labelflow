@@ -22,7 +22,7 @@ import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLoca
 import { archiveBatchToR2, loginR2Session, clearR2Session, deleteR2Batch } from './utils/r2Storage';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
-import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users, Lock, Pencil } from 'lucide-react';
+import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertCircle, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users, Lock, Pencil, Info } from 'lucide-react';
 import ProfilMenu from './components/ProfilMenu';
 import Profil from './components/Profil';
 import Settings from './components/Settings';
@@ -1522,7 +1522,7 @@ const App: React.FC = () => {
         ) : isWarning ? (
             <AlertTriangle size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
         ) : isSuccess ? (
-            <Check size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
+            <LucideCheck size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
         ) : (
             <Info size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
         );
