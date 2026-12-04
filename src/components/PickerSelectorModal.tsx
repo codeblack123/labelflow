@@ -135,6 +135,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const secretBufferRef = useRef('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const modalBoxRef = useRef<HTMLDivElement | null>(null);
+  const expandedDrawerRef = useRef<HTMLDivElement | null>(null);
   const tutorialOverlayRef = useRef<HTMLDivElement | null>(null);
   const shiftTargetRef = useRef<HTMLDivElement | null>(null);
   const searchTargetRef = useRef<HTMLDivElement | null>(null);
@@ -222,6 +223,14 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       window.removeEventListener('focus', onWindowFocus);
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!expandedPickerKey) return;
+    const raf = requestAnimationFrame(() => {
+      expandedDrawerRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [expandedPickerKey, claimLogs.length]);
 
   useEffect(() => {
     if (!isOpen || !showTutorial) return;
@@ -752,7 +761,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                 }
                               }}
                               title="Klik untuk melihat detail batch/custom resi hari ini"
-                              className="flex items-center gap-2 p-1 rounded-[4px] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] text-[13px] text-[#4a515c] dark:text-[#a6adb8] cursor-pointer"
+                              className="flex items-center gap-2 p-1 rounded-[4px] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] text-[13px] text-[#4a515c] dark:text-[#a6adb8] cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
                             >
                               <span className="flex-1 h-1 rounded-full bg-[#e6e9ee] dark:bg-[#262b33] overflow-hidden">
                                 <span
@@ -808,32 +817,47 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
                         {/* Expandable Rincian Batch Dikerjakan */}
                         {isExpanded && (
-                          <div className="px-6 pb-3.5 pt-1 bg-[#f5f6f8] dark:bg-[#101317] border-t border-[#e1e4e9] dark:border-[#262b33]">
-                            <div className="flex items-center justify-between gap-2 my-2 flex-wrap">
-                              <span className="text-[12px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
+                          <div
+                            ref={expandedDrawerRef}
+                            className="px-6 py-3 bg-[#f5f6f8] dark:bg-[#101317] border-t border-[#e1e4e9] dark:border-[#262b33]"
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                              <span className="text-[12px] font-medium text-[#4a515c] dark:text-[#a6adb8] tabular-nums">
                                 {pickerLogs.length} dari {picker.assignCount} batch tercatat
                               </span>
-                              {pickerLogs.length < picker.assignCount && (
+                              <div className="flex items-center gap-1.5">
+                                {pickerLogs.length < picker.assignCount && (
+                                  <button
+                                    type="button"
+                                    disabled={backfillingKey !== null}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleBackfillFromR2(picker, rowKey);
+                                    }}
+                                    className="h-6 px-2 rounded-[4px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[11px] font-medium text-[#14171c] dark:text-[#eceef1] hover:bg-[#f5f6f8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RefreshCw
+                                      className={`w-3 h-3 ${backfillingKey === rowKey ? 'animate-spin' : ''}`}
+                                      strokeWidth={1.6}
+                                    />
+                                    <span>
+                                      {backfillingKey === rowKey
+                                        ? `Melacak R2 (${backfillProgress?.scanned ?? 0}/${backfillProgress?.total ?? '?'}) · ketemu ${backfillProgress?.foundForTarget ?? 0}`
+                                        : 'Lacak dari Arsip R2'}
+                                    </span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  disabled={backfillingKey !== null}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    void handleBackfillFromR2(picker, rowKey);
+                                    setExpandedPickerKey(null);
                                   }}
-                                  className="h-6 px-2 rounded-[4px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[11px] font-medium text-[#14171c] dark:text-[#eceef1] hover:bg-[#f5f6f8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  className="h-6 px-2 rounded-[4px] text-[11px] font-medium text-[#7a828e] hover:text-[#14171c] dark:hover:text-[#eceef1] cursor-pointer"
                                 >
-                                  <RefreshCw
-                                    className={`w-3 h-3 ${backfillingKey === rowKey ? 'animate-spin' : ''}`}
-                                    strokeWidth={1.6}
-                                  />
-                                  <span>
-                                    {backfillingKey === rowKey
-                                      ? `Melacak R2 (${backfillProgress?.scanned ?? 0}/${backfillProgress?.total ?? '?'}) · ketemu ${backfillProgress?.foundForTarget ?? 0}`
-                                      : 'Lacak dari Arsip R2'}
-                                  </span>
+                                  Tutup
                                 </button>
-                              )}
+                              </div>
                             </div>
 
                             {pickerLogs.length === 0 ? (
@@ -841,7 +865,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                 Belum ada rincian file untuk {picker.assignCount}x ini. Sedang atau klik <strong>Lacak dari Arsip R2</strong> untuk mencari dari arsip PDF hari ini.
                               </p>
                             ) : (
-                              <div className="max-h-48 overflow-y-auto divide-y divide-[#e1e4e9] dark:divide-[#262b33]">
+                              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
                                 {pickerLogs.map((log) => {
                                   const wibTime = log.claimedAt
                                     ? new Date(log.claimedAt).toLocaleTimeString('id-ID', {
@@ -857,29 +881,44 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                   return (
                                     <div
                                       key={log.key}
-                                      className="grid grid-cols-[44px_1fr_auto] gap-x-2.5 gap-y-0.5 py-2 text-[13px]"
+                                      className="rounded-[6px] border border-[#e1e4e9] dark:border-[#262b33] bg-white dark:bg-[#16191e] px-3 py-2"
                                     >
-                                      <span className="text-[#7a828e] dark:text-[#79818d] tabular-nums">
-                                        #{log.claimSeq}
-                                      </span>
-                                      <span
-                                        className="font-medium text-[#14171c] dark:text-[#eceef1] truncate inline-flex items-center gap-1.5"
-                                        title={pdfText}
-                                      >
-                                        <FileText className="w-3.5 h-3.5 text-[#7a828e] shrink-0" strokeWidth={1.5} />
-                                        <span className="truncate">{pdfText}</span>
-                                      </span>
-                                      <span className="text-[#7a828e] dark:text-[#79818d] tabular-nums">
-                                        {wibTime ? `${wibTime} WIB` : ''}
-                                      </span>
-                                      <span className="col-start-2 col-end-4 text-[12px] text-[#7a828e] dark:text-[#79818d] truncate">
-                                        {typeof log.matchedCount === 'number' ? `${log.matchedCount} resi · ` : ''}
-                                        {log.source}
-                                        {log.batchNumber ? ` batch ${log.batchNumber}` : ''}
-                                        {' · '}
-                                        {log.excelFilename}
-                                        {log.claimedBy ? ` · Oleh ${log.claimedBy}` : ''}
-                                      </span>
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-semibold text-[#4a515c] dark:text-[#a6adb8] bg-[#f5f6f8] dark:bg-[#101317] border border-[#e1e4e9] dark:border-[#262b33] px-1.5 py-0.5 rounded-[4px] shrink-0 tabular-nums">
+                                            #{log.claimSeq}
+                                          </span>
+                                          <span
+                                            className="text-[13px] font-medium text-[#14171c] dark:text-[#eceef1] truncate inline-flex items-center gap-1.5"
+                                            title={pdfText}
+                                          >
+                                            <FileText className="w-3.5 h-3.5 text-[#7a828e] shrink-0" strokeWidth={1.5} />
+                                            <span className="truncate">{pdfText}</span>
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          {typeof log.matchedCount === 'number' && (
+                                            <span className="text-[11px] font-medium text-[#12724f] dark:text-[#5fd0a0] bg-[#e7f5ee] dark:bg-[#14291f] px-1.5 py-0.5 rounded-[4px] tabular-nums">
+                                              {log.matchedCount} resi
+                                            </span>
+                                          )}
+                                          {wibTime && (
+                                            <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
+                                              {wibTime} WIB
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#7a828e] dark:text-[#79818d]">
+                                        <span>
+                                          {log.source}
+                                          {log.batchNumber ? ` batch ${log.batchNumber}` : ''}
+                                        </span>
+                                        <span className="truncate max-w-[260px]" title={log.excelFilename}>
+                                          · {log.excelFilename}
+                                        </span>
+                                        {log.claimedBy && <span>· {log.claimedBy}</span>}
+                                      </div>
                                     </div>
                                   );
                                 })}
@@ -1464,8 +1503,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                     onClick={closeTutorialLayer}
                     className={`h-9 px-4 rounded-lg text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150 tabular-nums shrink-0 ${
                       tutorialCountdown > 0
-                        ? 'bg-[#f4f4f5] text-[#737373] border border-[#171717]/10 dark:bg-[#232325] dark:text-[#85858b] dark:border-white/[0.08] cursor-not-allowed'
-                        : 'bg-[#171717] hover:bg-[#262626] text-white dark:bg-[#ededed] dark:hover:bg-white dark:text-[#141415] cursor-pointer'
+                        ? 'bg-[#f5f6f8] text-[#4a515c] border border-[#cfd4db] dark:bg-[#262b33] dark:text-[#a6adb8] dark:border-[#343a44] cursor-not-allowed'
+                        : 'bg-[#1f4fd8] hover:bg-[#1a43b8] text-white border border-[#1f4fd8] cursor-pointer shadow-sm'
                     }`}
                   >
                     <Check className="w-4 h-4" strokeWidth={1.5} />

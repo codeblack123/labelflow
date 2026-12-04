@@ -1481,29 +1481,69 @@ const App: React.FC = () => {
         );
     };
 
-    // Helper to render toast content
+    // Helper to render toast content (/unslop Graphite notification)
     const renderToastContent = () => {
         if (!toast) return null;
 
-        let type = 'info';
-        let icon = <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>;
-        let message = toast;
+        const cleanMessage = toast
+            .replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF✓❌⚠️⛔🔒🔓🏢⏳]+\s*/gu, '')
+            .trim();
 
-        if (toast.startsWith('✓')) {
-            type = 'success';
-            icon = <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>;
-            message = toast.substring(2).trim();
-        } else if (toast.startsWith('❌') || toast.startsWith('⚠️')) {
-            type = 'error';
-            icon = <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>;
-            message = toast.replace(/^[❌⚠️]\s*/, '').trim();
-        }
+        const isError =
+            toast.startsWith('❌') ||
+            toast.startsWith('⛔') ||
+            /\b(gagal|error|dibatalkan|dihentikan|konflik)\b/i.test(cleanMessage);
+        const isWarning =
+            !isError &&
+            (toast.startsWith('⚠️') || toast.startsWith('⏳') || /\b(peringatan|berakhir|dimatikan)\b/i.test(cleanMessage));
+        const isSuccess =
+            !isError &&
+            !isWarning &&
+            (toast.startsWith('✓') || /\b(berhasil|disimpan|diaktifkan|dipulihkan|selesai)\b/i.test(cleanMessage));
+
+        const accentBar = isError
+            ? 'bg-[#b42318] dark:bg-[#ff8a80]'
+            : isWarning
+            ? 'bg-[#c58a0a] dark:bg-[#e5b43a]'
+            : isSuccess
+            ? 'bg-[#12724f] dark:bg-[#5fd0a0]'
+            : 'bg-[#1f4fd8] dark:bg-[#7da2ff]';
+
+        const iconColor = isError
+            ? 'text-[#b42318] dark:text-[#ff8a80]'
+            : isWarning
+            ? 'text-[#c58a0a] dark:text-[#e5b43a]'
+            : isSuccess
+            ? 'text-[#12724f] dark:text-[#5fd0a0]'
+            : 'text-[#1f4fd8] dark:text-[#7da2ff]';
+
+        const icon = isError ? (
+            <AlertCircle size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
+        ) : isWarning ? (
+            <AlertTriangle size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
+        ) : isSuccess ? (
+            <Check size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
+        ) : (
+            <Info size={16} strokeWidth={1.75} className={iconColor} aria-hidden="true" />
+        );
 
         return (
-            <div className="fixed top-[80px] left-1/2 transform -translate-x-1/2 z-[100000]">
-                <div className="bg-emerald-600/95 backdrop-blur shadow-xl text-white pl-4 pr-6 py-3.5 rounded-full text-sm font-medium flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
-                    <div className="text-white/90">{icon}</div>
-                    <span className="tracking-wide">{message}</span>
+            <div className="fixed top-[72px] left-1/2 -translate-x-1/2 z-[100000] max-w-[92vw]">
+                <div
+                    role="status"
+                    className="relative overflow-hidden rounded-[8px] bg-white dark:bg-[#16191e] border border-[#cfd4db] dark:border-[#343a44] shadow-[0_8px_24px_rgba(0,0,0,0.14)] text-[#14171c] dark:text-[#eceef1] pl-4 pr-2.5 py-2.5 text-[13px] font-medium flex items-center gap-2.5"
+                >
+                    <span aria-hidden="true" className={`absolute left-0 top-0 bottom-0 w-[3px] ${accentBar}`} />
+                    <span className="shrink-0">{icon}</span>
+                    <span className="leading-snug">{cleanMessage || toast}</span>
+                    <button
+                        type="button"
+                        onClick={() => setToast(null)}
+                        aria-label="Tutup notifikasi"
+                        className="w-6 h-6 rounded-[4px] grid place-items-center text-[#7a828e] hover:text-[#14171c] dark:hover:text-[#eceef1] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] shrink-0 cursor-pointer outline-none focus:outline-none"
+                    >
+                        <LucideX size={14} strokeWidth={1.6} aria-hidden="true" />
+                    </button>
                 </div>
             </div>
         );
