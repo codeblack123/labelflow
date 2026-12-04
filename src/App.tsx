@@ -2514,9 +2514,9 @@ const App: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
-                        className={`${boxHeightClass} pl-2.5 pr-3.5 ${boxRadiusClass} border border-[#14171c]/20 bg-white hover:bg-[#f3f6ff] hover:border-[#1f4fd8]/40 active:scale-[0.98] text-[#14171c] text-[13px] font-medium inline-flex items-center gap-2 transition-[background-color,border-color,transform] duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.06)] shrink-0 cursor-pointer outline-none focus:outline-none`}
+                        className={`${boxHeightClass} pl-2.5 pr-3.5 ${boxRadiusClass} border border-[#14171c]/20 dark:border-white/[0.15] bg-white dark:bg-[#232325] hover:bg-[#f3f6ff] dark:hover:bg-[#2c2c30] hover:border-[#1f4fd8]/40 active:scale-[0.98] text-[#14171c] dark:text-[#ededed] text-[13px] font-medium inline-flex items-center gap-2 transition-[background-color,border-color,transform] duration-150 shadow-[0_1px_2px_rgba(0,0,0,0.06)] shrink-0 cursor-pointer outline-none focus:outline-none`}
                     >
-                        <span className="w-6 h-6 rounded-md bg-[#eaf0ff] text-[#1f4fd8] grid place-items-center shrink-0">
+                        <span className="w-6 h-6 rounded-md bg-[#eaf0ff] dark:bg-[#1f4fd8]/20 text-[#1f4fd8] dark:text-[#7da2ff] grid place-items-center shrink-0">
                             <Users size={14} strokeWidth={1.75} aria-hidden="true" />
                         </span>
                         <span>Pilih Picker</span>
