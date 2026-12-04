@@ -35,6 +35,7 @@ import {
   BackfillProgress,
   PickerClaimLogEntry,
   backfillPickerLogsFromR2History,
+  buildBatchSignature,
   fetchPickerClaimLogsForDate,
 } from '../services/pickerClaimLogService';
 
@@ -100,11 +101,23 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [expandedPickerKey, setExpandedPickerKey] = useState<string | null>(null);
   const [backfillingKey, setBackfillingKey] = useState<string | null>(null);
   const [backfillProgress, setBackfillProgress] = useState<BackfillProgress | null>(null);
+  const autoBackfilledKeysRef = useRef<Set<string>>(new Set());
 
   const claimLogsMap = useMemo(() => {
     const map = new Map<string, PickerClaimLogEntry[]>();
+    const seenSigByPicker = new Map<string, Set<string>>();
     for (const entry of claimLogs) {
       const k = `${entry.shiftKey}-${entry.staffName}`;
+      const sig = buildBatchSignature(entry.excelFilename, entry.pdfFilenames);
+      if (sig) {
+        let seen = seenSigByPicker.get(k);
+        if (!seen) {
+          seen = new Set<string>();
+          seenSigByPicker.set(k, seen);
+        }
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+      }
       const arr = map.get(k) || [];
       arr.push(entry);
       map.set(k, arr);
@@ -156,6 +169,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       setSearch('');
       setShowTutorial(false);
       setExpandedPickerKey(null);
+      autoBackfilledKeysRef.current.clear();
       return;
     }
     setSearch('');
@@ -631,7 +645,17 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setExpandedPickerKey(isExpanded ? null : rowKey);
+                                  const nextOpen = !isExpanded;
+                                  setExpandedPickerKey(nextOpen ? rowKey : null);
+                                  if (
+                                    nextOpen &&
+                                    pickerLogs.length < picker.assignCount &&
+                                    !autoBackfilledKeysRef.current.has(rowKey) &&
+                                    !backfillingKey
+                                  ) {
+                                    autoBackfilledKeysRef.current.add(rowKey);
+                                    void handleBackfillFromR2(picker, rowKey);
+                                  }
                                 }}
                                 title="Klik untuk melihat detail batch/custom resi hari ini"
                                 className={`text-xs font-medium px-2 py-1 rounded-md border tabular-nums min-w-[64px] inline-flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${

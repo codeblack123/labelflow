@@ -22,6 +22,37 @@ export interface PickerClaimLogEntry {
   historyId?: string | null;
 }
 
+export function buildBatchSignature(
+  excelFilename?: string | null,
+  pdfFilenames?: string[] | null
+): string {
+  const ex = (excelFilename || '').trim().toLowerCase();
+  const pdfs = (pdfFilenames || [])
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+    .join('|');
+  if (!ex && !pdfs) return '';
+  return `${ex}::${pdfs}`;
+}
+
+export async function hasExistingPickerClaimForBatch(params: {
+  workDate?: string;
+  staffName: string;
+  excelFilename?: string | null;
+  pdfFilenames?: string[] | null;
+}): Promise<boolean> {
+  const sig = buildBatchSignature(params.excelFilename, params.pdfFilenames);
+  if (!sig) return false;
+  const cleanName = params.staffName.trim().toUpperCase();
+  const logs = await fetchPickerClaimLogsForDate(params.workDate);
+  return logs.some(
+    (l) =>
+      l.staffName === cleanName &&
+      buildBatchSignature(l.excelFilename, l.pdfFilenames) === sig
+  );
+}
+
 export function buildPickerClaimLogKey(
   workDate: string,
   shiftKey: ShiftKey,
@@ -298,6 +329,11 @@ export async function backfillPickerLogsFromR2History(params: {
   const existingHistoryIds = new Set(
     existingLogs.map((l) => l.historyId).filter((id): id is string => Boolean(id))
   );
+  const seenBatchKeys = new Set<string>();
+  for (const l of existingLogs) {
+    const sig = buildBatchSignature(l.excelFilename, l.pdfFilenames);
+    if (sig) seenBatchKeys.add(`${l.staffName}::${sig}`);
+  }
 
   // Track next available sequence number per shiftKey:staffName
   const usedSeqMap = new Map<string, Set<number>>();
@@ -392,6 +428,13 @@ export async function backfillPickerLogsFromR2History(params: {
             const buf = await resp.arrayBuffer();
             const detectedName = await extractPickerNameFromPdfBuffer(buf, knownNames);
             if (detectedName) {
+              const sig = buildBatchSignature(row.excel_filename, row.pdf_filenames);
+              const batchKey = sig ? `${detectedName}::${sig}` : '';
+              if (batchKey && seenBatchKeys.has(batchKey)) {
+                continue;
+              }
+              if (batchKey) seenBatchKeys.add(batchKey);
+
               const shiftKey = pickerShiftMap.get(detectedName) || 'akmal';
               const claimSeq = allocateNextSeq(shiftKey, detectedName);
               await recordPickerClaimLog({

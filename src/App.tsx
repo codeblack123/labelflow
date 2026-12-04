@@ -55,6 +55,7 @@ import {
 } from './services/pickerAccessService';
 import {
     PickerClaimLogEntry,
+    hasExistingPickerClaimForBatch,
     recordPickerClaimLog,
     updatePickerClaimLogStats,
 } from './services/pickerClaimLogService';
@@ -2198,6 +2199,18 @@ const App: React.FC = () => {
         if (!latest.claimsTableReady) return true;
 
         if (!targetMeta) {
+            return true;
+        }
+
+        const alreadyClaimedSameBatch = await hasExistingPickerClaimForBatch({
+            workDate: getTodayJakartaInfo().workDate,
+            staffName: targetMeta.staffName,
+            excelFilename: context?.excelFilename,
+            pdfFilenames: context?.pdfFilenames,
+        });
+
+        if (alreadyClaimedSameBatch) {
+            lastClaimLogEntryRef.current = null;
             return true;
         }
 

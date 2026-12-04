@@ -30,6 +30,7 @@ import {
 } from '../services/pickerAccessService';
 import {
     PickerClaimLogEntry,
+    hasExistingPickerClaimForBatch,
     recordPickerClaimLog,
     updatePickerClaimLogStats,
 } from '../services/pickerClaimLogService';
@@ -357,6 +358,13 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                     : serverPickerMap.get(cleanPicker);
 
                 if (targetMeta) {
+                    const alreadyClaimedSameBatch = await hasExistingPickerClaimForBatch({
+                        workDate: getTodayJakartaInfo().workDate,
+                        staffName: targetMeta.staffName,
+                        excelFilename: excelFile.name,
+                        pdfFilenames: [batch.pdfFile.name],
+                    });
+                    if (!alreadyClaimedSameBatch) {
                     const claimRes = await claimPickerSlot(
                         targetMeta.shiftKey,
                         targetMeta.staffName,
@@ -398,6 +406,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                         claimedAt: new Date().toISOString(),
                         batchNumber: batch.batchNumber,
                     });
+                    }
                 }
             }
 
