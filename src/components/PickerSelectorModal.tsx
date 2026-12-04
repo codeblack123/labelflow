@@ -188,7 +188,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     setSearch('');
     setInternalLockedShift(getLockedShift());
     setPersistedExcluded(getExcludedPickers());
-    loadPickers(false);
+    void loadPickers(false);
 
     try {
       const seen = localStorage.getItem(TUTORIAL_SEEN_KEY);
@@ -201,17 +201,17 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     }
 
     const unsub = subscribePickerUpdates(() => {
-      loadPickers(true);
+      void loadPickers(true);
     });
     const onExcludedEvent = () => {
       setPersistedExcluded(getExcludedPickers());
     };
     const onWindowFocus = () => {
-      loadPickers(true);
+      void loadPickers(true);
     };
     const pollInterval = window.setInterval(() => {
       setInternalLockedShift(getLockedShift());
-      loadPickers(true);
+      void loadPickers(true);
     }, 10000);
     window.addEventListener('excludedpickerschange', onExcludedEvent);
     window.addEventListener('focus', onWindowFocus);
@@ -462,6 +462,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     [filtered]
   );
 
+  const maxAssignCount = useMemo(() => {
+    const counts = (data?.pickers ?? []).map((p) => p.assignCount);
+    return Math.max(1, ...counts);
+  }, [data]);
+
   const recommended = useMemo(
     () => getLeastAssignedPicker(data?.pickers ?? [], combinedExcluded, activeLockedShift),
     [data, combinedExcluded, activeLockedShift]
@@ -490,7 +495,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     setBackfillProgress({ scanned: 0, total: 0, foundForTarget: 0, foundTotal: 0 });
     try {
       const res = await backfillPickerLogsFromR2History({
-        workDate: data?.workDate,
+        workDate: data?.today.workDate,
         knownPickers: data?.pickers || [],
         targetStaffName: picker.staffName,
         targetExpectedCount: picker.assignCount,
@@ -560,28 +565,28 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     const excludedItems = filteredItems.filter((p) => combinedExcluded.has(p.staffName));
     const eligibleTotalCount = allShiftItems.filter((p) => !combinedExcluded.has(p.staffName)).length;
 
+    const isAkmal = shiftKey === 'akmal';
+
     return (
       <section
         aria-label={title}
-        className={`flex flex-col min-h-0 rounded-xl border bg-white dark:bg-[#19191b] overflow-hidden transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isShiftLocked
-            ? 'border-[#171717]/30 dark:border-white/30'
-            : 'border-[#171717]/10 dark:border-white/[0.08]'
-        } ${isDimmedByOtherLock ? 'opacity-65 hover:opacity-100' : ''}`}
+        className={`flex flex-col min-h-0 min-w-0 ${
+          isAkmal ? '' : 'border-t md:border-t-0 md:border-l border-[#e1e4e9] dark:border-[#262b33]'
+        } ${isDimmedByOtherLock ? 'opacity-65 hover:opacity-100 transition-opacity duration-150' : ''}`}
       >
-        {/* Header kolom shift (permukaan netral tenang) */}
-        <div className="px-4 py-3 border-b border-[#171717]/8 dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#141415] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              aria-hidden="true"
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                shiftKey === 'akmal' ? 'bg-orange-600 dark:bg-orange-400' : 'bg-amber-500 dark:bg-amber-400'
-              }`}
-            />
-            <h4 className="font-medium text-sm text-[#171717] dark:text-[#ededed] truncate">
+        {/* Column header dengan top accent bar (biru Akmal / teal Rian) */}
+        <div
+          className={`px-6 py-3 bg-[#f5f6f8] dark:bg-[#101317] border-b border-[#e1e4e9] dark:border-[#262b33] flex items-center justify-between gap-2.5 shrink-0 ${
+            isAkmal
+              ? 'shadow-[inset_0_3px_0_#1f4fd8] dark:shadow-[inset_0_3px_0_#7da2ff]'
+              : 'shadow-[inset_0_3px_0_#0f766e] dark:shadow-[inset_0_3px_0_#4fd1c5]'
+          }`}
+        >
+          <div className="flex items-baseline gap-2 min-w-0">
+            <h4 className="text-sm font-semibold text-[#14171c] dark:text-[#eceef1] truncate">
               {title}
             </h4>
-            <span className="text-xs text-[#737373] dark:text-[#85858b] tabular-nums shrink-0">
+            <span className="text-[13px] text-[#7a828e] dark:text-[#79818d] tabular-nums shrink-0">
               {eligibleTotalCount} aktif
             </span>
           </div>
@@ -593,55 +598,65 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 disabled={resettingShift !== null}
                 onClick={() => void handleResetShiftClaims(shiftKey)}
                 title={`Reset skor ${title} (1x, 2x, ...) menjadi 0x`}
-                className="h-8 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1 border border-[#dc2626]/30 bg-[#fef2f2] text-[#dc2626] hover:bg-[#fee2e2] transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                className="h-7 px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1 border border-[#b42318]/30 bg-[#fdeceb] text-[#b42318] hover:bg-[#fbd7d4] transition-colors duration-150 cursor-pointer disabled:opacity-50"
               >
-                <RotateCcw className={`w-3.5 h-3.5 ${resettingShift === shiftKey ? 'animate-spin' : ''}`} strokeWidth={1.5} />
+                <RotateCcw className={`w-3 h-3 ${resettingShift === shiftKey ? 'animate-spin' : ''}`} strokeWidth={1.6} />
                 <span>{resettingShift === shiftKey ? 'Mereset…' : 'Reset 0x'}</span>
               </button>
             )}
             {!activeLockedShift && (
-              <span className="text-[11px] font-medium text-[#dc2626] dark:text-[#f87171] animate-pulse whitespace-nowrap select-none">
+              <span className="hidden xl:inline text-[11px] font-medium text-[#b42318] dark:text-[#ff8a80] animate-pulse whitespace-nowrap select-none">
                 Pilih salah satu shift, klik →
               </span>
             )}
             <button
               type="button"
               onClick={() => handleSetLockedShift(isShiftLocked ? null : shiftKey)}
-            className={`h-8 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border transition-colors duration-150 shrink-0 cursor-pointer ${
-              isShiftLocked
-                ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
-                : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/12 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/25 dark:hover:border-white/20'
-            }`}
-            title={
-              isShiftLocked
-                ? 'Shift ini dikunci pada PC ini (klik untuk lepas)'
-                : `Kunci ${title} pada PC ini`
-            }
-          >
-            {isShiftLocked ? (
-              <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
-            ) : (
-              <Unlock className="w-3.5 h-3.5" strokeWidth={1.5} />
-            )}
-            <span>{isShiftLocked ? 'Terkunci' : 'Kunci shift'}</span>
-          </button>
+              className={`h-7 px-2.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 border transition-colors duration-150 shrink-0 cursor-pointer ${
+                isShiftLocked
+                  ? isAkmal
+                    ? 'bg-[#eaf0ff] dark:bg-[#1a2540] border-[#1f4fd8] dark:border-[#7da2ff] text-[#1f4fd8] dark:text-[#7da2ff]'
+                    : 'bg-transparent border-[#0f766e] dark:border-[#4fd1c5] text-[#0f766e] dark:text-[#4fd1c5]'
+                  : 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] border-[#cfd4db] dark:border-[#343a44] hover:bg-[#f5f6f8] dark:hover:bg-[#101317]'
+              }`}
+              title={
+                isShiftLocked
+                  ? 'Shift ini dikunci pada PC ini (klik untuk lepas)'
+                  : `Kunci ${title} pada PC ini`
+              }
+            >
+              {isShiftLocked ? (
+                <Lock className="w-3.5 h-3.5" strokeWidth={1.6} />
+              ) : (
+                <Unlock className="w-3.5 h-3.5" strokeWidth={1.6} />
+              )}
+              <span>{isShiftLocked ? 'Terkunci' : 'Kunci shift'}</span>
+            </button>
           </div>
         </div>
 
-        {/* Daftar picker gaya manifest gudang */}
-        <div className="flex-1 min-h-0 overflow-y-auto bg-white dark:bg-[#19191b]">
+        {/* Table Header */}
+        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_112px_auto] gap-3 items-center px-6 h-[30px] text-[12px] text-[#7a828e] dark:text-[#79818d] border-b border-[#e1e4e9] dark:border-[#262b33] shrink-0">
+          <span>Nama</span>
+          <span>Terakhir di</span>
+          <span>Giliran hari ini</span>
+          <span className="w-[92px]" />
+        </div>
+
+        {/* List Picker */}
+        <div className="flex-1 min-h-0 overflow-y-auto bg-white dark:bg-[#16191e]">
           {activeItems.length === 0 && excludedItems.length === 0 ? (
-            <div className="py-12 px-4 text-center text-xs text-[#737373] dark:text-[#85858b]">
-              Tidak ada nama picker yang cocok
+            <div className="py-10 px-6 text-center text-[13px] text-[#7a828e] dark:text-[#79818d]">
+              Tidak ada picker dengan nama itu.
             </div>
           ) : (
             <>
               {activeItems.length === 0 ? (
-                <div className="py-8 px-4 text-center text-xs text-[#737373] dark:text-[#85858b]">
-                  Semua picker pada daftar ini sedang dikecualikan
+                <div className="py-8 px-6 text-center text-[13px] text-[#7a828e] dark:text-[#79818d]">
+                  Semua picker pada daftar ini sedang dikecualikan.
                 </div>
               ) : (
-                <div className="divide-y divide-[#171717]/[0.06] dark:divide-white/[0.06]">
+                <div>
                   {activeItems.map((picker, idx) => {
                     const isSelected =
                       currentPickerName?.trim().toUpperCase() === picker.staffName;
@@ -653,92 +668,112 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                     const rowKey = `${picker.shiftKey}-${picker.staffName}`;
                     const isExpanded = !isZero && expandedPickerKey === rowKey;
                     const pickerLogs = isZero ? [] : (claimLogsMap.get(rowKey) || []);
+                    const ratio = picker.assignCount / maxAssignCount;
+                    const barColorClass =
+                      ratio <= 0.6
+                        ? 'bg-[#12906a] dark:bg-[#4cc38a]'
+                        : ratio <= 0.85
+                        ? 'bg-[#c58a0a] dark:bg-[#e5b43a]'
+                        : 'bg-[#d9560f] dark:bg-[#f08a4b]';
 
                     return (
                       <div
                         key={rowKey}
-                        className={`transition-colors duration-150 ${
-                          isSelected
-                            ? 'bg-[#f4f4f5] dark:bg-white/[0.06] border-l-2 border-l-[#171717] dark:border-l-[#ededed]'
-                            : 'hover:bg-[#fafafa] dark:hover:bg-white/[0.03]'
+                        className={`relative border-b border-[#e1e4e9] dark:border-[#262b33] ${
+                          isRecommended || isSelected
+                            ? 'bg-[#f3f6ff] dark:bg-[#131b2e]'
+                            : ''
                         }`}
                       >
-                        <div className="min-h-[48px] px-4 py-2 flex items-center justify-between gap-3">
+                        {(isRecommended || isSelected) && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-0 bottom-0 w-[3px] bg-[#1f4fd8] dark:bg-[#7da2ff]"
+                          />
+                        )}
+
+                        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_112px_auto] gap-3 items-center px-6 min-h-[52px] py-1.5">
+                          {/* Col 1: Nama */}
                           <button
                             type="button"
                             onClick={() => {
                               onSelect(picker);
                               onClose();
                             }}
-                            className="flex-1 min-w-0 text-left cursor-pointer py-0.5"
+                            className="text-left min-w-0 group cursor-pointer"
                           >
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-[#171717] dark:text-[#ededed] truncate">
-                                {picker.staffName}
-                              </span>
+                            <span className="font-medium text-[#14171c] dark:text-[#eceef1] group-hover:underline underline-offset-3 truncate inline-flex items-center gap-1.5 max-w-full">
+                              <span className="truncate">{picker.staffName}</span>
                               {isSelected && (
                                 <Check
-                                  className="w-4 h-4 text-[#16a34a] dark:text-[#4cc38a] shrink-0"
-                                  strokeWidth={1.75}
+                                  className="w-3.5 h-3.5 text-[#12724f] dark:text-[#5fd0a0] shrink-0"
+                                  strokeWidth={1.8}
                                 />
                               )}
-                              {picker.isExtra && (
-                                <span className="text-[10px] font-medium text-[#1d4ed8] dark:text-[#60a5fa] bg-[#eff6ff] dark:bg-[#1d4ed8]/15 px-1.5 py-0.5 rounded shrink-0">
-                                  Tambahan
-                                </span>
-                              )}
                               {isRecommended && !isSelected && (
-                                <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6] bg-[#f4f4f5] dark:bg-white/[0.08] px-1.5 py-0.5 rounded shrink-0">
+                                <span className="text-[12px] font-medium text-[#1f4fd8] dark:text-[#7da2ff] shrink-0">
                                   Berikutnya
                                 </span>
                               )}
-                            </div>
-                            {picker.lastClaimedBy && (
-                              <p className="text-xs text-[#737373] dark:text-[#85858b] truncate mt-0.5">
-                                Terakhir: {picker.lastClaimedBy}
-                              </p>
-                            )}
+                              {picker.isExtra && (
+                                <span className="text-[12px] font-medium text-[#7a828e] dark:text-[#79818d] shrink-0">
+                                  Tambahan
+                                </span>
+                              )}
+                            </span>
                           </button>
 
-                          <div className="flex items-center gap-2 shrink-0">
-                            {isZero ? (
-                              <span className="text-xs font-medium px-2 py-1 rounded-md border tabular-nums min-w-[64px] text-center bg-[#f0fdf4] text-[#15803d] border-[#bbf7d0] dark:bg-[#4cc38a]/10 dark:text-[#4cc38a] dark:border-[#4cc38a]/25">
-                                0x · Siap
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const nextOpen = !isExpanded;
-                                  setExpandedPickerKey(nextOpen ? rowKey : null);
-                                  if (
-                                    nextOpen &&
-                                    pickerLogs.length < picker.assignCount &&
-                                    !autoBackfilledKeysRef.current.has(rowKey) &&
-                                    !backfillingKey
-                                  ) {
-                                    autoBackfilledKeysRef.current.add(rowKey);
-                                    void handleBackfillFromR2(picker, rowKey);
-                                  }
-                                }}
-                                title="Klik untuk melihat detail batch/custom resi hari ini"
-                                className={`text-xs font-medium px-2 py-1 rounded-md border tabular-nums min-w-[64px] inline-flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${
-                                  isExpanded
-                                    ? 'bg-[#171717] text-white border-[#171717] dark:bg-[#ededed] dark:text-[#141415] dark:border-[#ededed]'
-                                    : 'bg-[#fafafa] text-[#525252] border-[#171717]/15 hover:border-[#171717]/35 hover:text-[#171717] dark:bg-[#232325] dark:text-[#a1a1a6] dark:border-white/[0.12] dark:hover:text-[#ededed]'
-                                }`}
-                              >
-                                <span>{picker.assignCount}x</span>
-                                <ChevronDown
-                                  className={`w-3 h-3 transition-transform duration-150 ${
-                                    isExpanded ? 'rotate-180' : ''
-                                  }`}
-                                  strokeWidth={1.75}
-                                />
-                              </button>
-                            )}
+                          {/* Col 2: Terakhir di */}
+                          <span className="text-[13px] text-[#7a828e] dark:text-[#79818d] truncate">
+                            {picker.lastClaimedBy || '-'}
+                          </span>
 
+                          {/* Col 3: Giliran hari ini */}
+                          {isZero ? (
+                            <span className="text-[13px] font-medium text-[#12724f] dark:text-[#5fd0a0] px-1">
+                              Siap, 0x
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const nextOpen = !isExpanded;
+                                setExpandedPickerKey(nextOpen ? rowKey : null);
+                                if (
+                                  nextOpen &&
+                                  pickerLogs.length < picker.assignCount &&
+                                  !autoBackfilledKeysRef.current.has(rowKey) &&
+                                  !backfillingKey
+                                ) {
+                                  autoBackfilledKeysRef.current.add(rowKey);
+                                  void handleBackfillFromR2(picker, rowKey);
+                                }
+                              }}
+                              title="Klik untuk melihat detail batch/custom resi hari ini"
+                              className="flex items-center gap-2 p-1 rounded-[4px] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] text-[13px] text-[#4a515c] dark:text-[#a6adb8] cursor-pointer"
+                            >
+                              <span className="flex-1 h-1 rounded-full bg-[#e6e9ee] dark:bg-[#262b33] overflow-hidden">
+                                <span
+                                  className={`block h-full rounded-full ${barColorClass}`}
+                                  style={{ width: `${Math.min(100, Math.round(ratio * 100))}%` }}
+                                />
+                              </span>
+                              <b className="font-medium min-w-[26px] text-right text-[#14171c] dark:text-[#eceef1] tabular-nums">
+                                {picker.assignCount}x
+                              </b>
+                              <ChevronDown
+                                className={`w-3 h-3 transition-transform duration-150 ${
+                                  isExpanded ? 'rotate-180' : ''
+                                }`}
+                                strokeWidth={1.6}
+                              />
+                            </button>
+                          )}
+
+                          {/* Col 4: Actions */}
+                          <div className="flex items-center justify-end gap-1">
                             {devModeNew && !isZero && (
                               <button
                                 type="button"
@@ -748,9 +783,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                   void handleResetShiftClaims(picker.shiftKey, picker.staffName);
                                 }}
                                 title={`Reset skor ${picker.staffName} menjadi 0x`}
-                                className="h-8 px-2 rounded-md border border-[#dc2626]/30 bg-[#fef2f2] text-[11px] font-medium text-[#dc2626] hover:bg-[#fee2e2] inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                                className="h-7 px-1.5 rounded-[4px] border border-[#b42318]/30 bg-[#fdeceb] text-[11px] font-medium text-[#b42318] hover:bg-[#fbd7d4] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                               >
-                                <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
+                                <RotateCcw className="w-3 h-3" strokeWidth={1.6} />
                                 <span>0x</span>
                               </button>
                             )}
@@ -763,19 +798,20 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                               }}
                               title="Kecualikan secara universal hari ini (berlaku untuk semua PC admin)"
                               aria-label={`Kecualikan ${picker.staffName}`}
-                              className="h-8 px-2.5 rounded-md border border-[#171717]/10 dark:border-white/[0.08] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#dc2626] dark:hover:text-[#e5484d] hover:border-[#dc2626]/30 dark:hover:border-[#e5484d]/30 hover:bg-[#fef2f2] dark:hover:bg-[#e5484d]/10 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                              className="h-7 px-2 rounded-[4px] text-[12px] text-[#7a828e] dark:text-[#79818d] hover:bg-[#fdeceb] dark:hover:bg-[#341a18] hover:text-[#b42318] dark:hover:text-[#ff8a80] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
                             >
-                              <UserX className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              <UserX className="w-3.5 h-3.5" strokeWidth={1.6} />
                               <span className="hidden sm:inline">Kecualikan</span>
                             </button>
                           </div>
                         </div>
 
+                        {/* Expandable Rincian Batch Dikerjakan */}
                         {isExpanded && (
-                          <div className="px-4 pb-3 pt-1 border-t border-dashed border-[#171717]/10 dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#141415]/80">
-                            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-                              <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6]">
-                                Rincian Batch Dikerjakan ({pickerLogs.length}/{picker.assignCount} tercatat)
+                          <div className="px-6 pb-3.5 pt-1 bg-[#f5f6f8] dark:bg-[#101317] border-t border-[#e1e4e9] dark:border-[#262b33]">
+                            <div className="flex items-center justify-between gap-2 my-2 flex-wrap">
+                              <span className="text-[12px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
+                                {pickerLogs.length} dari {picker.assignCount} batch tercatat
                               </span>
                               {pickerLogs.length < picker.assignCount && (
                                 <button
@@ -785,11 +821,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                     e.stopPropagation();
                                     void handleBackfillFromR2(picker, rowKey);
                                   }}
-                                  className="h-6 px-2 rounded border border-[#171717]/15 dark:border-white/[0.15] bg-white dark:bg-[#232325] text-[10px] font-medium text-[#171717] dark:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#2e2e32] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                  className="h-6 px-2 rounded-[4px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[11px] font-medium text-[#14171c] dark:text-[#eceef1] hover:bg-[#f5f6f8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                 >
                                   <RefreshCw
                                     className={`w-3 h-3 ${backfillingKey === rowKey ? 'animate-spin' : ''}`}
-                                    strokeWidth={1.5}
+                                    strokeWidth={1.6}
                                   />
                                   <span>
                                     {backfillingKey === rowKey
@@ -799,12 +835,13 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                 </button>
                               )}
                             </div>
+
                             {pickerLogs.length === 0 ? (
-                              <p className="text-[11px] text-[#737373] dark:text-[#85858b] py-1">
-                                Belum ada rincian file untuk {picker.assignCount}x ini. Klik <strong>Lacak dari Arsip R2</strong> di atas untuk mencari batch sebelumnya dari arsip PDF hari ini.
+                              <p className="text-[12px] text-[#7a828e] dark:text-[#79818d] py-1">
+                                Belum ada rincian file untuk {picker.assignCount}x ini. Sedang atau klik <strong>Lacak dari Arsip R2</strong> untuk mencari dari arsip PDF hari ini.
                               </p>
                             ) : (
-                              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                              <div className="max-h-48 overflow-y-auto divide-y divide-[#e1e4e9] dark:divide-[#262b33]">
                                 {pickerLogs.map((log) => {
                                   const wibTime = log.claimedAt
                                     ? new Date(log.claimedAt).toLocaleTimeString('id-ID', {
@@ -820,42 +857,29 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                   return (
                                     <div
                                       key={log.key}
-                                      className="rounded-lg border border-[#171717]/10 dark:border-white/[0.08] bg-white dark:bg-[#19191b] px-2.5 py-2 text-[11px]"
+                                      className="grid grid-cols-[44px_1fr_auto] gap-x-2.5 gap-y-0.5 py-2 text-[13px]"
                                     >
-                                      <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="font-['IBM_Plex_Mono',monospace] font-semibold text-[#171717] dark:text-[#ededed] shrink-0">
-                                            #{log.claimSeq}
-                                          </span>
-                                          <span className="px-1.5 py-0.5 rounded bg-[#f4f4f5] dark:bg-white/[0.08] text-[#525252] dark:text-[#a1a1a6] font-medium shrink-0">
-                                            {log.source}
-                                            {log.batchNumber ? ` · Batch ${log.batchNumber}` : ''}
-                                          </span>
-                                          {typeof log.matchedCount === 'number' && (
-                                            <span className="px-1.5 py-0.5 rounded bg-[#f0fdf4] dark:bg-[#4cc38a]/10 text-[#15803d] dark:text-[#4cc38a] font-medium tabular-nums shrink-0">
-                                              {log.matchedCount} resi
-                                            </span>
-                                          )}
-                                        </div>
-                                        {wibTime && (
-                                          <span className="font-['IBM_Plex_Mono',monospace] text-[#737373] dark:text-[#85858b] shrink-0 tabular-nums">
-                                            {wibTime} WIB
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="mt-1 flex items-start gap-1.5 text-[#171717] dark:text-[#ededed]">
-                                        <FileText className="w-3 h-3 text-[#737373] shrink-0 mt-0.5" strokeWidth={1.5} />
-                                        <span className="truncate font-medium" title={pdfText}>
-                                          {pdfText}
-                                        </span>
-                                      </div>
-                                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#737373] dark:text-[#85858b]">
-                                        <span className="truncate max-w-[220px]" title={log.excelFilename}>
-                                          Excel: {log.excelFilename}
-                                        </span>
-                                        {log.warehouseName && <span>· {log.warehouseName}</span>}
-                                        {log.claimedBy && <span>· Oleh {log.claimedBy}</span>}
-                                      </div>
+                                      <span className="text-[#7a828e] dark:text-[#79818d] tabular-nums">
+                                        #{log.claimSeq}
+                                      </span>
+                                      <span
+                                        className="font-medium text-[#14171c] dark:text-[#eceef1] truncate inline-flex items-center gap-1.5"
+                                        title={pdfText}
+                                      >
+                                        <FileText className="w-3.5 h-3.5 text-[#7a828e] shrink-0" strokeWidth={1.5} />
+                                        <span className="truncate">{pdfText}</span>
+                                      </span>
+                                      <span className="text-[#7a828e] dark:text-[#79818d] tabular-nums">
+                                        {wibTime ? `${wibTime} WIB` : ''}
+                                      </span>
+                                      <span className="col-start-2 col-end-4 text-[12px] text-[#7a828e] dark:text-[#79818d] truncate">
+                                        {typeof log.matchedCount === 'number' ? `${log.matchedCount} resi · ` : ''}
+                                        {log.source}
+                                        {log.batchNumber ? ` batch ${log.batchNumber}` : ''}
+                                        {' · '}
+                                        {log.excelFilename}
+                                        {log.claimedBy ? ` · Oleh ${log.claimedBy}` : ''}
+                                      </span>
                                     </div>
                                   );
                                 })}
@@ -868,64 +892,58 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                   })}
                 </div>
               )}
-
-              {/* Daftar picker yang dikecualikan pada shift ini */}
-              {excludedItems.length > 0 && (
-                <div className="border-t border-[#171717]/10 dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#141415]">
-                  <div className="px-4 py-2 text-xs font-medium text-[#737373] dark:text-[#85858b] flex items-center justify-between">
-                    <span>Dikecualikan hari ini</span>
-                    <span className="tabular-nums">{excludedItems.length}</span>
-                  </div>
-                  <div className="divide-y divide-[#171717]/[0.05] dark:divide-white/[0.05]">
-                    {excludedItems.map((picker) => {
-                      const excludedMeta = data?.excludedMeta?.[picker.staffName];
-                      return (
-                      <div
-                        key={`excluded-${picker.shiftKey}-${picker.staffName}`}
-                        className="min-h-[44px] px-4 py-2 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm text-[#737373] dark:text-[#85858b] line-through truncate">
-                              {picker.staffName}
-                            </span>
-                            <span className="text-xs text-[#737373] dark:text-[#85858b] tabular-nums">
-                              {picker.assignCount}x
-                            </span>
-                          </div>
-                          {excludedMeta?.excludedBy && (
-                            <p className="text-[11px] text-[#737373] dark:text-[#85858b] truncate">
-                              Dikecualikan oleh {excludedMeta.excludedBy}
-                            </p>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleExclude(picker)}
-                          title="Aktifkan kembali untuk semua PC hari ini"
-                          aria-label={`Pulihkan ${picker.staffName}`}
-                          className="h-8 px-2.5 rounded-md border border-[#171717]/12 dark:border-white/[0.1] bg-white dark:bg-[#232325] text-xs font-medium text-[#171717] dark:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.08] inline-flex items-center gap-1.5 transition-colors duration-150 shrink-0 cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
-                          <span>Pulihkan</span>
-                        </button>
-                      </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </>
           )}
         </div>
+
+        {/* Collapsible Excluded Section */}
+        {excludedItems.length > 0 && (
+          <details className="border-t border-[#cfd4db] dark:border-[#343a44] bg-[#f5f6f8] dark:bg-[#101317] shrink-0">
+            <summary className="list-none px-6 py-2.5 text-[13px] text-[#4a515c] dark:text-[#a6adb8] flex justify-between items-center cursor-pointer select-none">
+              <span>Dikecualikan hari ini</span>
+              <span className="tabular-nums font-medium">{excludedItems.length}</span>
+            </summary>
+            <div className="max-h-40 overflow-y-auto">
+              {excludedItems.map((picker) => {
+                const excludedMeta = data?.excludedMeta?.[picker.staffName];
+                return (
+                  <div
+                    key={`ex-${picker.shiftKey}-${picker.staffName}`}
+                    className="flex justify-between items-center px-6 py-1.5 border-t border-[#e1e4e9] dark:border-[#262b33]"
+                  >
+                    <div className="min-w-0 pr-3">
+                      <s className="text-[13px] text-[#7a828e] dark:text-[#79818d]">
+                        {picker.staffName}
+                      </s>
+                      {excludedMeta?.excludedBy && (
+                        <small className="block text-[12px] text-[#7a828e] dark:text-[#79818d] truncate">
+                          Dikecualikan oleh {excludedMeta.excludedBy}
+                        </small>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleExclude(picker)}
+                      title="Aktifkan kembali untuk semua PC hari ini"
+                      aria-label={`Pulihkan ${picker.staffName}`}
+                      className="h-7 px-2.5 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-xs font-medium text-[#14171c] dark:text-[#eceef1] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" strokeWidth={1.6} />
+                      <span>Pulihkan</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        )}
       </section>
     );
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/55 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f0f10]/55 p-3.5"
       onClick={() => {
         if (!showTutorial) onClose();
       }}
@@ -935,45 +953,49 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="picker-modal-title"
-        className="relative w-[97vw] max-w-[1440px] h-[90vh] max-h-[90vh] bg-white dark:bg-[#19191b] rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.08)] border border-[#171717]/10 dark:border-white/[0.08] overflow-hidden flex flex-col"
+        className="relative w-full max-w-[1320px] h-[min(92vh,880px)] bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] rounded-[10px] shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_24px_60px_rgba(0,0,0,0.22)] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#171717]/8 dark:border-white/[0.08] flex items-center justify-between gap-4 bg-white dark:bg-[#19191b] shrink-0">
+        <div className="flex justify-between items-start gap-4 px-6 pt-[18px] pb-[14px] shrink-0">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h3
                 id="picker-modal-title"
-                className="text-base font-medium text-[#171717] dark:text-[#ededed]"
+                className="text-[17px] font-semibold tracking-[-0.005em] text-[#14171c] dark:text-[#eceef1]"
               >
-                Pilih Picker Aktif Hari Ini
+                Pilih picker aktif hari ini
               </h3>
-              <span className="text-xs text-[#525252] dark:text-[#a1a1a6] bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/8 dark:border-white/[0.08] px-2 py-0.5 rounded-md">
-                Sinkron langsung
-              </span>
               {devModeNew && (
-                <span className="text-[11px] font-['IBM_Plex_Mono',monospace] font-medium text-[#dc2626] bg-[#fef2f2] border border-[#dc2626]/25 px-2 py-0.5 rounded-md">
+                <span className="text-[11px] font-['IBM_Plex_Mono',monospace] font-medium text-[#b42318] bg-[#fdeceb] border border-[#b42318]/25 px-2 py-0.5 rounded-[4px]">
                   DEV MENU
                 </span>
               )}
-              {activeLockedShift && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#171717] dark:text-[#ededed] bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/12 dark:border-white/[0.1] px-2 py-0.5 rounded-md">
-                  <Lock className="w-3.5 h-3.5 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
-                  <span>Fokus: {getShiftLabel(activeLockedShift)}</span>
-                </span>
-              )}
             </div>
-            <p className="text-xs text-[#737373] dark:text-[#85858b] mt-1 tabular-nums">
-              {data?.today
-                ? `${data.today.dayLabel}, ${data.today.workDate} · ${data.pickers.length} picker masuk${totalExcludedToday > 0 ? ` · ${totalExcludedToday} dikecualikan` : ''}`
-                : 'Memuat jadwal picker dari server'}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-[13px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
+              <span>
+                {data?.today ? `${data.today.dayLabel}, ${data.today.workDate}` : 'Memuat jadwal picker'}
+              </span>
+              <span>
+                <b className="font-medium text-[#4a515c] dark:text-[#a6adb8]">
+                  {data?.pickers.length ?? 0}
+                </b>{' '}
+                picker masuk
+              </span>
+              <span>
+                <b className="font-medium text-[#4a515c] dark:text-[#a6adb8]">
+                  {totalExcludedToday}
+                </b>{' '}
+                dikecualikan
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#12724f] dark:bg-[#5fd0a0]" />
+                <span>Sinkron langsung</span>
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden lg:inline text-xs text-[#737373] dark:text-[#85858b] mr-1">
-              Untuk karyawan yang tidak ada di daftar
-            </span>
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               ref={addPickerTargetRef}
               type="button"
@@ -984,179 +1006,126 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                   setNewPickerShift(activeLockedShift);
                 }
               }}
-              className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 cursor-pointer ${
+              className={`h-[34px] px-3 rounded-[6px] border text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                 showAddPickerForm
-                  ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
-                  : 'text-[#171717] dark:text-[#ededed] bg-[#fafafa] dark:bg-[#232325] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.1] border-[#171717]/15 dark:border-white/[0.12]'
+                  ? 'bg-[#14171c] dark:bg-[#eceef1] text-white dark:text-[#16191e] border-[#14171c] dark:border-[#eceef1]'
+                  : 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] border-[#cfd4db] dark:border-[#343a44] hover:bg-[#f5f6f8] dark:hover:bg-[#101317]'
               }`}
               title="Tambah picker baru atau picker tuker off untuk hari ini"
             >
-              <UserPlus className="w-4 h-4" strokeWidth={1.75} />
-              <span>Tambah Picker</span>
+              <UserPlus className="w-4 h-4" strokeWidth={1.6} />
+              <span>Tambah picker</span>
             </button>
             <button
               type="button"
               onClick={openTutorialLayer}
-              className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#171717] dark:text-[#ededed] bg-[#fafafa] dark:bg-[#232325] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.1] rounded-lg border border-[#171717]/15 dark:border-white/[0.12] transition-colors duration-150 cursor-pointer"
-              title="Buka ulang tutorial penggunaan modal picker"
+              className="w-[34px] h-[34px] rounded-[6px] text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c] dark:hover:text-[#eceef1] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] grid place-items-center transition-colors duration-150 cursor-pointer"
+              title="Panduan"
               aria-label="Buka tutorial"
             >
-              <HelpCircle className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.75} />
-              <span>Tutorial</span>
+              <HelpCircle className="w-4 h-4" strokeWidth={1.6} />
             </button>
             <button
               type="button"
-              onClick={() => loadPickers(false)}
+              onClick={() => void loadPickers(false)}
               disabled={loading}
-              className="w-9 h-9 grid place-items-center text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#232325] rounded-lg transition-colors duration-150 cursor-pointer"
+              className="w-[34px] h-[34px] rounded-[6px] text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c] dark:hover:text-[#eceef1] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] grid place-items-center transition-colors duration-150 cursor-pointer"
               title="Muat ulang data picker"
               aria-label="Muat ulang data picker"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
-                strokeWidth={1.5}
+                strokeWidth={1.6}
               />
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 grid place-items-center text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#232325] rounded-lg transition-colors duration-150 cursor-pointer"
+              className="w-[34px] h-[34px] rounded-[6px] text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c] dark:hover:text-[#eceef1] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] grid place-items-center transition-colors duration-150 cursor-pointer"
               title="Tutup"
               aria-label="Tutup modal"
             >
-              <X className="w-4 h-4" strokeWidth={1.5} />
+              <X className="w-4 h-4" strokeWidth={1.6} />
             </button>
           </div>
         </div>
 
-        {/* Bar Kunci Shift Per-PC + Status Pengecualian */}
-        <div className="px-6 py-3 bg-[#fafafa] dark:bg-[#141415] border-b border-[#171717]/8 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* Single Unified Toolbar */}
+        <div className="flex flex-wrap items-center gap-3 px-6 pb-[14px] shrink-0">
+          <span className="text-[13px] text-[#7a828e] dark:text-[#79818d] -mr-1">
+            Shift PC ini
+          </span>
+          <div
+            ref={shiftTargetRef}
+            className="inline-flex border border-[#cfd4db] dark:border-[#343a44] rounded-[6px] p-0.5 bg-[#f5f6f8] dark:bg-[#101317]"
+          >
             <button
               type="button"
-              onClick={() => {
-                if (activeLockedShift) {
-                  handleSetLockedShift(null);
-                } else {
-                  handleSetLockedShift('all');
-                }
-              }}
-              title={
-                activeLockedShift
-                  ? 'Fokus shift PC ini aktif (klik untuk lepas kunci)'
-                  : 'Klik untuk fokus ke Semua Shift atau pilih salah satu shift di samping'
-              }
-              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
-                activeLockedShift
-                  ? 'bg-[#171717]/5 dark:bg-white/[0.08] text-[#171717] dark:text-[#ededed] border-[#171717]/20 dark:border-white/[0.15]'
-                  : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/12 dark:border-white/[0.1] hover:text-[#171717]'
+              onClick={() => handleSetLockedShift(null)}
+              className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
+                !activeLockedShift
+                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
+                  : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
               }`}
             >
-              {activeLockedShift ? (
-                <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
-              ) : (
-                <Unlock className="w-3.5 h-3.5" strokeWidth={1.5} />
-              )}
-              <span>Fokus shift PC ini</span>
+              Belum dikunci
             </button>
-
-            <div
-              ref={shiftTargetRef}
-              className="inline-flex flex-wrap items-center gap-1.5"
+            <button
+              type="button"
+              onClick={() => handleSetLockedShift('akmal')}
+              className={`h-7 px-3 rounded-[4px] text-[13px] tabular-nums transition-colors cursor-pointer ${
+                activeLockedShift === 'akmal'
+                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
+                  : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => handleSetLockedShift('akmal')}
-                className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
-                  activeLockedShift === 'akmal'
-                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
-                    : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/15 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/30'
-                }`}
-              >
-                <span>Shift Akmal ({akmalAll.length})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSetLockedShift('rian')}
-                className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
-                  activeLockedShift === 'rian'
-                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
-                    : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/15 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/30'
-                }`}
-              >
-                <span>Shift Rian ({rianAll.length})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSetLockedShift('all')}
-                className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
-                  activeLockedShift === 'all'
-                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
-                    : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/15 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/30'
-                }`}
-              >
-                <span>Semua Shift</span>
-              </button>
-
-              <span className="text-xs text-[#737373] dark:text-[#85858b] pl-1">
-                Untuk shift gabungan (Akmal + Rian)
-              </span>
-            </div>
-
-            {activeLockedShift && (
-              <button
-                type="button"
-                onClick={() => handleSetLockedShift(null)}
-                className="h-8 px-2.5 rounded-lg border border-[#171717]/12 dark:border-white/[0.1] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                title="Lepas kunci shift pada PC ini"
-              >
-                <Unlock className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span>Lepas</span>
-              </button>
-            )}
+              Akmal {akmalAll.length}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetLockedShift('rian')}
+              className={`h-7 px-3 rounded-[4px] text-[13px] tabular-nums transition-colors cursor-pointer ${
+                activeLockedShift === 'rian'
+                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
+                  : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
+              }`}
+            >
+              Rian {rianAll.length}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetLockedShift('all')}
+              className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
+                activeLockedShift === 'all'
+                  ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db] dark:shadow-[0_0_0_1px_#343a44]'
+                  : 'text-[#4a515c] dark:text-[#a6adb8] hover:text-[#14171c]'
+              }`}
+            >
+              Gabungan
+            </button>
           </div>
 
-          <div className="flex items-center gap-3">
-            {totalExcludedToday > 0 && (
-              <button
-                type="button"
-                onClick={handleRestoreAllExcluded}
-                className="h-8 px-2.5 rounded-md text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] bg-white dark:bg-[#232325] border border-[#171717]/10 dark:border-white/[0.08] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
-                <span className="tabular-nums">Pulihkan semua ({totalExcludedToday})</span>
-              </button>
-            )}
-            <span className="text-xs text-[#737373] dark:text-[#85858b]">
-              Fokus shift khusus PC ini · Pengecualian berlaku untuk semua PC hari ini
-            </span>
-          </div>
-        </div>
-
-        {/* Toolbar: Pencarian + Pilih Otomatis */}
-        <div className="px-6 py-3 bg-white dark:bg-[#19191b] border-b border-[#171717]/8 dark:border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-          <div ref={searchTargetRef} className="relative flex-1">
+          <div ref={searchTargetRef} className="relative flex-1 min-w-[200px]">
             <Search
-              className="w-4 h-4 text-[#737373] dark:text-[#85858b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-              strokeWidth={1.5}
+              className="w-4 h-4 text-[#7a828e] dark:text-[#79818d] absolute left-[11px] top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.6}
             />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val.trim().toLowerCase() === 'devmenu') {
-                    setDevModeNew((prev) => !prev);
-                    setSearch('');
-                    return;
-                  }
-                  setSearch(val);
-                }}
-                placeholder="Cari nama picker"
-              className="w-full h-10 pl-9 pr-9 text-sm bg-[#fafafa] focus:bg-white dark:bg-[#232325] dark:focus:bg-[#232325] text-[#171717] dark:text-[#ededed] placeholder:text-[#737373] dark:placeholder:text-[#85858b] border border-[#171717]/15 dark:border-white/[0.1] rounded-lg outline-none focus:border-[#171717]/40 dark:focus:border-white/30 transition-colors duration-150"
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.trim().toLowerCase() === 'devmenu') {
+                  setDevModeNew((prev) => !prev);
+                  setSearch('');
+                  return;
+                }
+                setSearch(val);
+              }}
+              placeholder="Cari nama picker"
+              aria-label="Cari nama picker"
+              className="w-full h-[34px] pl-[34px] pr-8 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[13px] text-[#14171c] dark:text-[#eceef1] placeholder:text-[#7a828e] outline-none focus:border-[#1f4fd8]"
             />
             {search && (
               <button
@@ -1166,13 +1135,23 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                   searchInputRef.current?.focus();
                 }}
                 aria-label="Hapus pencarian"
-                title="Hapus pencarian"
-                className="w-7 h-7 grid place-items-center rounded-md text-[#737373] dark:text-[#85858b] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.08] absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors duration-150 cursor-pointer"
+                className="w-6 h-6 grid place-items-center rounded text-[#7a828e] hover:text-[#14171c] absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
               >
-                <X className="w-4 h-4" strokeWidth={1.5} />
+                <X className="w-3.5 h-3.5" strokeWidth={1.6} />
               </button>
             )}
           </div>
+
+          {totalExcludedToday > 0 && (
+            <button
+              type="button"
+              onClick={handleRestoreAllExcluded}
+              className="h-[34px] px-3 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] text-[13px] font-medium text-[#14171c] dark:text-[#eceef1] inline-flex items-center gap-1.5 cursor-pointer tabular-nums"
+            >
+              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.6} />
+              <span>Pulihkan semua ({totalExcludedToday})</span>
+            </button>
+          )}
 
           <button
             ref={autoPickTargetRef}
@@ -1187,54 +1166,46 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 onClose();
               }
             }}
-            className="h-10 px-4 rounded-lg bg-[#171717] hover:bg-[#262626] dark:bg-[#ededed] dark:hover:bg-white disabled:bg-[#e5e5e5] dark:disabled:bg-[#2b2b2f] disabled:text-[#737373] dark:disabled:text-[#85858b] text-white dark:text-[#141415] text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors duration-150 shrink-0 cursor-pointer disabled:cursor-not-allowed tabular-nums"
+            className="h-[34px] px-3 rounded-[6px] bg-[#14171c] dark:bg-[#eceef1] text-white dark:text-[#16191e] hover:opacity-90 disabled:opacity-35 text-[13px] font-medium inline-flex items-center gap-1.5 transition-opacity cursor-pointer disabled:cursor-not-allowed tabular-nums shrink-0"
           >
-            <UserCheck className="w-4 h-4" strokeWidth={1.5} />
-            <span>
-              {recommended
-                ? `Pilih Otomatis: ${recommended.staffName} (${recommended.assignCount}x · ${recommended.shiftLabel})`
-                : 'Tidak ada picker tersedia'}
-            </span>
+            {recommended ? (
+              <span>
+                Pilih otomatis:{' '}
+                <strong className="font-semibold">{recommended.staffName}</strong> ({recommended.assignCount}x, {recommended.shiftLabel})
+              </span>
+            ) : (
+              <span>Tidak ada picker tersedia</span>
+            )}
           </button>
         </div>
 
-        {/* Note Khusus Tombol Kecualikan */}
-        <div className="px-6 py-2 bg-[#fafafa] dark:bg-[#141415] border-b border-[#171717]/8 dark:border-white/[0.08] flex items-center gap-2 text-xs text-[#525252] dark:text-[#a1a1a6] shrink-0">
-          <UserX className="w-3.5 h-3.5 text-[#737373] dark:text-[#85858b] shrink-0" strokeWidth={1.5} />
-          <span>
-            <strong className="font-medium text-[#171717] dark:text-[#ededed]">Catatan Kecualikan:</strong>{' '}
-            Tekan Kecualikan bila picker tidak masuk atau dialihkan tugas hari ini agar tidak masuk pembagian otomatis. Berlaku serentak di semua PC admin hari ini (gunakan Pulihkan untuk mengaktifkan kembali).
-          </span>
-        </div>
-
-        {/* Form Tambah Picker Manual (harian, otomatis HURUF BESAR) */}
+        {/* Inline Strip: Tambah Picker (otomatis HURUF BESAR) */}
         {showAddPickerForm && (
           <form
             onSubmit={handleAddExtraPicker}
-            className="px-6 py-3 bg-[#fafafa] dark:bg-[#141415] border-b border-[#171717]/10 dark:border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0"
+            className="px-6 py-2.5 border-t border-[#e1e4e9] dark:border-[#262b33] bg-[#f5f6f8] dark:bg-[#101317] flex flex-wrap items-center gap-2.5 shrink-0"
           >
-            <div className="flex-1 min-w-0">
-              <input
-                type="text"
-                autoFocus
-                value={newPickerName}
-                onChange={(e) => {
-                  setNewPickerName(e.target.value.toUpperCase());
-                  if (addPickerError) setAddPickerError(null);
-                }}
-                placeholder="Ketik nama picker baru / tuker off (otomatis HURUF BESAR)"
-                style={{ textTransform: 'uppercase' }}
-                className="w-full h-9 px-3 text-xs font-medium bg-white dark:bg-[#232325] text-[#171717] dark:text-[#ededed] placeholder:text-[#737373] placeholder:font-normal border border-[#171717]/15 dark:border-white/[0.12] rounded-lg outline-none focus:border-[#171717] dark:focus:border-white/30"
-              />
-            </div>
-            <div className="inline-flex rounded-lg border border-[#171717]/12 dark:border-white/[0.1] bg-white dark:bg-[#232325] p-0.5 shrink-0">
+            <input
+              type="text"
+              autoFocus
+              value={newPickerName}
+              onChange={(e) => {
+                setNewPickerName(e.target.value.toUpperCase());
+                if (addPickerError) setAddPickerError(null);
+              }}
+              placeholder="Nama picker baru atau tuker off (otomatis HURUF BESAR)"
+              aria-label="Nama picker"
+              style={{ textTransform: 'uppercase' }}
+              className="flex-1 min-w-[220px] h-[34px] px-3 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[13px] font-medium text-[#14171c] dark:text-[#eceef1] placeholder:text-[#7a828e] placeholder:font-normal outline-none focus:border-[#1f4fd8]"
+            />
+            <div className="inline-flex border border-[#cfd4db] dark:border-[#343a44] rounded-[6px] p-0.5 bg-[#f5f6f8] dark:bg-[#101317]">
               <button
                 type="button"
                 onClick={() => setNewPickerShift('akmal')}
-                className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
                   newPickerShift === 'akmal'
-                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415]'
-                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
+                    ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db]'
+                    : 'text-[#4a515c] dark:text-[#a6adb8]'
                 }`}
               >
                 Shift Akmal
@@ -1242,58 +1213,55 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setNewPickerShift('rian')}
-                className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
                   newPickerShift === 'rian'
-                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415]'
-                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
+                    ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db]'
+                    : 'text-[#4a515c] dark:text-[#a6adb8]'
                 }`}
               >
                 Shift Rian
               </button>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="submit"
-                disabled={addingPicker || !newPickerName.trim()}
-                className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#262626] dark:bg-[#ededed] dark:hover:bg-white text-white dark:text-[#141415] text-xs font-medium disabled:opacity-50 cursor-pointer transition-colors"
-              >
-                {addingPicker ? 'Menyimpan…' : 'Simpan Picker'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAddPickerForm(false);
-                  setNewPickerName('');
-                  setAddPickerError(null);
-                }}
-                className="h-9 px-3 rounded-lg border border-[#171717]/15 dark:border-white/[0.1] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] cursor-pointer"
-              >
-                Batal
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={addingPicker || !newPickerName.trim()}
+              className="h-[34px] px-3 rounded-[6px] bg-[#14171c] dark:bg-[#eceef1] text-white dark:text-[#16191e] text-[13px] font-medium disabled:opacity-35 cursor-pointer"
+            >
+              {addingPicker ? 'Menyimpan…' : 'Simpan picker'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddPickerForm(false);
+                setNewPickerName('');
+                setAddPickerError(null);
+              }}
+              className="h-[34px] px-3 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[13px] font-medium text-[#14171c] dark:text-[#eceef1] cursor-pointer"
+            >
+              Batal
+            </button>
             {addPickerError && (
-              <span className="text-[11px] text-[#dc2626] font-medium">{addPickerError}</span>
+              <span className="text-[12px] text-[#b42318] font-medium">{addPickerError}</span>
             )}
           </form>
         )}
 
         {/* Peringatan / Error */}
         {data?.error && (
-          <div className="mx-6 mt-3 p-3 rounded-lg bg-[#fef2f2] border border-[#fecaca] text-xs text-[#dc2626] flex items-start gap-2 shrink-0">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+          <div className="mx-6 mb-2 p-2.5 rounded-[6px] bg-[#fdeceb] border border-[#b42318]/25 text-xs text-[#b42318] flex items-start gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.6} />
             <span>{data.error}</span>
           </div>
         )}
 
         {data && !data.error && (!data.claimsTableReady || !data.exclusionsTableReady) && (
-          <div className="mx-6 mt-3 p-3 rounded-lg bg-[#fffbeb] dark:bg-amber-500/10 border border-[#fde68a] dark:border-amber-500/25 text-xs text-[#92400e] dark:text-amber-300 flex items-start gap-2 shrink-0">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+          <div className="mx-6 mb-2 p-2.5 rounded-[6px] bg-[#fffbeb] border border-[#fde68a] text-xs text-[#92400e] flex items-start gap-2 shrink-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.6} />
             <span>
               {!data.claimsTableReady
                 ? 'Tabel picker_daily_claims & picker_daily_exclusions belum lengkap di Supabase VPS.'
                 : 'Tabel picker_daily_exclusions belum dibuat di Supabase VPS (pengecualian sementara hanya lokal PC ini).'}{' '}
-              Jalankan file <code>create_picker_daily_claims_table.sql</code> di SQL Editor VPS agar
-              sinkron universal antar semua PC.
+              Jalankan file <code>create_picker_daily_claims_table.sql</code> di SQL Editor VPS.
             </span>
           </div>
         )}
@@ -1301,13 +1269,13 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         {/* Dua Kolom Shift */}
         <div
           ref={columnsFallbackRef}
-          className="p-6 flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-5 overflow-hidden bg-[#fafafa] dark:bg-[#141415]"
+          className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 border-t border-[#e1e4e9] dark:border-[#262b33] overflow-y-auto md:overflow-hidden"
         >
           {renderShiftColumn('akmal', 'Shift Akmal', akmalFiltered, akmalAll)}
           {renderShiftColumn('rian', 'Shift Rian', rianFiltered, rianAll)}
         </div>
 
-        {/* Layer Panduan / Tutorial Full-Layar (/unslop Graphite) */}
+        {/* Layer Panduan / Tutorial Full-Layar (dipertahankan dari versi sebelumnya) */}
         {showTutorial && (
           <div
             ref={tutorialOverlayRef}
@@ -1316,7 +1284,6 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="fixed inset-0 z-[70] flex flex-col justify-end overflow-y-auto bg-[#0f0f10]/75 lg:bg-transparent"
           >
-            {/* Scrim spotlight full-layar + garis ortogonal SVG */}
             {calloutGeo && (
               <div className="hidden lg:block fixed inset-0 pointer-events-none">
                 <svg
@@ -1382,7 +1349,6 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               </div>
             )}
 
-            {/* 5 Kartu keterangan fitur full-width + bar hitung mundur */}
             <div className="relative z-10 w-full max-w-[1440px] mx-auto px-4 sm:px-8 pb-4 sm:pb-6 flex flex-col gap-3 mt-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div
@@ -1466,7 +1432,6 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 </div>
               </div>
 
-              {/* Footer hitung mundur 7 detik */}
               <div className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] overflow-hidden shadow-[0_10px_28px_rgba(0,0,0,0.28)]">
                 <div className="h-1 w-full bg-[#e4e4e7] dark:bg-white/[0.08]">
                   <div
