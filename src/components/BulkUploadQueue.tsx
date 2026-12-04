@@ -1120,6 +1120,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 lockedShift={lockedShift}
                 onLockShiftChange={handleLockedShiftChange}
                 userLabel={user?.full_name || user?.username}
+                user={user}
             />
         </div>
     );

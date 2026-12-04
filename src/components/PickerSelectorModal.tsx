@@ -32,7 +32,9 @@ import {
   toggleExcludedPicker,
 } from '../services/pickerScheduleService';
 import {
+  BackfillProgress,
   PickerClaimLogEntry,
+  backfillPickerLogsFromR2History,
   fetchPickerClaimLogsForDate,
 } from '../services/pickerClaimLogService';
 
@@ -45,6 +47,7 @@ interface PickerSelectorModalProps {
   lockedShift?: LockedShift;
   onLockShiftChange?: (shift: LockedShift) => void;
   userLabel?: string | null;
+  user?: { username?: string; assigned_warehouses?: string[] } | null;
 }
 
 const TUTORIAL_SEEN_KEY = 'labelflow_picker_modal_tutorial_v1';
@@ -81,6 +84,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   lockedShift: controlledLockedShift,
   onLockShiftChange,
   userLabel,
+  user,
 }) => {
   const [data, setData] = useState<FetchActivePickersResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -94,6 +98,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [resettingShift, setResettingShift] = useState<ShiftKey | 'all' | null>(null);
   const [claimLogs, setClaimLogs] = useState<PickerClaimLogEntry[]>([]);
   const [expandedPickerKey, setExpandedPickerKey] = useState<string | null>(null);
+  const [backfillingKey, setBackfillingKey] = useState<string | null>(null);
+  const [backfillProgress, setBackfillProgress] = useState<BackfillProgress | null>(null);
 
   const claimLogsMap = useMemo(() => {
     const map = new Map<string, PickerClaimLogEntry[]>();
@@ -425,6 +431,27 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     await loadPickers(true);
   };
 
+  const handleBackfillFromR2 = async (picker: ActivePickerItem, rowKey: string) => {
+    if (backfillingKey) return;
+    setBackfillingKey(rowKey);
+    setBackfillProgress({ scanned: 0, total: 0, foundForTarget: 0, foundTotal: 0 });
+    try {
+      const res = await backfillPickerLogsFromR2History({
+        workDate: data?.workDate,
+        knownPickers: data?.pickers || [],
+        targetStaffName: picker.staffName,
+        targetExpectedCount: picker.assignCount,
+        targetLastClaimedAt: picker.lastClaimedAt,
+        user,
+        onProgress: (p) => setBackfillProgress(p),
+      });
+      setClaimLogs(res.logs);
+    } finally {
+      setBackfillingKey(null);
+      setBackfillProgress(null);
+    }
+  };
+
   const handleResetShiftClaims = async (targetShift: ShiftKey | 'all', staffName?: string) => {
     if (resettingShift) return;
     setResettingShift(targetShift);
@@ -657,14 +684,35 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
                         {isExpanded && (
                           <div className="px-4 pb-3 pt-1 border-t border-dashed border-[#171717]/10 dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#141415]/80">
-                            <div className="flex items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                               <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6]">
                                 Rincian Batch Dikerjakan ({pickerLogs.length}/{picker.assignCount} tercatat)
                               </span>
+                              {pickerLogs.length < picker.assignCount && (
+                                <button
+                                  type="button"
+                                  disabled={backfillingKey !== null}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleBackfillFromR2(picker, rowKey);
+                                  }}
+                                  className="h-6 px-2 rounded border border-[#171717]/15 dark:border-white/[0.15] bg-white dark:bg-[#232325] text-[10px] font-medium text-[#171717] dark:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#2e2e32] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  <RefreshCw
+                                    className={`w-3 h-3 ${backfillingKey === rowKey ? 'animate-spin' : ''}`}
+                                    strokeWidth={1.5}
+                                  />
+                                  <span>
+                                    {backfillingKey === rowKey
+                                      ? `Melacak R2 (${backfillProgress?.scanned ?? 0}/${backfillProgress?.total ?? '?'}) · ketemu ${backfillProgress?.foundForTarget ?? 0}`
+                                      : 'Lacak dari Arsip R2'}
+                                  </span>
+                                </button>
+                              )}
                             </div>
                             {pickerLogs.length === 0 ? (
                               <p className="text-[11px] text-[#737373] dark:text-[#85858b] py-1">
-                                Belum ada rincian file untuk {picker.assignCount}x ini (hanya batch yang diproses setelah pembaruan ini yang tercatat detailnya).
+                                Belum ada rincian file untuk {picker.assignCount}x ini. Klik <strong>Lacak dari Arsip R2</strong> di atas untuk mencari batch sebelumnya dari arsip PDF hari ini.
                               </p>
                             ) : (
                               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">

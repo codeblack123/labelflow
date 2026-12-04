@@ -4766,6 +4766,7 @@ const App: React.FC = () => {
                 lockedShift={lockedShift}
                 onLockShiftChange={handleLockedShiftChange}
                 userLabel={user?.full_name || user?.username}
+                user={user}
             />
             <GlobalNotificationModal />
 
@@ -9059,6 +9060,7 @@ const App: React.FC = () => {
                 lockedShift={lockedShift}
                 onLockShiftChange={handleLockedShiftChange}
                 userLabel={user?.full_name || user?.username}
+                user={user}
             />
             <GlobalNotificationModal />
             {renderToastContent()}
