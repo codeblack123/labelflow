@@ -50,28 +50,24 @@ const STAT_CARDS = [
     key: 'processed',
     label: 'Total diproses',
     icon: Package,
-    iconWell: 'bg-blue-50 border-blue-600/20 text-blue-700',
-    accentText: 'text-blue-700',
+    accentText: 'text-[#EA580C]',
   },
   {
     key: 'shipped',
     label: 'Dikirim hari ini',
     icon: CheckCircle2,
-    iconWell: 'bg-[#ECFDF5] border-[#16A34A]/20 text-[#15803D]',
-    accentText: 'text-[#15803D]',
+    accentText: 'text-[#16A34A]',
   },
   {
     key: 'pending',
     label: 'Pending',
     icon: Clock,
-    iconWell: 'bg-[#FFFBEB] border-[#D97706]/25 text-[#B45309]',
-    accentText: 'text-[#B45309]',
+    accentText: 'text-[#D97706]',
   },
   {
     key: 'cancelled',
     label: 'Cancel',
     icon: XCircle,
-    iconWell: 'bg-[#FEF2F2] border-[#DC2626]/20 text-[#DC2626]',
     accentText: 'text-[#DC2626]',
   },
 ] as const;
@@ -186,17 +182,17 @@ function HourlyBatchChart({
       </div>
 
       <div
-        className="relative h-52 rounded-lg border border-[#171717]/8 bg-[#FAFAFA] px-4 pt-6 pb-8 flex items-end gap-1.5"
+        className="relative h-52 px-2 pt-6 pb-8 flex items-end gap-2"
         onMouseLeave={() => setHoverHour(null)}
       >
         {/* Garis grid horizontal tenang */}
         <div
-          className="pointer-events-none absolute inset-x-4 top-6 bottom-8 flex flex-col justify-between"
+          className="pointer-events-none absolute inset-x-2 top-6 bottom-8 flex flex-col justify-between"
           aria-hidden="true"
         >
-          <div className="border-t border-[#171717]/8" />
-          <div className="border-t border-[#171717]/8" />
-          <div className="border-t border-[#171717]/8" />
+          <div className="border-t border-[#171717]/8 dark:border-white/[0.06]" />
+          <div className="border-t border-[#171717]/8 dark:border-white/[0.06]" />
+          <div className="border-t border-[#171717]/8 dark:border-white/[0.06]" />
         </div>
 
         {hourlyBuckets.map((bucket) => {
@@ -212,12 +208,14 @@ function HourlyBatchChart({
                 {bucket.count > 0 ? (
                   <div
                     style={{ height: `${heightPct}%` }}
-                    className={`w-full max-w-[24px] rounded-t transition-colors duration-150 ${
-                      isHighlight ? 'bg-blue-600' : 'bg-[#171717]/20 group-hover:bg-blue-600'
+                    className={`w-full max-w-[26px] rounded-t transition-colors duration-150 ${
+                      isHighlight
+                        ? 'bg-[#EA580C] dark:bg-[#F97316]'
+                        : 'bg-[#D6D3CD] dark:bg-[#343438] group-hover:bg-[#EA580C] dark:group-hover:bg-[#F97316]'
                     }`}
                   />
                 ) : (
-                  <div className="w-full max-w-[24px] h-[2px] bg-[#171717]/8" />
+                  <div className="w-full max-w-[26px] h-[2px] bg-[#171717]/8 dark:bg-white/[0.06]" />
                 )}
               </div>
               <span className="absolute -bottom-6 font-['IBM_Plex_Mono',monospace] text-[11px] text-[#737373] tabular-nums">
@@ -521,15 +519,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, connected = true }) => {
       )}
 
       {/* Header halaman + kontrol tanggal & refresh */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-2 border-b border-[#171717]/8">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-2">
         <div>
-          <span className="font-['IBM_Plex_Mono',monospace] inline-block text-[11px] font-medium px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-600/20 mb-2">
-            Ringkasan Harian
-          </span>
-          <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#171717]">
+          <h1 className="text-[24px] sm:text-[26px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#171717] dark:text-[#ededed]">
             Dasbor statistik
           </h1>
-          <p className="mt-1 text-[14px] text-[#525252]">
+          <p className="mt-1 text-[13px] text-[#737373] dark:text-[#a1a1a6]">
             Ringkasan pemrosesan resi dan status scan harian
           </p>
         </div>
@@ -581,7 +576,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, connected = true }) => {
         aria-label="Ringkasan harian"
         className="grid grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        {STAT_CARDS.map(({ key, label, icon: Icon, iconWell, accentText }) => {
+        {STAT_CARDS.map(({ key, label, icon: Icon, accentText }) => {
           const count = statValues[key] || 0;
           const share = key === 'processed' ? (total ? 100 : 0) : pct(count);
           const isInteractive = key === 'pending' || key === 'cancelled';
@@ -593,30 +588,26 @@ const Dashboard: React.FC<DashboardProps> = ({ user, connected = true }) => {
                 if (key === 'pending') setDetailModal({ type: 'pending', data: pendingDetails });
                 if (key === 'cancelled') setDetailModal({ type: 'cancel', data: cancelDetails });
               }}
-              className={`rounded-xl border border-[#171717]/12 shadow-[0_1px_3px_rgba(0,0,0,0.04)] bg-white p-5 transition-colors duration-150 ${
-                isInteractive ? 'cursor-pointer hover:border-[#171717]/30' : ''
+              className={`rounded-xl border border-[#171717]/10 dark:border-white/[0.08] shadow-[0_1px_2px_rgba(0,0,0,0.03)] bg-white dark:bg-[#1B1B1D] p-5 transition-colors duration-150 ${
+                isInteractive ? 'cursor-pointer hover:border-[#171717]/25 dark:hover:border-white/20' : ''
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className={`w-9 h-9 rounded-lg border grid place-items-center shrink-0 ${iconWell}`}>
-                  <Icon size={17} strokeWidth={1.5} aria-hidden="true" />
-                </span>
-                {isInteractive ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#737373]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Icon size={16} strokeWidth={1.6} className={`shrink-0 ${accentText}`} aria-hidden="true" />
+                  <p className="text-[13px] font-medium text-[#525252] dark:text-[#a1a1a6] truncate">{label}</p>
+                </div>
+                {isInteractive && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#737373] dark:text-[#85858b] shrink-0">
                     <span>Detail</span>
-                    <ArrowUpRight size={14} strokeWidth={1.5} aria-hidden="true" />
-                  </span>
-                ) : (
-                  <span className={`font-['IBM_Plex_Mono',monospace] text-[12px] font-medium tabular-nums ${accentText}`}>
-                    {share}%
+                    <ArrowUpRight size={13} strokeWidth={1.6} className="text-[#EA580C]" aria-hidden="true" />
                   </span>
                 )}
               </div>
-              <p className="mt-4 text-[13px] font-medium text-[#525252]">{label}</p>
-              <p className="mt-1 font-['IBM_Plex_Mono',monospace] text-[28px] sm:text-[30px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-[#171717]">
+              <p className="mt-3 font-['Plus_Jakarta_Sans',system-ui,sans-serif] text-[28px] sm:text-[32px] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#171717] dark:text-[#ededed]">
                 {count.toLocaleString('id-ID')}
               </p>
-              <p className="mt-2.5 text-[12px] text-[#737373] font-['IBM_Plex_Mono',monospace] tabular-nums">
+              <p className="mt-2.5 text-[12px] text-[#737373] dark:text-[#85858b] font-['IBM_Plex_Mono',monospace] tabular-nums">
                 {share}% dari total hari ini
               </p>
             </article>

@@ -54,9 +54,22 @@
     <style>
         body {
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background-color: #FAFAFA;
+            background-color: #F7F5F0;
             color: #171717;
             transition: background-color 150ms ease, color 150ms ease;
+        }
+        html:not(.dark) [class~="bg-[#FAFAFA]"],
+        html:not(.dark) [class~="bg-slate-50"],
+        html:not(.dark) [class~="bg-gray-50"] {
+            background-color: #F7F5F0;
+        }
+        html:not(.dark) .bg-white [class~="bg-[#FAFAFA]"],
+        html:not(.dark) .bg-white [class~="bg-slate-50"],
+        html:not(.dark) .bg-white [class~="bg-gray-50"] {
+            background-color: #F3F0EA;
+        }
+        html:not(.dark) [class~="bg-[#F4F4F5]"] {
+            background-color: #EFECE6;
         }
 
         /* ─── Graphite Dark Theme (Un-slopped calibrated ramp) ─── */
@@ -113,7 +126,7 @@
             background-color: #19191b !important;
         }
         html.dark header.sticky {
-            background-color: rgba(15, 15, 16, 0.94) !important;
+            background-color: rgba(20, 20, 21, 0.94) !important;
         }
         html.dark [class~="bg-[#F4F4F5]"],
         html.dark [class~="bg-gray-100"],

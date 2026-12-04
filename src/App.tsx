@@ -4635,7 +4635,7 @@ const App: React.FC = () => {
 
 
     return (
-        <div className="min-h-screen bg-[#FAFAFA] text-[#171717]">
+        <div className="min-h-screen bg-[#F7F5F0] dark:bg-[#141415] text-[#171717] dark:text-[#ededed]">
 
             {/* SYSTEM UPDATE MODAL (Z-INDEX TERTINGGI, UN-CLICKABLE BACKDROP) */}
             {showUpdateModal && systemUpdate && (
@@ -4904,7 +4904,7 @@ const App: React.FC = () => {
                 excelAwbs={unmatchedWarningData2?.excelAwbs || []}
                 pdfAwbs={unmatchedWarningData2?.pdfAwbs || []}
             />
-            <header className="sticky top-0 z-30 border-b border-[#171717]/10 bg-white text-[#171717]">
+            <header className="sticky top-0 z-30 border-b border-[#171717]/8 dark:border-white/[0.08] bg-white/95 dark:bg-[#141415]/95 backdrop-blur-sm text-[#171717] dark:text-[#ededed]">
                 <div className="mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 w-full max-w-full 2xl:max-w-[1600px]">
                     {/* Left: Logo + Gudang + DB Mode */}
                     <div className="flex items-center gap-3 flex-shrink-0">
@@ -5014,16 +5014,16 @@ const App: React.FC = () => {
                                             if (menuId === 'history') setHistoryKey(prev => prev + 1);
                                             window.history.pushState({}, '', `?menu=${menuId}`);
                                         }}
-                                        className={`relative h-9 px-3 rounded-lg text-[14px] transition-colors duration-150 whitespace-nowrap flex items-center outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/25 ${isActive
-                                            ? 'bg-blue-50/80 text-blue-700 font-medium'
-                                            : 'text-[#525252] font-normal hover:text-[#171717] hover:bg-[#FAFAFA]'
+                                        className={`relative h-9 px-3 rounded-lg text-[14px] transition-colors duration-150 whitespace-nowrap flex items-center outline-none focus:outline-none ${isActive
+                                            ? 'text-[#171717] dark:text-[#ededed] font-semibold'
+                                            : 'text-[#525252] dark:text-[#a1a1a6] font-normal hover:text-[#171717] dark:hover:text-[#ededed]'
                                             }`}
                                     >
                                         <span>{def.label}</span>
                                         {isActive && (
                                             <span
                                                 aria-hidden="true"
-                                                className="pointer-events-none absolute inset-x-2.5 bottom-0.5 h-[2px] rounded-full bg-blue-600"
+                                                className="pointer-events-none absolute inset-x-2.5 bottom-0 h-[2px] rounded-full bg-[#EA580C]"
                                             />
                                         )}
                                     </a>
