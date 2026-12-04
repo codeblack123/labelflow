@@ -935,7 +935,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="picker-modal-title"
-        className="relative w-[95vw] max-w-6xl h-[88vh] max-h-[88vh] bg-white dark:bg-[#19191b] rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.08)] border border-[#171717]/10 dark:border-white/[0.08] overflow-hidden flex flex-col"
+        className="relative w-[97vw] max-w-[1440px] h-[90vh] max-h-[90vh] bg-white dark:bg-[#19191b] rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.08)] border border-[#171717]/10 dark:border-white/[0.08] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -971,6 +971,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden lg:inline text-xs text-[#737373] dark:text-[#85858b] mr-1">
+              Untuk karyawan yang tidak ada di daftar
+            </span>
             <button
               ref={addPickerTargetRef}
               type="button"
@@ -1028,22 +1031,46 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
         {/* Bar Kunci Shift Per-PC + Status Pengecualian */}
         <div className="px-6 py-3 bg-[#fafafa] dark:bg-[#141415] border-b border-[#171717]/8 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs text-[#525252] dark:text-[#a1a1a6]">
-              Fokus shift PC ini
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (activeLockedShift) {
+                  handleSetLockedShift(null);
+                } else {
+                  handleSetLockedShift('all');
+                }
+              }}
+              title={
+                activeLockedShift
+                  ? 'Fokus shift PC ini aktif (klik untuk lepas kunci)'
+                  : 'Klik untuk fokus ke Semua Shift atau pilih salah satu shift di samping'
+              }
+              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
+                activeLockedShift
+                  ? 'bg-[#171717]/5 dark:bg-white/[0.08] text-[#171717] dark:text-[#ededed] border-[#171717]/20 dark:border-white/[0.15]'
+                  : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/12 dark:border-white/[0.1] hover:text-[#171717]'
+              }`}
+            >
+              {activeLockedShift ? (
+                <Lock className="w-3.5 h-3.5" strokeWidth={1.5} />
+              ) : (
+                <Unlock className="w-3.5 h-3.5" strokeWidth={1.5} />
+              )}
+              <span>Fokus shift PC ini</span>
+            </button>
 
             <div
               ref={shiftTargetRef}
-              className="inline-flex items-center p-1 rounded-lg bg-[#f4f4f5] dark:bg-[#232325] border border-[#171717]/8 dark:border-white/[0.08]"
+              className="inline-flex flex-wrap items-center gap-1.5"
             >
               <button
                 type="button"
                 onClick={() => handleSetLockedShift('akmal')}
-                className={`h-8 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
+                className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
                   activeLockedShift === 'akmal'
-                    ? 'bg-white dark:bg-[#19191b] text-[#171717] dark:text-[#ededed] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed]'
+                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
+                    : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/15 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/30'
                 }`}
               >
                 <span>Shift Akmal ({akmalAll.length})</span>
@@ -1052,10 +1079,10 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSetLockedShift('rian')}
-                className={`h-8 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
+                className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
                   activeLockedShift === 'rian'
-                    ? 'bg-white dark:bg-[#19191b] text-[#171717] dark:text-[#ededed] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed]'
+                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
+                    : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/15 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/30'
                 }`}
               >
                 <span>Shift Rian ({rianAll.length})</span>
@@ -1064,21 +1091,25 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleSetLockedShift('all')}
-                className={`h-8 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
+                className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                   activeLockedShift === 'all'
-                    ? 'bg-white dark:bg-[#19191b] text-[#171717] dark:text-[#ededed] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed]'
+                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
+                    : 'bg-white dark:bg-[#232325] text-[#525252] dark:text-[#a1a1a6] border-[#171717]/15 dark:border-white/[0.1] hover:text-[#171717] dark:hover:text-[#ededed] hover:border-[#171717]/30'
                 }`}
               >
                 <span>Semua Shift</span>
               </button>
+
+              <span className="text-xs text-[#737373] dark:text-[#85858b] pl-1">
+                Untuk shift gabungan (Akmal + Rian)
+              </span>
             </div>
 
             {activeLockedShift && (
               <button
                 type="button"
                 onClick={() => handleSetLockedShift(null)}
-                className="h-8 px-2.5 rounded-md text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] hover:bg-[#f4f4f5] dark:hover:bg-[#232325] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                className="h-8 px-2.5 rounded-lg border border-[#171717]/12 dark:border-white/[0.1] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] dark:hover:text-[#ededed] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
                 title="Lepas kunci shift pada PC ini"
               >
                 <Unlock className="w-3.5 h-3.5" strokeWidth={1.5} />
@@ -1165,6 +1196,15 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 : 'Tidak ada picker tersedia'}
             </span>
           </button>
+        </div>
+
+        {/* Note Khusus Tombol Kecualikan */}
+        <div className="px-6 py-2 bg-[#fafafa] dark:bg-[#141415] border-b border-[#171717]/8 dark:border-white/[0.08] flex items-center gap-2 text-xs text-[#525252] dark:text-[#a1a1a6] shrink-0">
+          <UserX className="w-3.5 h-3.5 text-[#737373] dark:text-[#85858b] shrink-0" strokeWidth={1.5} />
+          <span>
+            <strong className="font-medium text-[#171717] dark:text-[#ededed]">Catatan Kecualikan:</strong>{' '}
+            Tekan Kecualikan bila picker tidak masuk atau dialihkan tugas hari ini agar tidak masuk pembagian otomatis. Berlaku serentak di semua PC admin hari ini (gunakan Pulihkan untuk mengaktifkan kembali).
+          </span>
         </div>
 
         {/* Form Tambah Picker Manual (harian, otomatis HURUF BESAR) */}
