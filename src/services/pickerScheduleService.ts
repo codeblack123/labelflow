@@ -1,5 +1,10 @@
 import { vpsScheduleSupabase } from '../vpsScheduleClient';
+import { supabase } from '../supabaseClient';
 import { clearPickerClaimLogs } from './pickerClaimLogService';
+
+const PICKER_EXTRA_KEY_PREFIX = 'picker_extra:';
+const PICKER_EXTRA_BROADCAST_TOPIC = 'labelflow-picker-extra-broadcast';
+const PICKER_EXTRA_EVENT = 'labelflow-picker-extra-change';
 
 export type ShiftKey = 'akmal' | 'rian';
 export type LockedShift = ShiftKey | 'all' | null;
@@ -227,6 +232,7 @@ export interface ActivePickerItem {
   assignCount: number;
   lastClaimedBy: string | null;
   lastClaimedAt: string | null;
+  isExtra?: boolean;
 }
 
 export interface ExcludedPickerMeta {
@@ -372,6 +378,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
   }
 
   const activePickers: ActivePickerItem[] = [];
+  const activeKeySet = new Set<string>();
   for (const row of (scheduleRows || []) as Array<Record<string, unknown>>) {
     const dayStatus = String(row[today.dayCol] ?? '').trim().toUpperCase();
     if (dayStatus !== 'MASUK') continue;
@@ -382,6 +389,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     if (!staffName) continue;
 
     const claim = claimMap.get(`${shiftKey}::${staffName}`);
+    activeKeySet.add(`${shiftKey}::${staffName}`);
     activePickers.push({
       staffName,
       shiftKey,
@@ -390,6 +398,43 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
       lastClaimedBy: claim?.lastClaimedBy ?? null,
       lastClaimedAt: claim?.lastClaimedAt ?? null,
     });
+  }
+
+  // Gabungkan picker tambahan harian (picker baru / tuker off) dari app_settings
+  try {
+    const { data: extraRows } = await supabase
+      .from('app_settings')
+      .select('key, value')
+      .like('key', `${PICKER_EXTRA_KEY_PREFIX}${today.workDate}:%`);
+    if (Array.isArray(extraRows)) {
+      for (const row of extraRows) {
+        if (!row?.value) continue;
+        try {
+          const parsed =
+            typeof row.value === 'string'
+              ? (JSON.parse(row.value) as { shiftKey?: unknown; staffName?: unknown })
+              : (row.value as { shiftKey?: unknown; staffName?: unknown });
+          const shiftKey: ShiftKey = parsed.shiftKey === 'rian' ? 'rian' : 'akmal';
+          const staffName = String(parsed.staffName ?? '').trim().toUpperCase();
+          if (!staffName || activeKeySet.has(`${shiftKey}::${staffName}`)) continue;
+          activeKeySet.add(`${shiftKey}::${staffName}`);
+          const claim = claimMap.get(`${shiftKey}::${staffName}`);
+          activePickers.push({
+            staffName,
+            shiftKey,
+            shiftLabel: shiftKey === 'akmal' ? 'Shift Akmal' : 'Shift Rian',
+            assignCount: claim?.assignCount ?? 0,
+            lastClaimedBy: claim?.lastClaimedBy ?? null,
+            lastClaimedAt: claim?.lastClaimedAt ?? null,
+            isExtra: true,
+          });
+        } catch {
+          // Ignore malformed extra picker row
+        }
+      }
+    }
+  } catch {
+    // Non-blocking fallback
   }
 
   activePickers.sort((a, b) => {
@@ -512,8 +557,71 @@ export async function claimPickerSlot(
   };
 }
 
-export function subscribePickerUpdates(onUpdate: () => void): () => void {
+export async function addExtraPickerForToday(
+  shiftKey: ShiftKey,
+  staffName: string,
+  addedBy?: string | null
+): Promise<{ ok: boolean; picker?: ActivePickerItem; error?: string }> {
+  const cleanName = staffName.trim().toUpperCase();
+  if (!cleanName) {
+    return { ok: false, error: 'Nama picker wajib diisi' };
+  }
   const today = getTodayJakartaInfo();
+  const key = `${PICKER_EXTRA_KEY_PREFIX}${today.workDate}:${shiftKey}:${cleanName}`;
+  const payload = {
+    workDate: today.workDate,
+    shiftKey,
+    staffName: cleanName,
+    addedBy: getPcIdentifier(addedBy),
+    addedAt: new Date().toISOString(),
+  };
+
+  try {
+    const { error } = await supabase.from('app_settings').upsert(
+      {
+        key,
+        value: JSON.stringify(payload),
+        description: `Picker tambahan harian (${shiftKey}) ${cleanName} tanggal ${today.workDate}`,
+      },
+      { onConflict: 'key' }
+    );
+    if (error) {
+      return { ok: false, error: `Gagal menyimpan picker tambahan: ${error.message}` };
+    }
+
+    // Jika nama tersebut sebelumnya masuk pengecualian hari ini, pulihkan otomatis
+    try {
+      await vpsScheduleSupabase
+        .from('picker_daily_exclusions')
+        .delete()
+        .eq('work_date', today.workDate)
+        .eq('staff_name', cleanName);
+    } catch {
+      // Ignore if exclusions table not ready
+    }
+
+    window.dispatchEvent(new CustomEvent(PICKER_EXTRA_EVENT, { detail: payload }));
+    const ch = supabase.channel(PICKER_EXTRA_BROADCAST_TOPIC);
+    void ch.send({ type: 'broadcast', event: 'extra-updated', payload }).catch(() => {});
+
+    return {
+      ok: true,
+      picker: {
+        staffName: cleanName,
+        shiftKey,
+        shiftLabel: shiftKey === 'akmal' ? 'Shift Akmal' : 'Shift Rian',
+        assignCount: 0,
+        lastClaimedBy: null,
+        lastClaimedAt: null,
+        isExtra: true,
+      },
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Gagal menambah picker' };
+  }
+}
+
+export function subscribePickerUpdates(onUpdate: () => void): () => void {
   const channelName = `picker-realtime-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   const channel = vpsScheduleSupabase
@@ -548,7 +656,17 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
     )
     .subscribe();
 
+  const onLocalExtra = () => onUpdate();
+  window.addEventListener(PICKER_EXTRA_EVENT, onLocalExtra);
+
+  const extraChannel = supabase
+    .channel(PICKER_EXTRA_BROADCAST_TOPIC)
+    .on('broadcast', { event: 'extra-updated' }, () => onUpdate())
+    .subscribe();
+
   return () => {
+    window.removeEventListener(PICKER_EXTRA_EVENT, onLocalExtra);
     vpsScheduleSupabase.removeChannel(channel);
+    void supabase.removeChannel(extraChannel);
   };
 }

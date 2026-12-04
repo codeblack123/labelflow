@@ -910,26 +910,11 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                                                                     updatePickerName(batch.id, e.target.value.toUpperCase());
                                                                 }}
                                                                 disabled={isRunning}
-                                                                placeholder={batch.isManual ? 'Ketik nama picker' : 'Otomatis / klik Pilih'}
+                                                                placeholder="Otomatis / klik Pilih"
                                                                 className={`flex-1 min-w-0 h-full px-2.5 text-sm bg-transparent outline-none font-medium text-[#171717] placeholder:text-[#737373] placeholder:font-normal ${
                                                                     batch.isManual ? '' : 'pointer-events-none select-none'
                                                                 } disabled:cursor-not-allowed`}
                                                             />
-                                                            <button
-                                                                type="button"
-                                                                disabled={isRunning}
-                                                                onClick={() => toggleBatchManualMode(batch.id, !batch.isManual)}
-                                                                title={batch.isManual ? 'Kunci kembali input' : 'Buka kunci sementara untuk edit manual'}
-                                                                aria-label={batch.isManual ? 'Kunci kembali input' : 'Edit manual nama picker'}
-                                                                className={`h-6 px-2 mr-1 rounded border text-[11px] font-medium inline-flex items-center gap-1 transition-colors duration-150 disabled:opacity-50 shrink-0 cursor-pointer ${
-                                                                    batch.isManual
-                                                                        ? 'bg-[#F4F4F5] text-[#171717] border-[#171717]/15 hover:bg-[#E4E4E7]'
-                                                                        : 'bg-white text-[#525252] border-[#171717]/15 hover:text-[#171717] hover:bg-[#FAFAFA]'
-                                                                }`}
-                                                            >
-                                                                {batch.isManual ? <Lock className="w-3 h-3" strokeWidth={1.75} /> : <Pencil className="w-3 h-3" strokeWidth={1.5} />}
-                                                                <span className="hidden sm:inline">{batch.isManual ? 'Kunci' : 'Manual'}</span>
-                                                            </button>
                                                         </div>
                                                         <button
                                                             type="button"

@@ -14,12 +14,14 @@ import {
   Clock,
   ChevronDown,
   FileText,
+  UserPlus,
 } from 'lucide-react';
 import {
   ActivePickerItem,
   FetchActivePickersResult,
   LockedShift,
   ShiftKey,
+  addExtraPickerForToday,
   clearExcludedPickers,
   fetchActivePickersWithScores,
   getExcludedPickers,
@@ -102,6 +104,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [backfillingKey, setBackfillingKey] = useState<string | null>(null);
   const [backfillProgress, setBackfillProgress] = useState<BackfillProgress | null>(null);
   const autoBackfilledKeysRef = useRef<Set<string>>(new Set());
+  const [showAddPickerForm, setShowAddPickerForm] = useState(false);
+  const [newPickerName, setNewPickerName] = useState('');
+  const [newPickerShift, setNewPickerShift] = useState<ShiftKey>('akmal');
+  const [addingPicker, setAddingPicker] = useState(false);
+  const [addPickerError, setAddPickerError] = useState<string | null>(null);
 
   const claimLogsMap = useMemo(() => {
     const map = new Map<string, PickerClaimLogEntry[]>();
@@ -170,6 +177,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       setShowTutorial(false);
       setExpandedPickerKey(null);
       autoBackfilledKeysRef.current.clear();
+      setShowAddPickerForm(false);
+      setNewPickerName('');
+      setAddPickerError(null);
       return;
     }
     setSearch('');
@@ -466,6 +476,29 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     }
   };
 
+  const handleAddExtraPicker = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newPickerName.trim().toUpperCase();
+    if (!clean) {
+      setAddPickerError('Nama picker wajib diisi');
+      return;
+    }
+    setAddingPicker(true);
+    setAddPickerError(null);
+    try {
+      const res = await addExtraPickerForToday(newPickerShift, clean, userLabel);
+      if (!res.ok) {
+        setAddPickerError(res.error || 'Gagal menambah picker');
+        return;
+      }
+      setNewPickerName('');
+      setShowAddPickerForm(false);
+      await loadPickers(true);
+    } finally {
+      setAddingPicker(false);
+    }
+  };
+
   const handleResetShiftClaims = async (targetShift: ShiftKey | 'all', staffName?: string) => {
     if (resettingShift) return;
     setResettingShift(targetShift);
@@ -619,6 +652,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                   className="w-4 h-4 text-[#16a34a] dark:text-[#4cc38a] shrink-0"
                                   strokeWidth={1.75}
                                 />
+                              )}
+                              {picker.isExtra && (
+                                <span className="text-[10px] font-medium text-[#1d4ed8] dark:text-[#60a5fa] bg-[#eff6ff] dark:bg-[#1d4ed8]/15 px-1.5 py-0.5 rounded shrink-0">
+                                  Tambahan
+                                </span>
                               )}
                               {isRecommended && !isSelected && (
                                 <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6] bg-[#f4f4f5] dark:bg-white/[0.08] px-1.5 py-0.5 rounded shrink-0">
@@ -906,6 +944,25 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                setShowAddPickerForm((prev) => !prev);
+                setAddPickerError(null);
+                if (activeLockedShift === 'akmal' || activeLockedShift === 'rian') {
+                  setNewPickerShift(activeLockedShift);
+                }
+              }}
+              className={`h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-lg border transition-colors duration-150 cursor-pointer ${
+                showAddPickerForm
+                  ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415] border-[#171717] dark:border-[#ededed]'
+                  : 'text-[#171717] dark:text-[#ededed] bg-[#fafafa] dark:bg-[#232325] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.1] border-[#171717]/15 dark:border-white/[0.12]'
+              }`}
+              title="Tambah picker baru atau picker tuker off untuk hari ini"
+            >
+              <UserPlus className="w-4 h-4" strokeWidth={1.75} />
+              <span>Tambah Picker</span>
+            </button>
+            <button
+              type="button"
               onClick={openTutorialLayer}
               className="h-9 px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#171717] dark:text-[#ededed] bg-[#fafafa] dark:bg-[#232325] hover:bg-[#f4f4f5] dark:hover:bg-white/[0.1] rounded-lg border border-[#171717]/15 dark:border-white/[0.12] transition-colors duration-150 cursor-pointer"
               title="Buka ulang tutorial penggunaan modal picker"
@@ -1079,6 +1136,76 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             </span>
           </button>
         </div>
+
+        {/* Form Tambah Picker Manual (harian, otomatis HURUF BESAR) */}
+        {showAddPickerForm && (
+          <form
+            onSubmit={handleAddExtraPicker}
+            className="px-6 py-3 bg-[#fafafa] dark:bg-[#141415] border-b border-[#171717]/10 dark:border-white/[0.08] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0"
+          >
+            <div className="flex-1 min-w-0">
+              <input
+                type="text"
+                autoFocus
+                value={newPickerName}
+                onChange={(e) => {
+                  setNewPickerName(e.target.value.toUpperCase());
+                  if (addPickerError) setAddPickerError(null);
+                }}
+                placeholder="Ketik nama picker baru / tuker off (otomatis HURUF BESAR)"
+                style={{ textTransform: 'uppercase' }}
+                className="w-full h-9 px-3 text-xs font-medium bg-white dark:bg-[#232325] text-[#171717] dark:text-[#ededed] placeholder:text-[#737373] placeholder:font-normal border border-[#171717]/15 dark:border-white/[0.12] rounded-lg outline-none focus:border-[#171717] dark:focus:border-white/30"
+              />
+            </div>
+            <div className="inline-flex rounded-lg border border-[#171717]/12 dark:border-white/[0.1] bg-white dark:bg-[#232325] p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setNewPickerShift('akmal')}
+                className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  newPickerShift === 'akmal'
+                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415]'
+                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
+                }`}
+              >
+                Shift Akmal
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewPickerShift('rian')}
+                className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  newPickerShift === 'rian'
+                    ? 'bg-[#171717] dark:bg-[#ededed] text-white dark:text-[#141415]'
+                    : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
+                }`}
+              >
+                Shift Rian
+              </button>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                disabled={addingPicker || !newPickerName.trim()}
+                className="h-9 px-3.5 rounded-lg bg-[#171717] hover:bg-[#262626] dark:bg-[#ededed] dark:hover:bg-white text-white dark:text-[#141415] text-xs font-medium disabled:opacity-50 cursor-pointer transition-colors"
+              >
+                {addingPicker ? 'Menyimpan…' : 'Simpan Picker'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddPickerForm(false);
+                  setNewPickerName('');
+                  setAddPickerError(null);
+                }}
+                className="h-9 px-3 rounded-lg border border-[#171717]/15 dark:border-white/[0.1] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717] cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
+            {addPickerError && (
+              <span className="text-[11px] text-[#dc2626] font-medium">{addPickerError}</span>
+            )}
+          </form>
+        )}
 
         {/* Peringatan / Error */}
         {data?.error && (

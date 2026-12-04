@@ -2270,11 +2270,9 @@ const App: React.FC = () => {
         const isMatchedMeta = selectedPickerMeta && selectedPickerMeta.staffName === cleanUpper;
         const isOverridden = manualOverrideForBatchRef.current || isManualPickerMode;
 
-        const placeholderText = isManualPickerMode
-            ? 'Ketik nama picker'
-            : lockedShift
-                ? (isAutoAssigningPicker ? 'Memuat picker otomatis…' : 'Belum ada picker tersedia')
-                : 'Pilih shift atau klik Manual';
+        const placeholderText = lockedShift
+            ? (isAutoAssigningPicker ? 'Memuat picker otomatis…' : 'Belum ada picker tersedia')
+            : 'Klik Pilih Picker untuk pilih shift';
 
         const labelSizeClass = variant === 'card'
             ? 'block text-[13px] font-medium text-[#171717]'
@@ -2452,16 +2450,6 @@ const App: React.FC = () => {
                                             <RotateCcw size={13} strokeWidth={1.75} aria-hidden="true" />
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        onClick={enableManualPickerMode}
-                                        aria-label="Edit manual nama picker"
-                                        title="Buka kunci sementara untuk edit manual"
-                                        className="h-7 px-2.5 rounded-md bg-white hover:bg-[#FAFAFA] border border-[#171717]/15 text-[11px] font-medium text-[#525252] hover:text-[#171717] inline-flex items-center gap-1 transition-colors duration-150 shadow-[0_1px_1px_rgba(0,0,0,0.04)] cursor-pointer"
-                                    >
-                                        <Pencil size={12} strokeWidth={1.5} aria-hidden="true" />
-                                        <span>Manual</span>
-                                    </button>
                                 </>
                             )}
                         </div>
@@ -2478,11 +2466,9 @@ const App: React.FC = () => {
                 </div>
 
                 <p className="mt-1.5 text-[12px] text-[#737373]">
-                    {isManualPickerMode
-                        ? 'Mode edit manual aktif untuk batch ini · kembali terkunci setelah selesai'
-                        : lockedShift
-                            ? `Otomatis merata dari ${getShiftLabel(lockedShift)}`
-                            : 'Klik Pilih Picker untuk kunci shift atau klik Manual untuk ketik sendiri'}
+                    {lockedShift
+                        ? `Otomatis merata dari ${getShiftLabel(lockedShift)}`
+                        : 'Klik Pilih Picker untuk kunci shift atau tambah picker baru'}
                 </p>
             </div>
         );
