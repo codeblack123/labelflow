@@ -28,6 +28,11 @@ import {
     isPickerSelectorAllowedForWarehouse,
     subscribePickerAccessUpdates,
 } from '../services/pickerAccessService';
+import {
+    PickerClaimLogEntry,
+    recordPickerClaimLog,
+    updatePickerClaimLogStats,
+} from '../services/pickerClaimLogService';
 import { Lock, Pencil, Sparkles, Users } from 'lucide-react';
 
 interface BatchItem {
@@ -345,6 +350,7 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
 
             // ── Step 0: Verifikasi & klaim picker atomik di server VPS ──────────
             const cleanPicker = batch.pickerName.trim().toUpperCase();
+            let claimLogEntry: PickerClaimLogEntry | null = null;
             if (isPickerFeatureEnabled && latestSchedule?.claimsTableReady) {
                 const targetMeta = batch.pickerMeta && batch.pickerMeta.staffName === cleanPicker
                     ? batch.pickerMeta
@@ -379,6 +385,18 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                         ...targetMeta,
                         assignCount: claimRes.newCount,
                         lastClaimedBy: claimRes.claimedBy,
+                    });
+                    claimLogEntry = await recordPickerClaimLog({
+                        workDate: getTodayJakartaInfo().workDate,
+                        shiftKey: targetMeta.shiftKey,
+                        staffName: targetMeta.staffName,
+                        claimSeq: claimRes.newCount,
+                        source: 'Queue Batch',
+                        excelFilename: excelFile.name,
+                        pdfFilenames: [batch.pdfFile.name],
+                        claimedBy: user?.full_name || user?.username || claimRes.claimedBy || null,
+                        claimedAt: new Date().toISOString(),
+                        batchNumber: batch.batchNumber,
                     });
                 }
             }
@@ -502,6 +520,12 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                     // Simpan ke history Supabase & arsipkan 4 file ke Cloudflare R2
                     const dbMode = localStorage.getItem('db_mode') || 'cloud';
                     let historyId: string | null = null;
+                    if (claimLogEntry) {
+                        void updatePickerClaimLogStats(claimLogEntry, {
+                            matchedCount: stats?.matched_count ?? null,
+                            totalExcelAwb: stats?.total_excel_awb ?? null,
+                        });
+                    }
                     if (dbMode === 'cloud') {
                         try {
                             const { data: histInserted, error: histError } = await supabase

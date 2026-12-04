@@ -12,6 +12,8 @@ import {
   UserCheck,
   HelpCircle,
   Clock,
+  ChevronDown,
+  FileText,
 } from 'lucide-react';
 import {
   ActivePickerItem,
@@ -29,6 +31,10 @@ import {
   subscribePickerUpdates,
   toggleExcludedPicker,
 } from '../services/pickerScheduleService';
+import {
+  PickerClaimLogEntry,
+  fetchPickerClaimLogsForDate,
+} from '../services/pickerClaimLogService';
 
 interface PickerSelectorModalProps {
   isOpen: boolean;
@@ -86,6 +92,19 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [calloutGeo, setCalloutGeo] = useState<CalloutGeometry | null>(null);
   const [devModeNew, setDevModeNew] = useState(false);
   const [resettingShift, setResettingShift] = useState<ShiftKey | 'all' | null>(null);
+  const [claimLogs, setClaimLogs] = useState<PickerClaimLogEntry[]>([]);
+  const [expandedPickerKey, setExpandedPickerKey] = useState<string | null>(null);
+
+  const claimLogsMap = useMemo(() => {
+    const map = new Map<string, PickerClaimLogEntry[]>();
+    for (const entry of claimLogs) {
+      const k = `${entry.shiftKey}-${entry.staffName}`;
+      const arr = map.get(k) || [];
+      arr.push(entry);
+      map.set(k, arr);
+    }
+    return map;
+  }, [claimLogs]);
 
   const secretBufferRef = useRef('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -114,9 +133,13 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const loadPickers = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await fetchActivePickersWithScores();
+      const [res, logs] = await Promise.all([
+        fetchActivePickersWithScores(),
+        fetchPickerClaimLogsForDate(),
+      ]);
       setData(res);
       setPersistedExcluded(new Set(res.excludedNames));
+      setClaimLogs(logs);
     } finally {
       if (!silent) setLoading(false);
     }
@@ -126,6 +149,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     if (!isOpen) {
       setSearch('');
       setShowTutorial(false);
+      setExpandedPickerKey(null);
       return;
     }
     setSearch('');
@@ -523,88 +547,185 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                       recommended?.staffName === picker.staffName;
                     const isZero = picker.assignCount === 0;
                     const attachExcludeTutorialRef = shiftKey === 'akmal' && idx === 0;
+                    const rowKey = `${picker.shiftKey}-${picker.staffName}`;
+                    const isExpanded = !isZero && expandedPickerKey === rowKey;
+                    const pickerLogs = (claimLogsMap.get(rowKey) || []).filter(
+                      (l) => l.claimSeq <= picker.assignCount
+                    );
 
                     return (
                       <div
-                        key={`${picker.shiftKey}-${picker.staffName}`}
-                        className={`min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 transition-colors duration-150 ${
+                        key={rowKey}
+                        className={`transition-colors duration-150 ${
                           isSelected
                             ? 'bg-[#f4f4f5] dark:bg-white/[0.06] border-l-2 border-l-[#171717] dark:border-l-[#ededed]'
                             : 'hover:bg-[#fafafa] dark:hover:bg-white/[0.03]'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelect(picker);
-                            onClose();
-                          }}
-                          className="flex-1 min-w-0 text-left cursor-pointer py-0.5"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-[#171717] dark:text-[#ededed] truncate">
-                              {picker.staffName}
-                            </span>
-                            {isSelected && (
-                              <Check
-                                className="w-4 h-4 text-[#16a34a] dark:text-[#4cc38a] shrink-0"
-                                strokeWidth={1.75}
-                              />
-                            )}
-                            {isRecommended && !isSelected && (
-                              <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6] bg-[#f4f4f5] dark:bg-white/[0.08] px-1.5 py-0.5 rounded shrink-0">
-                                Berikutnya
-                              </span>
-                            )}
-                          </div>
-                          {picker.lastClaimedBy && (
-                            <p className="text-xs text-[#737373] dark:text-[#85858b] truncate mt-0.5">
-                              Terakhir: {picker.lastClaimedBy}
-                            </p>
-                          )}
-                        </button>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={`text-xs font-medium px-2 py-1 rounded-md border tabular-nums min-w-[64px] text-center ${
-                              isZero
-                                ? 'bg-[#f0fdf4] text-[#15803d] border-[#bbf7d0] dark:bg-[#4cc38a]/10 dark:text-[#4cc38a] dark:border-[#4cc38a]/25'
-                                : 'bg-[#fafafa] text-[#525252] border-[#171717]/10 dark:bg-[#232325] dark:text-[#a1a1a6] dark:border-white/[0.08]'
-                            }`}
+                        <div className="min-h-[48px] px-4 py-2 flex items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelect(picker);
+                              onClose();
+                            }}
+                            className="flex-1 min-w-0 text-left cursor-pointer py-0.5"
                           >
-                            {isZero ? '0x · Siap' : `${picker.assignCount}x`}
-                          </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-medium text-[#171717] dark:text-[#ededed] truncate">
+                                {picker.staffName}
+                              </span>
+                              {isSelected && (
+                                <Check
+                                  className="w-4 h-4 text-[#16a34a] dark:text-[#4cc38a] shrink-0"
+                                  strokeWidth={1.75}
+                                />
+                              )}
+                              {isRecommended && !isSelected && (
+                                <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6] bg-[#f4f4f5] dark:bg-white/[0.08] px-1.5 py-0.5 rounded shrink-0">
+                                  Berikutnya
+                                </span>
+                              )}
+                            </div>
+                            {picker.lastClaimedBy && (
+                              <p className="text-xs text-[#737373] dark:text-[#85858b] truncate mt-0.5">
+                                Terakhir: {picker.lastClaimedBy}
+                              </p>
+                            )}
+                          </button>
 
-                          {devModeNew && !isZero && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isZero ? (
+                              <span className="text-xs font-medium px-2 py-1 rounded-md border tabular-nums min-w-[64px] text-center bg-[#f0fdf4] text-[#15803d] border-[#bbf7d0] dark:bg-[#4cc38a]/10 dark:text-[#4cc38a] dark:border-[#4cc38a]/25">
+                                0x · Siap
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedPickerKey(isExpanded ? null : rowKey);
+                                }}
+                                title="Klik untuk melihat detail batch/custom resi hari ini"
+                                className={`text-xs font-medium px-2 py-1 rounded-md border tabular-nums min-w-[64px] inline-flex items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${
+                                  isExpanded
+                                    ? 'bg-[#171717] text-white border-[#171717] dark:bg-[#ededed] dark:text-[#141415] dark:border-[#ededed]'
+                                    : 'bg-[#fafafa] text-[#525252] border-[#171717]/15 hover:border-[#171717]/35 hover:text-[#171717] dark:bg-[#232325] dark:text-[#a1a1a6] dark:border-white/[0.12] dark:hover:text-[#ededed]'
+                                }`}
+                              >
+                                <span>{picker.assignCount}x</span>
+                                <ChevronDown
+                                  className={`w-3 h-3 transition-transform duration-150 ${
+                                    isExpanded ? 'rotate-180' : ''
+                                  }`}
+                                  strokeWidth={1.75}
+                                />
+                              </button>
+                            )}
+
+                            {devModeNew && !isZero && (
+                              <button
+                                type="button"
+                                disabled={resettingShift !== null}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleResetShiftClaims(picker.shiftKey, picker.staffName);
+                                }}
+                                title={`Reset skor ${picker.staffName} menjadi 0x`}
+                                className="h-8 px-2 rounded-md border border-[#dc2626]/30 bg-[#fef2f2] text-[11px] font-medium text-[#dc2626] hover:bg-[#fee2e2] inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
+                                <span>0x</span>
+                              </button>
+                            )}
                             <button
+                              ref={attachExcludeTutorialRef ? excludeTargetRef : undefined}
                               type="button"
-                              disabled={resettingShift !== null}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void handleResetShiftClaims(picker.shiftKey, picker.staffName);
+                                void handleToggleExclude(picker);
                               }}
-                              title={`Reset skor ${picker.staffName} menjadi 0x`}
-                              className="h-8 px-2 rounded-md border border-[#dc2626]/30 bg-[#fef2f2] text-[11px] font-medium text-[#dc2626] hover:bg-[#fee2e2] inline-flex items-center gap-1 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+                              title="Kecualikan secara universal hari ini (berlaku untuk semua PC admin)"
+                              aria-label={`Kecualikan ${picker.staffName}`}
+                              className="h-8 px-2.5 rounded-md border border-[#171717]/10 dark:border-white/[0.08] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#dc2626] dark:hover:text-[#e5484d] hover:border-[#dc2626]/30 dark:hover:border-[#e5484d]/30 hover:bg-[#fef2f2] dark:hover:bg-[#e5484d]/10 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
                             >
-                              <RotateCcw className="w-3 h-3" strokeWidth={1.5} />
-                              <span>0x</span>
+                              <UserX className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              <span className="hidden sm:inline">Kecualikan</span>
                             </button>
-                          )}
-                          <button
-                            ref={attachExcludeTutorialRef ? excludeTargetRef : undefined}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleToggleExclude(picker);
-                            }}
-                            title="Kecualikan secara universal hari ini (berlaku untuk semua PC admin)"
-                            aria-label={`Kecualikan ${picker.staffName}`}
-                            className="h-8 px-2.5 rounded-md border border-[#171717]/10 dark:border-white/[0.08] bg-white dark:bg-[#232325] text-xs font-medium text-[#525252] dark:text-[#a1a1a6] hover:text-[#dc2626] dark:hover:text-[#e5484d] hover:border-[#dc2626]/30 dark:hover:border-[#e5484d]/30 hover:bg-[#fef2f2] dark:hover:bg-[#e5484d]/10 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                          >
-                            <UserX className="w-3.5 h-3.5" strokeWidth={1.5} />
-                            <span className="hidden sm:inline">Kecualikan</span>
-                          </button>
+                          </div>
                         </div>
+
+                        {isExpanded && (
+                          <div className="px-4 pb-3 pt-1 border-t border-dashed border-[#171717]/10 dark:border-white/[0.08] bg-[#fafafa] dark:bg-[#141415]/80">
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <span className="text-[11px] font-medium text-[#525252] dark:text-[#a1a1a6]">
+                                Rincian Batch Dikerjakan ({pickerLogs.length}/{picker.assignCount} tercatat)
+                              </span>
+                            </div>
+                            {pickerLogs.length === 0 ? (
+                              <p className="text-[11px] text-[#737373] dark:text-[#85858b] py-1">
+                                Belum ada rincian file untuk {picker.assignCount}x ini (hanya batch yang diproses setelah pembaruan ini yang tercatat detailnya).
+                              </p>
+                            ) : (
+                              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                                {pickerLogs.map((log) => {
+                                  const wibTime = log.claimedAt
+                                    ? new Date(log.claimedAt).toLocaleTimeString('id-ID', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        timeZone: 'Asia/Jakarta',
+                                      })
+                                    : '';
+                                  const pdfText =
+                                    log.pdfFilenames.length > 0
+                                      ? log.pdfFilenames.join(', ')
+                                      : 'Resi PDF';
+                                  return (
+                                    <div
+                                      key={log.key}
+                                      className="rounded-lg border border-[#171717]/10 dark:border-white/[0.08] bg-white dark:bg-[#19191b] px-2.5 py-2 text-[11px]"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                          <span className="font-['IBM_Plex_Mono',monospace] font-semibold text-[#171717] dark:text-[#ededed] shrink-0">
+                                            #{log.claimSeq}
+                                          </span>
+                                          <span className="px-1.5 py-0.5 rounded bg-[#f4f4f5] dark:bg-white/[0.08] text-[#525252] dark:text-[#a1a1a6] font-medium shrink-0">
+                                            {log.source}
+                                            {log.batchNumber ? ` · Batch ${log.batchNumber}` : ''}
+                                          </span>
+                                          {typeof log.matchedCount === 'number' && (
+                                            <span className="px-1.5 py-0.5 rounded bg-[#f0fdf4] dark:bg-[#4cc38a]/10 text-[#15803d] dark:text-[#4cc38a] font-medium tabular-nums shrink-0">
+                                              {log.matchedCount} resi
+                                            </span>
+                                          )}
+                                        </div>
+                                        {wibTime && (
+                                          <span className="font-['IBM_Plex_Mono',monospace] text-[#737373] dark:text-[#85858b] shrink-0 tabular-nums">
+                                            {wibTime} WIB
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="mt-1 flex items-start gap-1.5 text-[#171717] dark:text-[#ededed]">
+                                        <FileText className="w-3 h-3 text-[#737373] shrink-0 mt-0.5" strokeWidth={1.5} />
+                                        <span className="truncate font-medium" title={pdfText}>
+                                          {pdfText}
+                                        </span>
+                                      </div>
+                                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#737373] dark:text-[#85858b]">
+                                        <span className="truncate max-w-[220px]" title={log.excelFilename}>
+                                          Excel: {log.excelFilename}
+                                        </span>
+                                        {log.warehouseName && <span>· {log.warehouseName}</span>}
+                                        {log.claimedBy && <span>· Oleh {log.claimedBy}</span>}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

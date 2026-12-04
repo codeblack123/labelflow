@@ -1,4 +1,5 @@
 import { vpsScheduleSupabase } from '../vpsScheduleClient';
+import { clearPickerClaimLogs } from './pickerClaimLogService';
 
 export type ShiftKey = 'akmal' | 'rian';
 export type LockedShift = ShiftKey | 'all' | null;
@@ -451,6 +452,7 @@ export async function resetShiftClaimCounts(
   if (error) {
     return { ok: false, error: `Gagal mereset skor picker: ${error.message}` };
   }
+  void clearPickerClaimLogs(targetDate, shiftKey, staffName);
   return { ok: true };
 }
 
