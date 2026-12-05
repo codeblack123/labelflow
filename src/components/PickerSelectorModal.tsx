@@ -112,7 +112,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [addingPicker, setAddingPicker] = useState(false);
   const [addPickerError, setAddPickerError] = useState<string | null>(null);
   const [deletingLogKey, setDeletingLogKey] = useState<string | null>(null);
-  const isAdminOrDev = user?.role === 'admin' || user?.role === 'developer';
+  const canCancelClaimLog = Boolean(user?.username);
 
   const claimLogsMap = useMemo(() => {
     const map = new Map<string, PickerClaimLogEntry[]>();
@@ -938,7 +938,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                               {wibTime} WIB
                                             </span>
                                           )}
-                                          {isAdminOrDev && (
+                                          {canCancelClaimLog && (
                                             <button
                                               type="button"
                                               disabled={deletingLogKey === log.key}

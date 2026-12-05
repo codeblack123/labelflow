@@ -1099,8 +1099,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             const timeRemainingMins = Math.floor(timeRemainingMs / (60 * 1000));
                             const canUserDelete = isOwner && timeRemainingMins > 0;
                             const isSameJakartaDay = getJakartaDateStr(selectedRecord.created_at) === getJakartaDateStr(Date.now());
-                            const isAdminRole = user?.role === 'admin' || user?.role === 'developer';
-                            const canAdminTodayCancel = isAdminRole && isSameJakartaDay && !canUserDelete && !devMode;
+                            const canSameDayCancel = Boolean(user?.username) && isSameJakartaDay && !canUserDelete && !devMode;
 
                             if (canUserDelete && !devMode) {
                                 return (
@@ -1126,13 +1125,13 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                 );
                             }
 
-                            if (canAdminTodayCancel) {
+                            if (canSameDayCancel) {
                                 return (
                                     <div className="mt-4 pt-4 border-t border-[#171717]/8">
                                         <div className="bg-[#FEF2F2] px-4 py-3 rounded-lg border border-[#DC2626]/20 space-y-3">
                                             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                                                 <div>
-                                                    <p className="text-[13px] font-semibold text-[#991B1B]">Admin: Batalkan batch hari ini</p>
+                                                    <p className="text-[13px] font-semibold text-[#991B1B]">Batalkan batch hari ini</p>
                                                     <p className="text-[12px] text-[#B91C1C] mt-0.5">
                                                         Khusus batch hari ini. Menghapus riwayat, data duplikat, dan arsip R2 dengan verifikasi password.
                                                     </p>
