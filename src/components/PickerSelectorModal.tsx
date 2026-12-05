@@ -15,6 +15,7 @@ import {
   ChevronDown,
   FileText,
   UserPlus,
+  Trash2,
 } from 'lucide-react';
 import {
   ActivePickerItem,
@@ -38,6 +39,7 @@ import {
   PickerClaimLogEntry,
   backfillPickerLogsFromR2History,
   buildBatchSignature,
+  deletePickerClaimLogAndDecrement,
   fetchPickerClaimLogsForDate,
 } from '../services/pickerClaimLogService';
 
@@ -50,7 +52,7 @@ interface PickerSelectorModalProps {
   lockedShift?: LockedShift;
   onLockShiftChange?: (shift: LockedShift) => void;
   userLabel?: string | null;
-  user?: { username?: string; assigned_warehouses?: string[] } | null;
+  user?: { username?: string; role?: string; assigned_warehouses?: string[] } | null;
 }
 
 const TUTORIAL_SEEN_KEY = 'labelflow_picker_modal_tutorial_v1';
@@ -109,6 +111,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [newPickerShift, setNewPickerShift] = useState<ShiftKey>('akmal');
   const [addingPicker, setAddingPicker] = useState(false);
   const [addPickerError, setAddPickerError] = useState<string | null>(null);
+  const [deletingLogKey, setDeletingLogKey] = useState<string | null>(null);
+  const isAdminOrDev = user?.role === 'admin' || user?.role === 'developer';
 
   const claimLogsMap = useMemo(() => {
     const map = new Map<string, PickerClaimLogEntry[]>();
@@ -531,6 +535,25 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     }
   };
 
+  const handleDeleteClaimLog = async (log: PickerClaimLogEntry, pickerNameLabel: string) => {
+    const pdfLabel = log.pdfFilenames.length > 0 ? log.pdfFilenames.join(', ') : 'Resi PDF';
+    const confirmed = window.confirm(
+      `Batalkan catatan batch #${log.claimSeq} (${pdfLabel}) untuk ${pickerNameLabel}?\n\nHitungan giliran hari ini akan dikurangi 1x.`
+    );
+    if (!confirmed) return;
+    setDeletingLogKey(log.key);
+    try {
+      const res = await deletePickerClaimLogAndDecrement(log);
+      if (!res.ok) {
+        alert(`Gagal membatalkan log batch: ${res.errorMessage || 'Unknown error'}`);
+        return;
+      }
+      await loadPickers(true);
+    } finally {
+      setDeletingLogKey(null);
+    }
+  };
+
   const handleAddExtraPicker = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newPickerName.trim().toUpperCase();
@@ -914,6 +937,21 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                             <span className="font-['IBM_Plex_Mono',monospace] text-[11px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
                                               {wibTime} WIB
                                             </span>
+                                          )}
+                                          {isAdminOrDev && (
+                                            <button
+                                              type="button"
+                                              disabled={deletingLogKey === log.key}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                void handleDeleteClaimLog(log, picker.staffName);
+                                              }}
+                                              title={`Batalkan log #${log.claimSeq} dan kurangi 1x giliran`}
+                                              className="h-6 px-1.5 rounded-[4px] border border-[#DC2626]/25 bg-[#FEF2F2] hover:bg-[#FEE2E2] dark:bg-[#2a1518] dark:hover:bg-[#3a1b1f] dark:border-[#DC2626]/35 text-[#B91C1C] dark:text-[#f87171] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                            >
+                                              <Trash2 className="w-3 h-3" strokeWidth={1.6} />
+                                              <span>{deletingLogKey === log.key ? '…' : 'Batalkan'}</span>
+                                            </button>
                                           )}
                                         </div>
                                       </div>

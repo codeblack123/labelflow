@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { vpsScheduleSupabase } from '../vpsScheduleClient';
 import { ActivePickerItem, getTodayJakartaInfo, ShiftKey } from './pickerScheduleService';
 import { getR2DownloadLinks } from '../utils/r2Storage';
 
@@ -22,16 +23,20 @@ export interface PickerClaimLogEntry {
   historyId?: string | null;
 }
 
+export function buildPdfSignature(pdfFilenames?: string[] | null): string {
+  return (pdfFilenames || [])
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+    .join('|');
+}
+
 export function buildBatchSignature(
   excelFilename?: string | null,
   pdfFilenames?: string[] | null
 ): string {
   const ex = (excelFilename || '').trim().toLowerCase();
-  const pdfs = (pdfFilenames || [])
-    .map((p) => p.trim().toLowerCase())
-    .filter(Boolean)
-    .sort()
-    .join('|');
+  const pdfs = buildPdfSignature(pdfFilenames);
   if (!ex && !pdfs) return '';
   return `${ex}::${pdfs}`;
 }
@@ -43,14 +48,17 @@ export async function hasExistingPickerClaimForBatch(params: {
   pdfFilenames?: string[] | null;
 }): Promise<boolean> {
   const sig = buildBatchSignature(params.excelFilename, params.pdfFilenames);
-  if (!sig) return false;
+  const pdfSig = buildPdfSignature(params.pdfFilenames);
+  if (!sig && !pdfSig) return false;
   const cleanName = params.staffName.trim().toUpperCase();
   const logs = await fetchPickerClaimLogsForDate(params.workDate);
-  return logs.some(
-    (l) =>
-      l.staffName === cleanName &&
-      buildBatchSignature(l.excelFilename, l.pdfFilenames) === sig
-  );
+  return logs.some((l) => {
+    if (l.staffName !== cleanName) return false;
+    if (sig && buildBatchSignature(l.excelFilename, l.pdfFilenames) === sig) return true;
+    // Cegah dobel hitung jika PDF yang sama persis diproses ulang hari ini meski Excel baru diekspor ulang
+    if (pdfSig && buildPdfSignature(l.pdfFilenames) === pdfSig) return true;
+    return false;
+  });
 }
 
 export function buildPickerClaimLogKey(
@@ -191,6 +199,53 @@ export async function clearPickerClaimLogs(
     await supabase.from('app_settings').delete().like('key', `${prefix}%`);
   } catch {
     // Non-blocking cleanup
+  }
+}
+
+export async function deletePickerClaimLogAndDecrement(
+  log: PickerClaimLogEntry
+): Promise<{ ok: boolean; newCount?: number; errorMessage?: string }> {
+  try {
+    const { error: delErr } = await supabase
+      .from('app_settings')
+      .delete()
+      .eq('key', log.key);
+
+    if (delErr) {
+      return { ok: false, errorMessage: delErr.message };
+    }
+
+    const { data: claimRow, error: fetchErr } = await vpsScheduleSupabase
+      .from('picker_daily_claims')
+      .select('assign_count')
+      .eq('work_date', log.workDate)
+      .eq('shift_key', log.shiftKey)
+      .eq('staff_name', log.staffName)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return { ok: false, errorMessage: fetchErr.message };
+    }
+
+    const currentCount = Number(claimRow?.assign_count ?? 0);
+    const nextCount = Math.max(0, currentCount - 1);
+
+    if (claimRow) {
+      const { error: updErr } = await vpsScheduleSupabase
+        .from('picker_daily_claims')
+        .update({ assign_count: nextCount })
+        .eq('work_date', log.workDate)
+        .eq('shift_key', log.shiftKey)
+        .eq('staff_name', log.staffName);
+
+      if (updErr) {
+        return { ok: false, errorMessage: updErr.message };
+      }
+    }
+
+    return { ok: true, newCount: nextCount };
+  } catch (err: any) {
+    return { ok: false, errorMessage: err?.message || 'Gagal membatalkan log batch' };
   }
 }
 

@@ -35,6 +35,10 @@ import {
 
 const RETENTION_DAYS = 90;
 
+function getJakartaDateStr(dateInput: string | number | Date): string {
+    return new Date(dateInput).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+}
+
 function getRetentionCutoffDate(): Date {
     const d = new Date();
     d.setDate(d.getDate() - RETENTION_DAYS);
@@ -201,6 +205,18 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         return () => clearTimeout(handler);
     }, [searchQuery]);
 
+    // Admin same-day cancel confirmation state (scoped to today only, requires Admin password)
+    const [showAdminCancelConfirm, setShowAdminCancelConfirm] = useState(false);
+    const [adminCancelPassword, setAdminCancelPassword] = useState('');
+    const [adminCancelError, setAdminCancelError] = useState('');
+    const [adminCancelVerifying, setAdminCancelVerifying] = useState(false);
+
+    useEffect(() => {
+        setShowAdminCancelConfirm(false);
+        setAdminCancelPassword('');
+        setAdminCancelError('');
+    }, [selectedRecord?.id]);
+
     // DevMode for permanent delete (Standardized global check)
     const [headerClickCount, setHeaderClickCount] = useState(0);
     const [devMode, setDevMode] = useState(() => localStorage.getItem('global_devmode') === 'true');
@@ -302,12 +318,14 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         }
     };
 
-    const handleUserDelete = async (record: HistoryRecord) => {
-        const confirmDelete = window.confirm(
-            `Hapus riwayat "${record.excel_filename}"?\n\nData dan file terkait akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`
-        );
+    const handleUserDelete = async (record: HistoryRecord, skipConfirm = false) => {
+        if (!skipConfirm) {
+            const confirmDelete = window.confirm(
+                `Hapus riwayat "${record.excel_filename}"?\n\nData dan file terkait akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`
+            );
 
-        if (!confirmDelete) return;
+            if (!confirmDelete) return;
+        }
 
         setDeleteLoading(true);
         try {
@@ -390,6 +408,39 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             alert(`❌ ${msg}`);
         } finally {
             setDeleteLoading(false);
+        }
+    };
+
+    const handleAdminTodayCancelSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedRecord || !user?.username || !adminCancelPassword) return;
+        if (getJakartaDateStr(selectedRecord.created_at) !== getJakartaDateStr(Date.now())) {
+            setAdminCancelError('Hanya batch tanggal hari ini yang dapat dibatalkan.');
+            return;
+        }
+        setAdminCancelVerifying(true);
+        setAdminCancelError('');
+        try {
+            const { data: userData, error: verifyError } = await supabase
+                .from('auth_users')
+                .select('id')
+                .eq('username', user.username)
+                .eq('password', adminCancelPassword)
+                .single();
+
+            if (verifyError || !userData) {
+                setAdminCancelError('Password salah! Coba lagi.');
+                setAdminCancelPassword('');
+                return;
+            }
+
+            setShowAdminCancelConfirm(false);
+            setAdminCancelPassword('');
+            await handleUserDelete(selectedRecord, true);
+        } catch {
+            setAdminCancelError('Gagal verifikasi password. Cek koneksi dan coba lagi.');
+        } finally {
+            setAdminCancelVerifying(false);
         }
     };
 
@@ -1047,6 +1098,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             const timeRemainingMs = (120 * 60 * 1000) - timeElapsed;
                             const timeRemainingMins = Math.floor(timeRemainingMs / (60 * 1000));
                             const canUserDelete = isOwner && timeRemainingMins > 0;
+                            const isSameJakartaDay = getJakartaDateStr(selectedRecord.created_at) === getJakartaDateStr(Date.now());
+                            const isAdminRole = user?.role === 'admin' || user?.role === 'developer';
+                            const canAdminTodayCancel = isAdminRole && isSameJakartaDay && !canUserDelete && !devMode;
 
                             if (canUserDelete && !devMode) {
                                 return (
@@ -1067,6 +1121,78 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                 <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
                                                 <span>{deleteLoading ? 'Menghapus…' : 'Hapus permanen'}</span>
                                             </button>
+                                        </div>
+                                    </div>
+                                );
+                            }
+
+                            if (canAdminTodayCancel) {
+                                return (
+                                    <div className="mt-4 pt-4 border-t border-[#171717]/8">
+                                        <div className="bg-[#FEF2F2] px-4 py-3 rounded-lg border border-[#DC2626]/20 space-y-3">
+                                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                                                <div>
+                                                    <p className="text-[13px] font-semibold text-[#991B1B]">Admin: Batalkan batch hari ini</p>
+                                                    <p className="text-[12px] text-[#B91C1C] mt-0.5">
+                                                        Khusus batch hari ini. Menghapus riwayat, data duplikat, dan arsip R2 dengan verifikasi password.
+                                                    </p>
+                                                </div>
+                                                {!showAdminCancelConfirm && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setShowAdminCancelConfirm(true);
+                                                            setAdminCancelError('');
+                                                        }}
+                                                        disabled={deleteLoading}
+                                                        className="h-9 px-3.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation whitespace-nowrap cursor-pointer"
+                                                    >
+                                                        <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                        <span>Batalkan &amp; hapus</span>
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            {showAdminCancelConfirm && (
+                                                <form onSubmit={handleAdminTodayCancelSubmit} className="pt-2 border-t border-[#DC2626]/15 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                                    <input
+                                                        type="password"
+                                                        value={adminCancelPassword}
+                                                        onChange={(e) => {
+                                                            setAdminCancelPassword(e.target.value);
+                                                            setAdminCancelError('');
+                                                        }}
+                                                        placeholder={`Masukkan password ${user?.username || 'Admin'}…`}
+                                                        autoFocus
+                                                        className="flex-1 h-9 px-3 rounded-lg border border-[#DC2626]/30 bg-white text-[13px] text-[#171717] placeholder:text-[#737373] outline-none focus:border-[#DC2626]"
+                                                    />
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="submit"
+                                                            disabled={adminCancelVerifying || deleteLoading || !adminCancelPassword}
+                                                            className="h-9 px-3.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-lg text-[13px] font-medium transition-colors duration-150 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                                                        >
+                                                            {adminCancelVerifying || deleteLoading ? 'Memproses…' : 'Konfirmasi hapus'}
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setShowAdminCancelConfirm(false);
+                                                                setAdminCancelPassword('');
+                                                                setAdminCancelError('');
+                                                            }}
+                                                            disabled={adminCancelVerifying || deleteLoading}
+                                                            className="h-9 px-3 rounded-lg border border-[#171717]/15 bg-white text-[13px] font-medium text-[#525252] hover:bg-[#F5F5F5] whitespace-nowrap cursor-pointer"
+                                                        >
+                                                            Batal
+                                                        </button>
+                                                    </div>
+                                                </form>
+                                            )}
+
+                                            {adminCancelError && (
+                                                <p className="text-[12px] font-medium text-[#DC2626]">{adminCancelError}</p>
+                                            )}
                                         </div>
                                     </div>
                                 );
