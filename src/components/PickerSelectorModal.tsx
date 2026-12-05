@@ -983,10 +983,20 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
         {/* Collapsible Excluded Section */}
         {excludedItems.length > 0 && (
-          <details className="border-t border-[#cfd4db] dark:border-[#343a44] bg-[#f5f6f8] dark:bg-[#101317] shrink-0">
-            <summary className="list-none px-6 py-2.5 text-[13px] text-[#4a515c] dark:text-[#a6adb8] flex justify-between items-center cursor-pointer select-none">
-              <span>Dikecualikan hari ini</span>
-              <span className="tabular-nums font-medium">{excludedItems.length}</span>
+          <details className="group border-t border-[#cfd4db] dark:border-[#343a44] bg-[#f5f6f8] dark:bg-[#101317] shrink-0">
+            <summary className="list-none [&::-webkit-details-marker]:hidden px-6 py-2.5 text-[13px] text-[#4a515c] dark:text-[#a6adb8] hover:bg-[#eceff3] dark:hover:bg-[#181c22] transition-colors duration-150 flex justify-between items-center cursor-pointer select-none">
+              <span className="inline-flex items-center gap-2">
+                <UserX className="w-3.5 h-3.5 text-[#7a828e] dark:text-[#79818d]" strokeWidth={1.6} aria-hidden="true" />
+                <span className="font-medium text-[#14171c] dark:text-[#eceef1]">Dikecualikan hari ini</span>
+                <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] bg-white dark:bg-[#16191e] border border-[#cfd4db] dark:border-[#343a44] text-[#4a515c] dark:text-[#a6adb8] tabular-nums">
+                  {excludedItems.length}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#4a515c] dark:text-[#a6adb8]">
+                <span className="group-open:hidden">Lihat &amp; pulihkan</span>
+                <span className="hidden group-open:inline">Tutup</span>
+                <ChevronDown className="w-3.5 h-3.5 transition-transform duration-150 group-open:rotate-180" strokeWidth={1.6} aria-hidden="true" />
+              </span>
             </summary>
             <div className="max-h-40 overflow-y-auto">
               {excludedItems.map((picker) => {
