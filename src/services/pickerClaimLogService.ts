@@ -1,9 +1,18 @@
 import { supabase } from '../supabaseClient';
 import { vpsScheduleSupabase } from '../vpsScheduleClient';
-import { ActivePickerItem, getTodayJakartaInfo, ShiftKey } from './pickerScheduleService';
+import {
+  ActivePickerItem,
+  getPickerBranchScope,
+  getPickerBranchScopeByLogKey,
+  getTodayJakartaInfo,
+  ShiftKey,
+} from './pickerScheduleService';
 import { getR2DownloadLinks } from '../utils/r2Storage';
 
-const PICKER_LOG_KEY_PREFIX = 'picker_log:';
+/** Prefix key app_settings per cabang agar log batch picker Jakarta & Surabaya tidak tercampur. */
+function getPickerLogKeyPrefix(): string {
+  return getPickerBranchScope().logKeyPrefix;
+}
 
 export interface PickerClaimLogEntry {
   key: string;
@@ -69,7 +78,7 @@ export function buildPickerClaimLogKey(
 ): string {
   const cleanName = staffName.trim().toUpperCase();
   const seq = String(Math.max(1, claimSeq)).padStart(4, '0');
-  return `${PICKER_LOG_KEY_PREFIX}${workDate}:${shiftKey}:${cleanName}:${seq}`;
+  return `${getPickerLogKeyPrefix()}${workDate}:${shiftKey}:${cleanName}:${seq}`;
 }
 
 export async function recordPickerClaimLog(
@@ -131,7 +140,7 @@ export async function fetchPickerClaimLogsForDate(
   workDate?: string
 ): Promise<PickerClaimLogEntry[]> {
   const targetDate = workDate || getTodayJakartaInfo().workDate;
-  const prefix = `${PICKER_LOG_KEY_PREFIX}${targetDate}:`;
+  const prefix = `${getPickerLogKeyPrefix()}${targetDate}:`;
 
   try {
     const { data, error } = await supabase
@@ -186,7 +195,7 @@ export async function clearPickerClaimLogs(
   staffName?: string
 ): Promise<void> {
   const targetDate = workDate || getTodayJakartaInfo().workDate;
-  let prefix = `${PICKER_LOG_KEY_PREFIX}${targetDate}:`;
+  let prefix = `${getPickerLogKeyPrefix()}${targetDate}:`;
 
   if (shiftKey === 'akmal' || shiftKey === 'rian') {
     prefix += `${shiftKey}:`;
@@ -215,8 +224,11 @@ export async function deletePickerClaimLogAndDecrement(
       return { ok: false, errorMessage: delErr.message };
     }
 
+    // Tabel claim mengikuti cabang dari key log (Jakarta / kalindosby_*)
+    const scope = getPickerBranchScopeByLogKey(log.key);
+
     const { data: claimRow, error: fetchErr } = await vpsScheduleSupabase
-      .from('picker_daily_claims')
+      .from(scope.claimsTable)
       .select('assign_count')
       .eq('work_date', log.workDate)
       .eq('shift_key', log.shiftKey)
@@ -232,7 +244,7 @@ export async function deletePickerClaimLogAndDecrement(
 
     if (claimRow) {
       const { error: updErr } = await vpsScheduleSupabase
-        .from('picker_daily_claims')
+        .from(scope.claimsTable)
         .update({ assign_count: nextCount })
         .eq('work_date', log.workDate)
         .eq('shift_key', log.shiftKey)

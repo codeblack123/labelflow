@@ -1067,6 +1067,14 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                   DEV MENU
                 </span>
               )}
+              {data?.branchLabel && (
+                <span
+                  title={`Sumber jadwal: ${data.scheduleTable}`}
+                  className="text-[11px] font-['IBM_Plex_Mono',monospace] font-medium text-[#4a515c] dark:text-[#a6adb8] bg-[#f5f6f8] dark:bg-[#101317] border border-[#cfd4db] dark:border-[#343a44] px-2 py-0.5 rounded-[4px]"
+                >
+                  {data.branchLabel}
+                </span>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 mt-2 text-[13px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
               <span>
@@ -1358,9 +1366,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.6} />
             <span>
               {!data.claimsTableReady
-                ? 'Tabel picker_daily_claims & picker_daily_exclusions belum lengkap di Supabase VPS.'
-                : 'Tabel picker_daily_exclusions belum dibuat di Supabase VPS (pengecualian sementara hanya lokal PC ini).'}{' '}
-              Jalankan file <code>create_picker_daily_claims_table.sql</code> di SQL Editor VPS.
+                ? `Tabel ${data.claimsTable} & ${data.exclusionsTable} (${data.branchLabel}) belum lengkap di Supabase VPS.`
+                : `Tabel ${data.exclusionsTable} (${data.branchLabel}) belum dibuat di Supabase VPS (pengecualian sementara hanya lokal PC ini).`}{' '}
+              Jalankan file <code>{data.sqlFile}</code> di SQL Editor VPS.
             </span>
           </div>
         )}

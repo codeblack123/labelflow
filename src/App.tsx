@@ -37,13 +37,16 @@ import { PickerSelectorModal } from './components/PickerSelectorModal';
 import {
     ActivePickerItem,
     LockedShift,
+    applyPickerBranchContext,
     claimPickerSlot,
     fetchActivePickersWithScores,
     getLeastAssignedPicker,
     getLockedShift,
+    getPickerBranchLabel,
     getShiftLabel,
     getTodayJakartaInfo,
     setLockedShift,
+    subscribePickerBranchChange,
     subscribePickerUpdates,
 } from './services/pickerScheduleService';
 import {
@@ -426,6 +429,27 @@ const App: React.FC = () => {
         const wName = warehouses.find(w => w.id === wId)?.name || 'Gudang';
         showToast(`🏢 Gudang aktif: ${wName}`);
     };
+
+    const activeWarehouseName = React.useMemo(
+        () => warehouses.find(w => w.id === activeWarehouseId)?.name || null,
+        [warehouses, activeWarehouseId]
+    );
+
+    // Jadwal picker mengikuti gudang aktif: Jakarta (leader_off_schedules) vs Surabaya (kalindosby_*)
+    useEffect(() => {
+        applyPickerBranchContext({
+            warehouseId: activeWarehouseId,
+            warehouseName: activeWarehouseName,
+            user: user
+                ? {
+                    username: user.username,
+                    parent_account: user.parent_account ?? null,
+                    tenant_id: user.tenant_id ?? null,
+                    email: (user as { email?: string | null }).email ?? null,
+                }
+                : null,
+        });
+    }, [activeWarehouseId, activeWarehouseName, user]);
 
     const handleLogin = async (userData: any) => {
         const today = new Date().toLocaleDateString('sv-SE');
@@ -2117,6 +2141,23 @@ const App: React.FC = () => {
                 void syncAutoPicker(lockedShift);
             }
         });
+        // Ganti gudang (Jakarta ⇄ Surabaya) → kunci shift per cabang bisa berbeda, muat ulang
+        const unsubscribeBranch = subscribePickerBranchChange(() => {
+            activeWibDateRef.current = getTodayJakartaInfo().workDate;
+            const nextShift = getLockedShift();
+            setLockedShiftState(nextShift);
+            setIsManualPickerMode(false);
+            manualOverrideForBatchRef.current = false;
+            // Beri tahu modul lain (BulkUploadQueue) agar ikut memakai kunci shift cabang baru
+            window.dispatchEvent(
+                new CustomEvent<LockedShift>('labelflow-locked-shift-change', { detail: nextShift })
+            );
+            if (!nextShift) {
+                setPickerName('');
+                setSelectedPickerMeta(null);
+            }
+            showToast(`🏢 Jadwal picker dialihkan ke ${getPickerBranchLabel()}`);
+        });
         const onLockedShiftEvent = (e: Event) => {
             if (handleWibDayRolloverIfNeeded()) return;
             const detail = (e as CustomEvent<LockedShift>).detail ?? getLockedShift();
@@ -2149,6 +2190,7 @@ const App: React.FC = () => {
         window.addEventListener('focus', onWindowFocus);
         return () => {
             unsubscribe();
+            unsubscribeBranch();
             window.clearInterval(pollInterval);
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
             window.removeEventListener('excludedpickerschange', onExcludedPickersEvent);

@@ -2,7 +2,6 @@ import { vpsScheduleSupabase } from '../vpsScheduleClient';
 import { supabase } from '../supabaseClient';
 import { clearPickerClaimLogs } from './pickerClaimLogService';
 
-const PICKER_EXTRA_KEY_PREFIX = 'picker_extra:';
 const PICKER_EXTRA_BROADCAST_TOPIC = 'labelflow-picker-extra-broadcast';
 const PICKER_EXTRA_EVENT = 'labelflow-picker-extra-change';
 
@@ -10,12 +9,289 @@ export type ShiftKey = 'akmal' | 'rian';
 export type LockedShift = ShiftKey | 'all' | null;
 export type DayColumnKey = 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu';
 
+/**
+ * Cabang jadwal picker.
+ * - jakarta  : tabel lama (leader_off_schedules + picker_daily_claims/exclusions)
+ * - surabaya : tabel khusus kalindosby_* agar jadwal picker Surabaya TIDAK memakai
+ *              / menimpa jadwal picker Jakarta.
+ */
+export type PickerBranchKey = 'jakarta' | 'surabaya';
+
+export interface PickerBranchScope {
+  key: PickerBranchKey;
+  label: string;
+  shortLabel: string;
+  scheduleTable: string;
+  claimsTable: string;
+  exclusionsTable: string;
+  claimRpc: string;
+  extraKeyPrefix: string;
+  logKeyPrefix: string;
+  storageSuffix: string;
+  sqlFile: string;
+}
+
+const PICKER_BRANCH_SCOPES: Record<PickerBranchKey, PickerBranchScope> = {
+  jakarta: {
+    key: 'jakarta',
+    label: 'Gudang Jakarta',
+    shortLabel: 'Jakarta',
+    scheduleTable: 'leader_off_schedules',
+    claimsTable: 'picker_daily_claims',
+    exclusionsTable: 'picker_daily_exclusions',
+    claimRpc: 'claim_picker_slot',
+    extraKeyPrefix: 'picker_extra:',
+    logKeyPrefix: 'picker_log:',
+    storageSuffix: '',
+    sqlFile: 'create_picker_daily_claims_table.sql',
+  },
+  surabaya: {
+    key: 'surabaya',
+    label: 'Gudang Surabaya',
+    shortLabel: 'Surabaya',
+    scheduleTable: 'kalindosby_leader_off_schedules',
+    claimsTable: 'kalindosby_picker_daily_claims',
+    exclusionsTable: 'kalindosby_picker_daily_exclusions',
+    claimRpc: 'kalindosby_claim_picker_slot',
+    extraKeyPrefix: 'picker_extra_kalindosby:',
+    logKeyPrefix: 'picker_log_kalindosby:',
+    storageSuffix: '_kalindosby',
+    sqlFile: 'setup_kalindosby_picker_schedule.sql',
+  },
+};
+
+const PICKER_BRANCH_STORAGE_KEY = 'labelflow_picker_branch_v1';
+const WAREHOUSE_BRANCH_MAP_KEY = 'labelflow_warehouse_branch_map_v1';
+export const PICKER_BRANCH_EVENT = 'labelflow-picker-branch-change';
+
+export interface PickerBranchContextInput {
+  warehouseId?: string | null;
+  warehouseName?: string | null;
+  user?: {
+    username?: string;
+    parent_account?: string | null;
+    tenant_id?: string | null;
+    email?: string | null;
+  } | null;
+}
+
+interface CachedPickerBranchContext {
+  key: PickerBranchKey;
+  warehouseId: string | null;
+  warehouseName: string | null;
+}
+
 const LOCKED_SHIFT_STORAGE_KEY = 'labelflow_locked_shift';
 const EXCLUDED_PICKERS_STORAGE_KEY = 'labelflow_excluded_pickers';
 
-export function getLockedShift(): LockedShift {
+function getBranchStorageKey(base: string): string {
+  return `${base}${getPickerBranchScope().storageSuffix}`;
+}
+
+let cachedPickerBranchContext: CachedPickerBranchContext | null | undefined;
+
+function detectBranchFromWarehouseName(name?: string | null): PickerBranchKey | null {
+  const text = String(name ?? '').toLowerCase();
+  if (!text) return null;
+  if (text.includes('surabaya') || text.includes('sby')) return 'surabaya';
+  if (text.includes('jakarta') || text.includes('jkt')) return 'jakarta';
+  return null;
+}
+
+function detectBranchFromText(raw?: string | null): PickerBranchKey | null {
+  const text = String(raw ?? '').trim().toLowerCase();
+  if (!text) return null;
+  if (text.includes('kalindosby') || text.includes('surabaya') || text.includes('sby')) return 'surabaya';
+  if (text.includes('kalinjkt') || text.includes('jakarta') || text.includes('jkt')) return 'jakarta';
+  return null;
+}
+
+function readStoredSessionHints(): string {
   try {
-    const raw = localStorage.getItem(LOCKED_SHIFT_STORAGE_KEY);
+    const raw = localStorage.getItem('user_session');
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return [parsed?.username, parsed?.parent_account, parsed?.tenant_id, parsed?.email]
+      .filter(Boolean)
+      .map((value) => String(value))
+      .join(' ');
+  } catch {
+    return '';
+  }
+}
+
+function readPickerBranchContextStore(): CachedPickerBranchContext | null {
+  if (cachedPickerBranchContext !== undefined) return cachedPickerBranchContext;
+  let fromStore: CachedPickerBranchContext | null = null;
+  try {
+    const raw = localStorage.getItem(PICKER_BRANCH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<CachedPickerBranchContext>;
+      const key = parsed?.key === 'surabaya' || parsed?.key === 'jakarta' ? parsed.key : null;
+      if (key) {
+        fromStore = {
+          key,
+          warehouseId: parsed.warehouseId ?? null,
+          warehouseName: parsed.warehouseName ?? null,
+        };
+      }
+    }
+  } catch {
+    fromStore = null;
+  }
+  cachedPickerBranchContext = fromStore;
+  return fromStore;
+}
+
+function storePickerBranchContext(next: CachedPickerBranchContext): void {
+  cachedPickerBranchContext = next;
+  try {
+    localStorage.setItem(PICKER_BRANCH_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readWarehouseBranchMap(): Record<string, PickerBranchKey> {
+  try {
+    const raw = localStorage.getItem(WAREHOUSE_BRANCH_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const result: Record<string, PickerBranchKey> = {};
+    Object.entries(parsed || {}).forEach(([warehouseId, value]) => {
+      if (value === 'jakarta' || value === 'surabaya') result[warehouseId] = value;
+    });
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+/** Simpan pemetaan gudang → cabang agar render pertama setelah reload tetap tepat. */
+function rememberWarehouseBranch(warehouseId: string | null, key: PickerBranchKey): void {
+  if (!warehouseId) return;
+  try {
+    const map = readWarehouseBranchMap();
+    if (map[warehouseId] === key) return;
+    map[warehouseId] = key;
+    localStorage.setItem(WAREHOUSE_BRANCH_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function readActiveWarehouseIdFromStorage(): string | null {
+  try {
+    return localStorage.getItem('active_gudang_id');
+  } catch {
+    return null;
+  }
+}
+
+function resolvePickerBranchContext(input?: PickerBranchContextInput): CachedPickerBranchContext {
+  const stored = readPickerBranchContextStore();
+  // Saat gudang belum termuat (warehouseId null), pertahankan konteks gudang terakhir
+  // agar cabang tidak berkedip ke default sebelum daftar gudang siap.
+  const warehouseId = input?.warehouseId ?? stored?.warehouseId ?? readActiveWarehouseIdFromStorage();
+  const warehouseName = input?.warehouseName ?? stored?.warehouseName ?? null;
+
+  // 1. Nama gudang aktif adalah petunjuk paling kuat ("Gudang Surabaya" / "Gudang Jakarta")
+  const nameBranch = detectBranchFromWarehouseName(warehouseName);
+  if (nameBranch) return { key: nameBranch, warehouseId, warehouseName };
+
+  // 2. Identitas akun (kalindosby / kalindojkt / tenant_id)
+  const hints = input?.user
+    ? [input.user.username, input.user.parent_account, input.user.tenant_id, input.user.email]
+        .filter(Boolean)
+        .map((value) => String(value))
+        .join(' ')
+    : readStoredSessionHints();
+  const hintBranch = detectBranchFromText(hints);
+  if (hintBranch) return { key: hintBranch, warehouseId, warehouseName };
+
+  // 2b. Peta gudang → cabang yang sudah dipelajari (menjaga render pertama setelah reload)
+  const mapWarehouseId = warehouseId ?? readActiveWarehouseIdFromStorage();
+  const mappedBranch = mapWarehouseId ? readWarehouseBranchMap()[mapWarehouseId] : undefined;
+  if (mappedBranch) return { key: mappedBranch, warehouseId, warehouseName };
+
+  // 3. Gudang berpindah tanpa petunjuk yang jelas → jangan bawa cabang gudang sebelumnya
+  if (stored && warehouseId && stored.warehouseId && stored.warehouseId !== warehouseId) {
+    return { key: 'jakarta', warehouseId, warehouseName };
+  }
+
+  return stored ?? { key: 'jakarta', warehouseId, warehouseName };
+}
+
+/** Scope tabel Supabase VPS yang dipakai untuk cabang jadwal picker saat ini. */
+export function getPickerBranchScope(): PickerBranchScope {
+  return PICKER_BRANCH_SCOPES[resolvePickerBranchContext().key];
+}
+
+export function getPickerBranchKey(): PickerBranchKey {
+  return resolvePickerBranchContext().key;
+}
+
+export function getPickerBranchLabel(): string {
+  return getPickerBranchScope().label;
+}
+
+/**
+ * Scope cabang yang sesuai dengan key app_settings tertentu.
+ * Dipakai saat menghapus log batch lama: log Jakarta tetap memakai tabel Jakarta,
+ * log Surabaya memakai tabel kalindosby_* walaupun gudang aktif berbeda.
+ */
+export function getPickerBranchScopeByLogKey(logKey: string): PickerBranchScope {
+  const key = String(logKey ?? '');
+  const branchKeys = Object.keys(PICKER_BRANCH_SCOPES) as PickerBranchKey[];
+  const matched = branchKeys.find((branchKey) =>
+    key.startsWith(PICKER_BRANCH_SCOPES[branchKey].logKeyPrefix)
+  );
+  return PICKER_BRANCH_SCOPES[matched ?? getPickerBranchKey()];
+}
+
+let lastAppliedBranchSignature: string | null = null;
+
+/**
+ * Dipanggil dari App setiap render (idempotent) agar seluruh service picker
+ * otomatis memakai jadwal gudang yang sedang aktif.
+ */
+export function applyPickerBranchContext(input: PickerBranchContextInput): PickerBranchKey {
+  const next = resolvePickerBranchContext(input);
+  const signature = `${next.key}|${next.warehouseId ?? ''}|${next.warehouseName ?? ''}`;
+  if (signature === lastAppliedBranchSignature) return next.key;
+
+  // Bandingkan dengan cabang yang tersimpan (bukan hasil resolve ulang), agar perpindahan
+  // gudang tetap memicu event walau peta gudang→cabang sudah pernah dipelajari.
+  const previousKey = readPickerBranchContextStore()?.key ?? 'jakarta';
+  lastAppliedBranchSignature = signature;
+  storePickerBranchContext(next);
+  rememberWarehouseBranch(next.warehouseId, next.key);
+
+  if (previousKey !== next.key) {
+    try {
+      window.dispatchEvent(new CustomEvent<PickerBranchKey>(PICKER_BRANCH_EVENT, { detail: next.key }));
+    } catch {
+      // Ignore dispatch errors
+    }
+  }
+  return next.key;
+}
+
+export function subscribePickerBranchChange(
+  onChange: (key: PickerBranchKey) => void
+): () => void {
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<PickerBranchKey>).detail ?? getPickerBranchKey();
+    onChange(detail);
+  };
+  window.addEventListener(PICKER_BRANCH_EVENT, handler);
+  return () => window.removeEventListener(PICKER_BRANCH_EVENT, handler);
+}
+
+export function getLockedShift(): LockedShift {
+  const storageKey = getBranchStorageKey(LOCKED_SHIFT_STORAGE_KEY);
+  try {
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
     const todayWib = getTodayJakartaInfo().workDate;
     if (raw.startsWith('{')) {
@@ -26,11 +302,11 @@ export function getLockedShift(): LockedShift {
       ) {
         return parsed.shift;
       }
-      localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
+      localStorage.removeItem(storageKey);
       return null;
     }
     // Reset format lama yang belum terikat tanggal WIB
-    localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
+    localStorage.removeItem(storageKey);
     return null;
   } catch {
     return null;
@@ -38,13 +314,14 @@ export function getLockedShift(): LockedShift {
 }
 
 export function setLockedShift(shift: LockedShift): void {
+  const storageKey = getBranchStorageKey(LOCKED_SHIFT_STORAGE_KEY);
   try {
     if (!shift) {
-      localStorage.removeItem(LOCKED_SHIFT_STORAGE_KEY);
+      localStorage.removeItem(storageKey);
     } else {
       const todayWib = getTodayJakartaInfo().workDate;
       localStorage.setItem(
-        LOCKED_SHIFT_STORAGE_KEY,
+        storageKey,
         JSON.stringify({ shift, workDate: todayWib })
       );
     }
@@ -71,11 +348,16 @@ export function filterPickersByShift(
   return pickers;
 }
 
-let latestDbExcluded: { workDate: string; names: Set<string>; ready: boolean } | null = null;
+let latestDbExcluded: {
+  workDate: string;
+  branchKey: PickerBranchKey;
+  names: Set<string>;
+  ready: boolean;
+} | null = null;
 
 function getExcludedStorageKey(workDate?: string): string {
   const dateStr = workDate || getTodayJakartaInfo().workDate;
-  return `${EXCLUDED_PICKERS_STORAGE_KEY}_${dateStr}`;
+  return `${EXCLUDED_PICKERS_STORAGE_KEY}${getPickerBranchScope().storageSuffix}_${dateStr}`;
 }
 
 function getLocalExcludedPickers(workDate?: string): Set<string> {
@@ -132,7 +414,13 @@ function emitExcludedChange(names: Iterable<string>) {
 
 export function getExcludedPickers(workDate?: string): Set<string> {
   const targetDate = workDate || getTodayJakartaInfo().workDate;
-  if (latestDbExcluded && latestDbExcluded.ready && latestDbExcluded.workDate === targetDate) {
+  const branchKey = getPickerBranchKey();
+  if (
+    latestDbExcluded &&
+    latestDbExcluded.ready &&
+    latestDbExcluded.workDate === targetDate &&
+    latestDbExcluded.branchKey === branchKey
+  ) {
     return new Set(latestDbExcluded.names);
   }
   return getLocalExcludedPickers(targetDate);
@@ -159,9 +447,10 @@ export async function toggleExcludedPicker(
   }
 
   let tableReady = true;
+  const scope = getPickerBranchScope();
   if (shouldExclude) {
     const { error } = await vpsScheduleSupabase
-      .from('picker_daily_exclusions')
+      .from(scope.exclusionsTable)
       .upsert(
         {
           work_date: targetDate,
@@ -178,7 +467,7 @@ export async function toggleExcludedPicker(
     }
   } else {
     const { error } = await vpsScheduleSupabase
-      .from('picker_daily_exclusions')
+      .from(scope.exclusionsTable)
       .delete()
       .eq('work_date', targetDate)
       .eq('staff_name', clean);
@@ -189,7 +478,12 @@ export async function toggleExcludedPicker(
   }
 
   if (tableReady) {
-    latestDbExcluded = { workDate: targetDate, names: new Set(current), ready: true };
+    latestDbExcluded = {
+      workDate: targetDate,
+      branchKey: scope.key,
+      names: new Set(current),
+      ready: true,
+    };
   }
   const saved = writeLocalExcludedPickers(current, targetDate);
   emitExcludedChange(saved);
@@ -200,9 +494,10 @@ export async function clearExcludedPickers(
   workDate?: string
 ): Promise<{ all: Set<string>; tableReady: boolean }> {
   const targetDate = workDate || getTodayJakartaInfo().workDate;
+  const scope = getPickerBranchScope();
   let tableReady = true;
   const { error } = await vpsScheduleSupabase
-    .from('picker_daily_exclusions')
+    .from(scope.exclusionsTable)
     .delete()
     .eq('work_date', targetDate);
 
@@ -210,7 +505,12 @@ export async function clearExcludedPickers(
     tableReady = false;
     console.warn('[PICKER EXCLUSION] DB clear fallback to local:', error.message);
   } else {
-    latestDbExcluded = { workDate: targetDate, names: new Set(), ready: true };
+    latestDbExcluded = {
+      workDate: targetDate,
+      branchKey: scope.key,
+      names: new Set(),
+      ready: true,
+    };
   }
 
   const saved = writeLocalExcludedPickers([], targetDate);
@@ -247,7 +547,34 @@ export interface FetchActivePickersResult {
   exclusionsTableReady: boolean;
   excludedNames: Set<string>;
   excludedMeta: Record<string, ExcludedPickerMeta>;
+  branchKey: PickerBranchKey;
+  branchLabel: string;
+  scheduleTable: string;
+  claimsTable: string;
+  exclusionsTable: string;
+  sqlFile: string;
   error?: string;
+}
+
+interface SupabaseErrorLike {
+  code?: string;
+  message?: string;
+  details?: string;
+  hint?: string;
+}
+
+function isMissingTableError(error: SupabaseErrorLike | null): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? '').toUpperCase();
+  const message = `${error.message ?? ''} ${error.details ?? ''}`.toLowerCase();
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    message.includes('does not exist') ||
+    message.includes('could not find the table') ||
+    message.includes('relation') ||
+    message.includes('schema cache')
+  );
 }
 
 export interface ClaimPickerResult {
@@ -310,22 +637,59 @@ export function getPcIdentifier(customLabel?: string | null): string {
 
 export async function fetchActivePickersWithScores(): Promise<FetchActivePickersResult> {
   const today = getTodayJakartaInfo();
+  const scope = getPickerBranchScope();
 
-  const { data: scheduleRows, error: schedError } = await vpsScheduleSupabase
-    .from('leader_off_schedules')
-    .select(`shift_key, staff_name, ${today.dayCol}`)
-    .eq('tab_key', 'picker')
-    .eq('month_key', today.monthKey);
+  const loadScheduleRows = async (withPickerTabFilter: boolean) => {
+    let query = vpsScheduleSupabase
+      .from(scope.scheduleTable)
+      .select(`shift_key, staff_name, tab_key, ${today.dayCol}`)
+      .eq('month_key', today.monthKey);
+    if (withPickerTabFilter) {
+      query = query.eq('tab_key', 'picker');
+    }
+    return await query;
+  };
 
-  if (schedError) {
+  let scheduleRows: Array<Record<string, unknown>> | null = null;
+  let scheduleError: SupabaseErrorLike | null = null;
+
+  const pickerTabResult = await loadScheduleRows(true);
+  if (pickerTabResult.error) {
+    scheduleError = pickerTabResult.error as SupabaseErrorLike;
+  } else {
+    scheduleRows = (pickerTabResult.data ?? []) as Array<Record<string, unknown>>;
+    if (scheduleRows.length === 0) {
+      // Sebagian instance leader memakai tab_key berbeda → ambil baris yang jelas berlabel picker
+      const looseResult = await loadScheduleRows(false);
+      if (looseResult.error) {
+        scheduleError = looseResult.error as SupabaseErrorLike;
+      } else {
+        scheduleRows = ((looseResult.data ?? []) as Array<Record<string, unknown>>).filter((row) => {
+          const tab = String(row.tab_key ?? '').trim().toLowerCase();
+          return tab.includes('pick');
+        });
+      }
+    }
+  }
+
+  if (scheduleError) {
+    const missingTable = isMissingTableError(scheduleError);
     return {
       pickers: [],
       today,
+      branchKey: scope.key,
+      branchLabel: scope.label,
+      scheduleTable: scope.scheduleTable,
+      claimsTable: scope.claimsTable,
+      exclusionsTable: scope.exclusionsTable,
+      sqlFile: scope.sqlFile,
       claimsTableReady: false,
       exclusionsTableReady: false,
       excludedNames: getLocalExcludedPickers(today.workDate),
       excludedMeta: {},
-      error: `Gagal memuat jadwal picker dari VPS: ${schedError.message}`,
+      error: missingTable
+        ? `Jadwal picker ${scope.label} belum tersedia: tabel ${scope.scheduleTable} tidak ditemukan di Supabase VPS. Jalankan file ${scope.sqlFile} di SQL Editor VPS.`
+        : `Gagal memuat jadwal picker ${scope.label} dari VPS: ${scheduleError.message ?? 'unknown error'}`,
     };
   }
 
@@ -333,7 +697,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
   const claimMap = new Map<string, { assignCount: number; lastClaimedBy: string | null; lastClaimedAt: string | null }>();
 
   const { data: claimRows, error: claimError } = await vpsScheduleSupabase
-    .from('picker_daily_claims')
+    .from(scope.claimsTable)
     .select('shift_key, staff_name, assign_count, last_claimed_by, last_claimed_at')
     .eq('work_date', today.workDate);
 
@@ -355,13 +719,18 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
   const excludedMeta: Record<string, ExcludedPickerMeta> = {};
 
   const { data: exclRows, error: exclError } = await vpsScheduleSupabase
-    .from('picker_daily_exclusions')
+    .from(scope.exclusionsTable)
     .select('staff_name, excluded_by, excluded_at')
     .eq('work_date', today.workDate);
 
   if (exclError) {
     exclusionsTableReady = false;
-    latestDbExcluded = { workDate: today.workDate, names: getLocalExcludedPickers(today.workDate), ready: false };
+    latestDbExcluded = {
+      workDate: today.workDate,
+      branchKey: scope.key,
+      names: getLocalExcludedPickers(today.workDate),
+      ready: false,
+    };
     getLocalExcludedPickers(today.workDate).forEach((name) => excludedNames.add(name));
   } else if (exclRows) {
     for (const row of exclRows) {
@@ -373,7 +742,12 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
         excludedAt: row.excluded_at ?? null,
       };
     }
-    latestDbExcluded = { workDate: today.workDate, names: new Set(excludedNames), ready: true };
+    latestDbExcluded = {
+      workDate: today.workDate,
+      branchKey: scope.key,
+      names: new Set(excludedNames),
+      ready: true,
+    };
     writeLocalExcludedPickers(excludedNames, today.workDate);
   }
 
@@ -405,7 +779,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     const { data: extraRows } = await supabase
       .from('app_settings')
       .select('key, value')
-      .like('key', `${PICKER_EXTRA_KEY_PREFIX}${today.workDate}:%`);
+      .like('key', `${scope.extraKeyPrefix}${today.workDate}:%`);
     if (Array.isArray(extraRows)) {
       for (const row of extraRows) {
         if (!row?.value) continue;
@@ -449,6 +823,12 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     exclusionsTableReady,
     excludedNames,
     excludedMeta,
+    branchKey: scope.key,
+    branchLabel: scope.label,
+    scheduleTable: scope.scheduleTable,
+    claimsTable: scope.claimsTable,
+    exclusionsTable: scope.exclusionsTable,
+    sqlFile: scope.sqlFile,
   };
 }
 
@@ -477,8 +857,9 @@ export async function resetShiftClaimCounts(
   staffName?: string
 ): Promise<{ ok: boolean; error?: string }> {
   const targetDate = workDate || getTodayJakartaInfo().workDate;
+  const scope = getPickerBranchScope();
   let query = vpsScheduleSupabase
-    .from('picker_daily_claims')
+    .from(scope.claimsTable)
     .update({
       assign_count: 0,
       last_claimed_by: null,
@@ -508,10 +889,11 @@ export async function claimPickerSlot(
   claimedBy?: string | null
 ): Promise<ClaimPickerResult> {
   const today = getTodayJakartaInfo();
+  const scope = getPickerBranchScope();
   const cleanName = staffName.trim().toUpperCase();
   const pcLabel = getPcIdentifier(claimedBy);
 
-  const { data, error } = await vpsScheduleSupabase.rpc('claim_picker_slot', {
+  const { data, error } = await vpsScheduleSupabase.rpc(scope.claimRpc, {
     p_work_date: today.workDate,
     p_shift_key: shiftKey,
     p_staff_name: cleanName,
@@ -520,12 +902,15 @@ export async function claimPickerSlot(
   });
 
   if (error) {
+    const hint = isMissingTableError(error as SupabaseErrorLike)
+      ? ` Jalankan file ${scope.sqlFile} di SQL Editor VPS.`
+      : '';
     return {
       ok: false,
       newCount: expectedCount,
       currentCount: expectedCount,
       claimedBy: null,
-      errorMessage: `Gagal memverifikasi picker ke server: ${error.message}`,
+      errorMessage: `Gagal memverifikasi picker ${scope.label} ke server: ${error.message}.${hint}`,
     };
   }
 
@@ -567,7 +952,8 @@ export async function addExtraPickerForToday(
     return { ok: false, error: 'Nama picker wajib diisi' };
   }
   const today = getTodayJakartaInfo();
-  const key = `${PICKER_EXTRA_KEY_PREFIX}${today.workDate}:${shiftKey}:${cleanName}`;
+  const scope = getPickerBranchScope();
+  const key = `${scope.extraKeyPrefix}${today.workDate}:${shiftKey}:${cleanName}`;
   const payload = {
     workDate: today.workDate,
     shiftKey,
@@ -592,7 +978,7 @@ export async function addExtraPickerForToday(
     // Jika nama tersebut sebelumnya masuk pengecualian hari ini, pulihkan otomatis
     try {
       await vpsScheduleSupabase
-        .from('picker_daily_exclusions')
+        .from(scope.exclusionsTable)
         .delete()
         .eq('work_date', today.workDate)
         .eq('staff_name', cleanName);
@@ -623,6 +1009,7 @@ export async function addExtraPickerForToday(
 
 export function subscribePickerUpdates(onUpdate: () => void): () => void {
   const channelName = `picker-realtime-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const scope = getPickerBranchScope();
 
   const channel = vpsScheduleSupabase
     .channel(channelName)
@@ -631,8 +1018,8 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
       {
         event: '*',
         schema: 'public',
-        table: 'leader_off_schedules',
-        filter: `tab_key=eq.picker`,
+        table: scope.scheduleTable,
+        ...(scope.key === 'jakarta' ? { filter: 'tab_key=eq.picker' } : {}),
       },
       () => onUpdate()
     )
@@ -641,7 +1028,7 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
       {
         event: '*',
         schema: 'public',
-        table: 'picker_daily_claims',
+        table: scope.claimsTable,
       },
       () => onUpdate()
     )
@@ -650,7 +1037,7 @@ export function subscribePickerUpdates(onUpdate: () => void): () => void {
       {
         event: '*',
         schema: 'public',
-        table: 'picker_daily_exclusions',
+        table: scope.exclusionsTable,
       },
       () => onUpdate()
     )

@@ -19,6 +19,7 @@ import {
     getShiftLabel,
     getTodayJakartaInfo,
     setLockedShift,
+    subscribePickerBranchChange,
     subscribePickerUpdates,
 } from '../services/pickerScheduleService';
 import {
@@ -152,8 +153,21 @@ const BulkUploadQueue: React.FC<BulkUploadQueueProps> = ({ showToast, activeWare
                 );
             });
         });
+        // Ganti gudang (Jakarta ⇄ Surabaya) → picker & kunci shift batch lama tidak berlaku lagi
+        const unsubBranch = subscribePickerBranchChange(() => {
+            if (resetIfWibDayChanged()) return;
+            setLockedShiftState(getLockedShift());
+            setBatches(prev =>
+                prev.map(b =>
+                    b.status === 'done'
+                        ? b
+                        : { ...b, pickerName: '', pickerMeta: null, isManual: false }
+                )
+            );
+        });
         return () => {
             unsubRealtime();
+            unsubBranch();
             window.clearInterval(dayPoll);
             window.removeEventListener('labelflow-locked-shift-change', onLockedShiftEvent);
             window.removeEventListener('labelflow-wib-day-change', onWibDayChange);
