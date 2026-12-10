@@ -44,6 +44,8 @@ import {
     getLockedShift,
     getPickerBranchLabel,
     getShiftLabel,
+    getBranchShifts,
+    isShiftlessBranch,
     getTodayJakartaInfo,
     setLockedShift,
     subscribePickerBranchChange,
@@ -2205,7 +2207,8 @@ const App: React.FC = () => {
         setIsManualPickerMode(false);
         manualOverrideForBatchRef.current = false;
         if (nextShift) {
-            showToast(`🔒 Kunci PC ini diset ke: ${getShiftLabel(nextShift)}`);
+            const lockedLabel = getShiftLabel(nextShift) || getPickerBranchLabel();
+            showToast(`🔒 Kunci PC ini diset ke: ${lockedLabel}`);
         } else {
             showToast('🔓 Kunci shift dilepas');
         }
@@ -2425,11 +2428,21 @@ const App: React.FC = () => {
             );
         }
 
-        const shiftSummaryLabel = lockedShift
-            ? `${getShiftLabel(lockedShift)}${isMatchedMeta ? ` · ${selectedPickerMeta.assignCount}x` : ''}`
-            : isMatchedMeta
-                ? `${selectedPickerMeta.shiftLabel} · ${selectedPickerMeta.assignCount}x`
-                : 'Belum kunci shift';
+        const shiftless = isShiftlessBranch();
+        const activeShiftDef = lockedShift && lockedShift !== 'all'
+            ? getBranchShifts().find((s) => s.key === lockedShift)
+            : undefined;
+        const shiftDotColor = activeShiftDef?.color ?? (lockedShift === 'all' ? '#4338ca' : '#d97706');
+
+        const shiftSummaryLabel = shiftless
+            ? (isMatchedMeta
+                ? `${selectedPickerMeta.staffName} · ${selectedPickerMeta.assignCount}x`
+                : pickerName.trim() || 'Pilih picker')
+            : lockedShift
+                ? `${getShiftLabel(lockedShift)}${isMatchedMeta ? ` · ${selectedPickerMeta.assignCount}x` : ''}`
+                : isMatchedMeta
+                    ? `${selectedPickerMeta.shiftLabel} · ${selectedPickerMeta.assignCount}x`
+                    : 'Belum kunci shift';
 
         return (
             <div>
@@ -2442,26 +2455,17 @@ const App: React.FC = () => {
                         onClick={() => setIsPickerModalOpen(true)}
                         title="Klik untuk memilih atau mengganti kunci shift pada PC ini"
                         className={`font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2.5 py-1 rounded-md border inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums ${
-                            lockedShift === 'akmal'
-                                ? 'bg-[#f3f6ff] text-[#1f4fd8] border-[#1f4fd8]/25 hover:bg-[#eaf0ff]'
-                                : lockedShift === 'rian'
-                                ? 'bg-[#f0fdfa] text-[#0f766e] border-[#0f766e]/25 hover:bg-[#ccfbf1]/60'
-                                : lockedShift === 'all'
+                            lockedShift === 'all'
                                 ? 'bg-[#eef2ff] text-[#4338ca] border-[#4338ca]/25 hover:bg-[#e0e7ff]'
+                                : activeShiftDef
+                                ? 'bg-[#f3f6ff] text-[#1f4fd8] border-[#1f4fd8]/25 hover:bg-[#eaf0ff]'
                                 : 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] hover:bg-[#FEF3C7]'
                         }`}
                     >
                         <span
                             aria-hidden="true"
-                            className={`w-1.5 h-1.5 rounded-full ${
-                                lockedShift === 'akmal'
-                                    ? 'bg-[#1f4fd8]'
-                                    : lockedShift === 'rian'
-                                    ? 'bg-[#0f766e]'
-                                    : lockedShift === 'all'
-                                    ? 'bg-[#4338ca]'
-                                    : 'bg-[#d97706]'
-                            }`}
+                            className="w-1.5 h-1.5 rounded-full"
+                            style={{ backgroundColor: shiftDotColor }}
                         />
                         <span>{shiftSummaryLabel}</span>
                     </button>
@@ -2583,7 +2587,9 @@ const App: React.FC = () => {
 
                 <p className="mt-1.5 text-[12px] text-[#737373]">
                     {lockedShift
-                        ? `Otomatis merata dari ${getShiftLabel(lockedShift)}`
+                        ? (isShiftlessBranch()
+                            ? 'Otomatis merata ke semua picker hari ini'
+                            : `Otomatis merata dari ${getShiftLabel(lockedShift)}`)
                         : 'Klik Pilih Picker untuk kunci shift atau tambah picker baru'}
                 </p>
             </div>

@@ -20,6 +20,25 @@ jadwal Jakarta:
 Pemetaan ini didefinisikan di [`src/services/pickerScheduleService.ts`](../src/services/pickerScheduleService.ts)
 pada konstanta `PICKER_BRANCH_SCOPES`.
 
+### Model shift per gudang
+
+| Gudang | Shift | Tampilan |
+|---|---|---|
+| Jakarta | 2 shift: `akmal`, `rian` | Dua kolom terpisah + toolbar pilih shift |
+| Surabaya | 1 bucket: `surabaya` | Satu daftar datar, label shift disembunyikan |
+
+Surabaya adalah toko baru yang belum memakai pembagian shift. Karena itu
+`PICKER_BRANCH_SCOPES.surabaya.shifts` hanya berisi satu entri dengan
+`hideLabel: true`, dan helper `isShiftlessBranch()` mengembalikan `true`.
+
+Konsekuensi di kode:
+
+- Modal picker tidak menampilkan toolbar shift, toggle shift, maupun judul kolom.
+- Badge shift di form picker hanya menampilkan nama picker, bukan nama shift.
+- Semua `shift_key` yang ditulis ke DB dipaksa ke `'surabaya'` lewat
+  `coerceShiftKey()`, sehingga baris lama berisi `'akmal'`/`'rian'` tidak
+  memunculkan kolom hantu.
+
 File SQL yang harus dijalankan: [`setup_kalindosby_picker_schedule.sql`](../setup_kalindosby_picker_schedule.sql).
 
 ---
@@ -146,10 +165,12 @@ Harapan: `relreplident = 'f'` (FULL) untuk ketiga tabel.
 
 ### 3g. Uji cepat RPC (opsional, aman)
 
+Surabaya tidak memakai pembagian shift, jadi `shift_key` selalu `'surabaya'`.
+
 ```sql
 SELECT public.kalindosby_claim_picker_slot(
   to_char(now() AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD'),
-  'akmal',
+  'surabaya',
   'TEST PICKER',
   'SQL-EDITOR-TEST',
   0
@@ -180,8 +201,10 @@ NOTIFY pgrst, 'reload schema';
 3. Buka menu **Jadwal Picker**.
 4. Pastikan:
    - Tidak ada lagi pesan error "tabel ... tidak ditemukan".
-   - Daftar picker hari ini tampil.
+   - Daftar picker hari ini tampil sebagai **satu daftar datar** tanpa label shift.
+   - Toolbar "Shift PC ini" dan tombol kunci shift **tidak muncul**.
    - Tombol klaim picker berfungsi (skor bertambah).
+   - Tambah picker harian dan kecualikan picker berfungsi.
    - Pengecualian picker tersinkron antar PC (buka di 2 PC, cek perubahan muncul di keduanya).
 
 ---
@@ -315,3 +338,4 @@ if __name__ == "__main__":
 | Aplikasi masih error setelah SQL | Schema cache PostgREST belum reload | Jalankan `NOTIFY pgrst, 'reload schema';` lalu refresh aplikasi |
 | Realtime tidak update antar PC | Tabel belum di publication | Ulangi Langkah 2 (bagian realtime) atau cek query 3e |
 | RPC error `function does not exist` | RPC gagal dibuat | Cek query 3c, jalankan ulang file SQL |
+| Picker Surabaya muncul di kolom terpisah | Baris lama masih menyimpan `shift_key` `'akmal'`/`'rian'` | Jalankan ulang file SQL (bagian 5 menormalkan ke `'surabaya'`) |

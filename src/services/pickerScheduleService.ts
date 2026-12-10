@@ -5,7 +5,7 @@ import { clearPickerClaimLogs } from './pickerClaimLogService';
 const PICKER_EXTRA_BROADCAST_TOPIC = 'labelflow-picker-extra-broadcast';
 const PICKER_EXTRA_EVENT = 'labelflow-picker-extra-change';
 
-export type ShiftKey = 'akmal' | 'rian';
+export type ShiftKey = string; // divalidasi terhadap daftar shift cabang aktif
 export type LockedShift = ShiftKey | 'all' | null;
 export type DayColumnKey = 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sabtu' | 'minggu';
 
@@ -16,6 +16,13 @@ export type DayColumnKey = 'senin' | 'selasa' | 'rabu' | 'kamis' | 'jumat' | 'sa
  *              / menimpa jadwal picker Jakarta.
  */
 export type PickerBranchKey = 'jakarta' | 'surabaya';
+
+export interface PickerShiftDef {
+  key: string;         // nilai shift_key di DB, mis. 'akmal' atau 'surabaya'
+  label: string;       // label tampil, mis. 'Shift Akmal'; '' bila label disembunyikan
+  color: string;       // hex untuk dot/aksen
+  hideLabel?: boolean; // true = jangan tampilkan judul shift di UI (Surabaya)
+}
 
 export interface PickerBranchScope {
   key: PickerBranchKey;
@@ -29,6 +36,7 @@ export interface PickerBranchScope {
   logKeyPrefix: string;
   storageSuffix: string;
   sqlFile: string;
+  shifts: PickerShiftDef[];
 }
 
 const PICKER_BRANCH_SCOPES: Record<PickerBranchKey, PickerBranchScope> = {
@@ -44,6 +52,10 @@ const PICKER_BRANCH_SCOPES: Record<PickerBranchKey, PickerBranchScope> = {
     logKeyPrefix: 'picker_log:',
     storageSuffix: '',
     sqlFile: 'create_picker_daily_claims_table.sql',
+    shifts: [
+      { key: 'akmal', label: 'Shift Akmal', color: '#EA580C' },
+      { key: 'rian', label: 'Shift Rian', color: '#737373' },
+    ],
   },
   surabaya: {
     key: 'surabaya',
@@ -57,6 +69,10 @@ const PICKER_BRANCH_SCOPES: Record<PickerBranchKey, PickerBranchScope> = {
     logKeyPrefix: 'picker_log_kalindosby:',
     storageSuffix: '_kalindosby',
     sqlFile: 'setup_kalindosby_picker_schedule.sql',
+    // Toko baru, belum ada sistem shift. Satu bucket, label disembunyikan.
+    shifts: [
+      { key: 'surabaya', label: '', color: '#0EA5E9', hideLabel: true },
+    ],
   },
 };
 
@@ -298,9 +314,10 @@ export function getLockedShift(): LockedShift {
       const parsed = JSON.parse(raw) as { shift?: unknown; workDate?: unknown };
       if (
         parsed.workDate === todayWib &&
-        (parsed.shift === 'akmal' || parsed.shift === 'rian' || parsed.shift === 'all')
+        (parsed.shift === 'all' ||
+          (typeof parsed.shift === 'string' && isValidShiftKey(parsed.shift)))
       ) {
-        return parsed.shift;
+        return parsed.shift as LockedShift;
       }
       localStorage.removeItem(storageKey);
       return null;
@@ -331,10 +348,45 @@ export function setLockedShift(shift: LockedShift): void {
   }
 }
 
+export function getBranchShifts(): PickerShiftDef[] {
+  return getPickerBranchScope().shifts;
+}
+
+export function getShiftLabelForBranch(shiftKey: string): string {
+  const def = getPickerBranchScope().shifts.find((s) => s.key === shiftKey);
+  return def?.label ?? shiftKey;
+}
+
+export function isValidShiftKey(shiftKey: string): boolean {
+  return getPickerBranchScope().shifts.some((s) => s.key === shiftKey);
+}
+
+/**
+ * Petakan shift_key apa pun ke shift yang sah untuk cabang aktif.
+ * Baris lama Surabaya masih menyimpan 'akmal'/'rian'; tanpa ini picker tersebut
+ * muncul sebagai bucket hantu di luar daftar shift cabang.
+ */
+export function coerceShiftKey(raw?: string | null): ShiftKey {
+  const shifts = getPickerBranchScope().shifts;
+  const fallback = shifts[0]?.key ?? 'akmal';
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (!clean) return fallback;
+  if (shifts.some((s) => s.key === clean)) return clean;
+  return fallback;
+}
+
+// true bila cabang aktif tidak memakai konsep shift (mis. Surabaya)
+export function isShiftlessBranch(): boolean {
+  const shifts = getPickerBranchScope().shifts;
+  return shifts.length === 1 && shifts[0].hideLabel === true;
+}
+
 export function getShiftLabel(shift: LockedShift): string {
-  if (shift === 'akmal') return 'Shift Akmal';
-  if (shift === 'rian') return 'Shift Rian';
   if (shift === 'all') return 'Semua Shift';
+  if (shift && isValidShiftKey(shift)) {
+    if (isShiftlessBranch()) return '';
+    return getShiftLabelForBranch(shift);
+  }
   return 'Belum Pilih Shift';
 }
 
@@ -342,7 +394,7 @@ export function filterPickersByShift(
   pickers: ActivePickerItem[],
   shiftFilter?: LockedShift
 ): ActivePickerItem[] {
-  if (shiftFilter === 'akmal' || shiftFilter === 'rian') {
+  if (shiftFilter && shiftFilter !== 'all' && isValidShiftKey(shiftFilter)) {
     return pickers.filter((p) => p.shiftKey === shiftFilter);
   }
   return pickers;
@@ -454,7 +506,7 @@ export async function toggleExcludedPicker(
       .upsert(
         {
           work_date: targetDate,
-          shift_key: shiftKey ?? null,
+          shift_key: shiftKey ? coerceShiftKey(shiftKey) : null,
           staff_name: clean,
           excluded_by: getPcIdentifier(excludedByLabel),
           excluded_at: new Date().toISOString(),
@@ -757,8 +809,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     const dayStatus = String(row[today.dayCol] ?? '').trim().toUpperCase();
     if (dayStatus !== 'MASUK') continue;
 
-    const shiftRaw = String(row.shift_key ?? '').trim().toLowerCase();
-    const shiftKey: ShiftKey = shiftRaw === 'rian' ? 'rian' : 'akmal';
+    const shiftKey: ShiftKey = coerceShiftKey(row.shift_key as string | null | undefined);
     const staffName = String(row.staff_name ?? '').trim().toUpperCase();
     if (!staffName) continue;
 
@@ -767,7 +818,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     activePickers.push({
       staffName,
       shiftKey,
-      shiftLabel: shiftKey === 'akmal' ? 'Shift Akmal' : 'Shift Rian',
+      shiftLabel: getShiftLabelForBranch(shiftKey),
       assignCount: claim?.assignCount ?? 0,
       lastClaimedBy: claim?.lastClaimedBy ?? null,
       lastClaimedAt: claim?.lastClaimedAt ?? null,
@@ -788,7 +839,9 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
             typeof row.value === 'string'
               ? (JSON.parse(row.value) as { shiftKey?: unknown; staffName?: unknown })
               : (row.value as { shiftKey?: unknown; staffName?: unknown });
-          const shiftKey: ShiftKey = parsed.shiftKey === 'rian' ? 'rian' : 'akmal';
+          const shiftKey: ShiftKey = coerceShiftKey(
+            typeof parsed.shiftKey === 'string' ? parsed.shiftKey : null
+          );
           const staffName = String(parsed.staffName ?? '').trim().toUpperCase();
           if (!staffName || activeKeySet.has(`${shiftKey}::${staffName}`)) continue;
           activeKeySet.add(`${shiftKey}::${staffName}`);
@@ -796,7 +849,7 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
           activePickers.push({
             staffName,
             shiftKey,
-            shiftLabel: shiftKey === 'akmal' ? 'Shift Akmal' : 'Shift Rian',
+            shiftLabel: getShiftLabelForBranch(shiftKey),
             assignCount: claim?.assignCount ?? 0,
             lastClaimedBy: claim?.lastClaimedBy ?? null,
             lastClaimedAt: claim?.lastClaimedAt ?? null,
@@ -867,8 +920,8 @@ export async function resetShiftClaimCounts(
     })
     .eq('work_date', targetDate);
 
-  if (shiftKey === 'akmal' || shiftKey === 'rian') {
-    query = query.eq('shift_key', shiftKey);
+  if (shiftKey && shiftKey !== 'all') {
+    query = query.eq('shift_key', coerceShiftKey(shiftKey));
   }
   if (staffName) {
     query = query.eq('staff_name', staffName.trim().toUpperCase());
@@ -878,7 +931,11 @@ export async function resetShiftClaimCounts(
   if (error) {
     return { ok: false, error: `Gagal mereset skor picker: ${error.message}` };
   }
-  void clearPickerClaimLogs(targetDate, shiftKey, staffName);
+  void clearPickerClaimLogs(
+    targetDate,
+    shiftKey && shiftKey !== 'all' ? coerceShiftKey(shiftKey) : shiftKey,
+    staffName
+  );
   return { ok: true };
 }
 
@@ -892,10 +949,11 @@ export async function claimPickerSlot(
   const scope = getPickerBranchScope();
   const cleanName = staffName.trim().toUpperCase();
   const pcLabel = getPcIdentifier(claimedBy);
+  const safeShiftKey = coerceShiftKey(shiftKey);
 
   const { data, error } = await vpsScheduleSupabase.rpc(scope.claimRpc, {
     p_work_date: today.workDate,
-    p_shift_key: shiftKey,
+    p_shift_key: safeShiftKey,
     p_staff_name: cleanName,
     p_claimed_by: pcLabel,
     p_expected_count: expectedCount,
@@ -953,10 +1011,11 @@ export async function addExtraPickerForToday(
   }
   const today = getTodayJakartaInfo();
   const scope = getPickerBranchScope();
-  const key = `${scope.extraKeyPrefix}${today.workDate}:${shiftKey}:${cleanName}`;
+  const safeShiftKey = coerceShiftKey(shiftKey);
+  const key = `${scope.extraKeyPrefix}${today.workDate}:${safeShiftKey}:${cleanName}`;
   const payload = {
     workDate: today.workDate,
-    shiftKey,
+    shiftKey: safeShiftKey,
     staffName: cleanName,
     addedBy: getPcIdentifier(addedBy),
     addedAt: new Date().toISOString(),
@@ -967,7 +1026,7 @@ export async function addExtraPickerForToday(
       {
         key,
         value: JSON.stringify(payload),
-        description: `Picker tambahan harian (${shiftKey}) ${cleanName} tanggal ${today.workDate}`,
+        description: `Picker tambahan harian (${safeShiftKey}) ${cleanName} tanggal ${today.workDate}`,
       },
       { onConflict: 'key' }
     );
@@ -994,8 +1053,8 @@ export async function addExtraPickerForToday(
       ok: true,
       picker: {
         staffName: cleanName,
-        shiftKey,
-        shiftLabel: shiftKey === 'akmal' ? 'Shift Akmal' : 'Shift Rian',
+        shiftKey: safeShiftKey,
+        shiftLabel: getShiftLabelForBranch(safeShiftKey),
         assignCount: 0,
         lastClaimedBy: null,
         lastClaimedAt: null,

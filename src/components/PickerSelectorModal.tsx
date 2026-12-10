@@ -21,14 +21,17 @@ import {
   ActivePickerItem,
   FetchActivePickersResult,
   LockedShift,
+  PickerShiftDef,
   ShiftKey,
   addExtraPickerForToday,
   clearExcludedPickers,
   fetchActivePickersWithScores,
+  getBranchShifts,
   getExcludedPickers,
   getLeastAssignedPicker,
   getLockedShift,
   getShiftLabel,
+  isShiftlessBranch,
   resetShiftClaimCounts,
   setLockedShift,
   subscribePickerUpdates,
@@ -108,7 +111,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const autoBackfilledKeysRef = useRef<Set<string>>(new Set());
   const [showAddPickerForm, setShowAddPickerForm] = useState(false);
   const [newPickerName, setNewPickerName] = useState('');
-  const [newPickerShift, setNewPickerShift] = useState<ShiftKey>('akmal');
+  const [newPickerShift, setNewPickerShift] = useState<ShiftKey>(
+    () => getBranchShifts()[0]?.key ?? 'akmal'
+  );
   const [addingPicker, setAddingPicker] = useState(false);
   const [addPickerError, setAddPickerError] = useState<string | null>(null);
   const [deletingLogKey, setDeletingLogKey] = useState<string | null>(null);
@@ -280,6 +285,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     const sAuto = toLocal(autoPickTargetRef.current);
     const d5 = toLocal(card5Ref.current);
 
+    const shiftlessNow = isShiftlessBranch();
     const lines: CalloutGeometry['lines'] = [];
     const modalLeft = mRect.left - oRect.left;
     const modalRight = mRect.right - oRect.left;
@@ -311,7 +317,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       const midY = Math.max(sy + 14, dy - 22);
       lines.push({
         id: 'search',
-        num: '02',
+        num: shiftlessNow ? '01' : '02',
         sx,
         sy,
         dx,
@@ -331,7 +337,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       const midY = dy - 34;
       lines.push({
         id: 'addpicker',
-        num: '03',
+        num: shiftlessNow ? '02' : '03',
         sx,
         sy,
         dx,
@@ -349,7 +355,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       const midY = Math.max(sy + 14, dy - 16);
       lines.push({
         id: 'exclude',
-        num: '04',
+        num: shiftlessNow ? '03' : '04',
         sx,
         sy,
         dx,
@@ -368,7 +374,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       const midY = dy - 26;
       lines.push({
         id: 'autopick',
-        num: '05',
+        num: shiftlessNow ? '04' : '05',
         sx,
         sy,
         dx,
@@ -469,23 +475,18 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     return list.filter((p) => p.staffName.includes(q));
   }, [data, search]);
 
-  const akmalAll = useMemo(
-    () => (data?.pickers ?? []).filter((p) => p.shiftKey === 'akmal'),
-    [data]
-  );
-  const rianAll = useMemo(
-    () => (data?.pickers ?? []).filter((p) => p.shiftKey === 'rian'),
-    [data]
-  );
-
-  const akmalFiltered = useMemo(
-    () => filtered.filter((p) => p.shiftKey === 'akmal'),
-    [filtered]
-  );
-  const rianFiltered = useMemo(
-    () => filtered.filter((p) => p.shiftKey === 'rian'),
-    [filtered]
-  );
+  const shifts = useMemo<PickerShiftDef[]>(() => getBranchShifts(), [data?.branchKey]);
+  const shiftless = useMemo(() => isShiftlessBranch(), [data?.branchKey]);
+  const shiftBuckets = useMemo(() => {
+    const map = new Map<string, { all: ActivePickerItem[]; filtered: ActivePickerItem[] }>();
+    for (const s of shifts) {
+      map.set(s.key, {
+        all: (data?.pickers ?? []).filter((p) => p.shiftKey === s.key),
+        filtered: filtered.filter((p) => p.shiftKey === s.key),
+      });
+    }
+    return map;
+  }, [shifts, data, filtered]);
 
   const maxAssignCount = useMemo(() => {
     const counts = (data?.pickers ?? []).map((p) => p.assignCount);
@@ -609,23 +610,25 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     const excludedItems = filteredItems.filter((p) => combinedExcluded.has(p.staffName));
     const eligibleTotalCount = allShiftItems.filter((p) => !combinedExcluded.has(p.staffName)).length;
 
-    const isAkmal = shiftKey === 'akmal';
+    const shiftDef = shifts.find((s) => s.key === shiftKey);
+    const dotColor = shiftDef?.color ?? '#737373';
+    const isFirstColumn = shifts[0]?.key === shiftKey;
+    const hideHeader = !title;
 
     return (
       <section
-        aria-label={title}
+        aria-label={title || 'Daftar picker'}
         className={`flex flex-col min-h-0 min-w-0 ${
-          isAkmal ? '' : 'border-t md:border-t-0 md:border-l border-[#e1e4e9] dark:border-[#262b33]'
+          isFirstColumn ? '' : 'border-t md:border-t-0 md:border-l border-[#e1e4e9] dark:border-[#262b33]'
         } ${isDimmedByOtherLock ? 'opacity-65 hover:opacity-100' : ''}`}
       >
         {/* Column header tenang (Warm Cream / Graphite) */}
-        <div className="px-6 py-3 bg-[#EFECE6]/70 dark:bg-[#141415] border-b border-[#E5E0D8] dark:border-white/[0.08] flex items-center justify-between gap-2.5 shrink-0">
+        <div className={`px-6 py-3 bg-[#EFECE6]/70 dark:bg-[#141415] border-b border-[#E5E0D8] dark:border-white/[0.08] flex items-center justify-between gap-2.5 shrink-0 ${hideHeader ? 'hidden' : ''}`}>
           <div className="flex items-center gap-2 min-w-0">
             <span
               aria-hidden="true"
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                isAkmal ? 'bg-[#EA580C] dark:bg-[#F97316]' : 'bg-[#737373] dark:bg-[#a1a1a6]'
-              }`}
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: dotColor }}
             />
             <h4 className="text-sm font-semibold text-[#171717] dark:text-[#ededed] truncate">
               {title}
@@ -704,7 +707,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                       recommended?.shiftKey === picker.shiftKey &&
                       recommended?.staffName === picker.staffName;
                     const isZero = picker.assignCount === 0;
-                    const attachExcludeTutorialRef = shiftKey === 'akmal' && idx === 0;
+                    const attachExcludeTutorialRef = isFirstColumn && idx === 0;
                     const rowKey = `${picker.shiftKey}-${picker.staffName}`;
                     const isExpanded = !isZero && expandedPickerKey === rowKey;
                     const pickerLogs = isZero ? [] : (claimLogsMap.get(rowKey) || []);
@@ -1109,7 +1112,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               onClick={() => {
                 setShowAddPickerForm((prev) => !prev);
                 setAddPickerError(null);
-                if (activeLockedShift === 'akmal' || activeLockedShift === 'rian') {
+                if (activeLockedShift && activeLockedShift !== 'all') {
                   setNewPickerShift(activeLockedShift);
                 }
               }}
@@ -1159,58 +1162,54 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
         {/* Single Unified Toolbar */}
         <div className="flex flex-wrap items-center gap-3.5 px-6 pb-4 bg-white dark:bg-[#1B1B1D] shrink-0">
-          <span className="text-[13px] text-[#737373] dark:text-[#85858b]">
-            Shift PC ini
-          </span>
-          <div
-            ref={shiftTargetRef}
-            className="inline-flex items-center gap-1 border border-[#E5E0D8] dark:border-white/[0.1] rounded-[8px] p-0.5 bg-[#F7F5F0] dark:bg-[#141415]"
-          >
-            <button
-              type="button"
-              onClick={() => handleSetLockedShift(null)}
-              className={`h-7 px-3 rounded-[6px] text-[13px] transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
-                !activeLockedShift
-                  ? 'bg-white dark:bg-[#232325] text-[#171717] dark:text-[#ededed] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
-              }`}
-            >
-              Belum dikunci
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetLockedShift('akmal')}
-              className={`h-7 px-3 rounded-[6px] text-[13px] tabular-nums transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
-                activeLockedShift === 'akmal'
-                  ? 'bg-white dark:bg-[#232325] text-[#EA580C] dark:text-[#FB923C] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
-              }`}
-            >
-              Akmal {akmalAll.length}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetLockedShift('rian')}
-              className={`h-7 px-3 rounded-[6px] text-[13px] tabular-nums transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
-                activeLockedShift === 'rian'
-                  ? 'bg-white dark:bg-[#232325] text-[#EA580C] dark:text-[#FB923C] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
-              }`}
-            >
-              Rian {rianAll.length}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetLockedShift('all')}
-              className={`h-7 px-3 rounded-[6px] text-[13px] font-medium transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
-                activeLockedShift === 'all'
-                  ? 'bg-[#EA580C] dark:bg-[#F97316] text-white shadow-sm'
-                  : 'bg-[#FFF7ED] dark:bg-[#EA580C]/15 text-[#C2410C] dark:text-[#FB923C] hover:bg-[#FFEDD5] dark:hover:bg-[#EA580C]/25'
-              }`}
-            >
-              Gabungan
-            </button>
-          </div>
+          {!shiftless && (
+            <>
+              <span className="text-[13px] text-[#737373] dark:text-[#85858b]">
+                Shift PC ini
+              </span>
+              <div
+                ref={shiftTargetRef}
+                className="inline-flex items-center gap-1 border border-[#E5E0D8] dark:border-white/[0.1] rounded-[8px] p-0.5 bg-[#F7F5F0] dark:bg-[#141415]"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSetLockedShift(null)}
+                  className={`h-7 px-3 rounded-[6px] text-[13px] transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
+                    !activeLockedShift
+                      ? 'bg-white dark:bg-[#232325] text-[#171717] dark:text-[#ededed] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                      : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
+                  }`}
+                >
+                  Belum dikunci
+                </button>
+                {shifts.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => handleSetLockedShift(s.key)}
+                    className={`h-7 px-3 rounded-[6px] text-[13px] tabular-nums transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
+                      activeLockedShift === s.key
+                        ? 'bg-white dark:bg-[#232325] text-[#EA580C] dark:text-[#FB923C] font-medium shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                        : 'text-[#525252] dark:text-[#a1a1a6] hover:text-[#171717]'
+                    }`}
+                  >
+                    {s.label.replace(/^Shift\s+/i, '')} {shiftBuckets.get(s.key)?.all.length ?? 0}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => handleSetLockedShift('all')}
+                  className={`h-7 px-3 rounded-[6px] text-[13px] font-medium transition-[background-color,color,transform] duration-100 active:scale-[0.97] cursor-pointer outline-none focus:outline-none ${
+                    activeLockedShift === 'all'
+                      ? 'bg-[#EA580C] dark:bg-[#F97316] text-white shadow-sm'
+                      : 'bg-[#FFF7ED] dark:bg-[#EA580C]/15 text-[#C2410C] dark:text-[#FB923C] hover:bg-[#FFEDD5] dark:hover:bg-[#EA580C]/25'
+                  }`}
+                >
+                  Gabungan
+                </button>
+              </div>
+            </>
+          )}
 
           <div ref={searchTargetRef} className="relative flex-1 min-w-[200px]">
             <Search
@@ -1305,30 +1304,24 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               style={{ textTransform: 'uppercase' }}
               className="flex-1 min-w-[220px] h-[34px] px-3 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[13px] font-medium text-[#14171c] dark:text-[#eceef1] placeholder:text-[#7a828e] placeholder:font-normal outline-none focus:border-[#1f4fd8]"
             />
-            <div className="inline-flex border border-[#cfd4db] dark:border-[#343a44] rounded-[6px] p-0.5 bg-[#f5f6f8] dark:bg-[#101317]">
-              <button
-                type="button"
-                onClick={() => setNewPickerShift('akmal')}
-                className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
-                  newPickerShift === 'akmal'
-                    ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db]'
-                    : 'text-[#4a515c] dark:text-[#a6adb8]'
-                }`}
-              >
-                Shift Akmal
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewPickerShift('rian')}
-                className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
-                  newPickerShift === 'rian'
-                    ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db]'
-                    : 'text-[#4a515c] dark:text-[#a6adb8]'
-                }`}
-              >
-                Shift Rian
-              </button>
-            </div>
+            {!shiftless && (
+              <div className="inline-flex border border-[#cfd4db] dark:border-[#343a44] rounded-[6px] p-0.5 bg-[#f5f6f8] dark:bg-[#101317]">
+                {shifts.map((s) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => setNewPickerShift(s.key)}
+                    className={`h-7 px-3 rounded-[4px] text-[13px] transition-colors cursor-pointer ${
+                      newPickerShift === s.key
+                        ? 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] font-medium shadow-[0_0_0_1px_#cfd4db]'
+                        : 'text-[#4a515c] dark:text-[#a6adb8]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="submit"
               disabled={addingPicker || !newPickerName.trim()}
@@ -1373,13 +1366,17 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           </div>
         )}
 
-        {/* Dua Kolom Shift */}
+        {/* Kolom Shift (dinamis per cabang) */}
         <div
           ref={columnsFallbackRef}
-          className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 border-t border-[#e1e4e9] dark:border-[#262b33] overflow-y-auto md:overflow-hidden"
+          className={`flex-1 min-h-0 grid grid-cols-1 border-t border-[#e1e4e9] dark:border-[#262b33] overflow-y-auto md:overflow-hidden ${
+            shiftless ? '' : 'md:grid-cols-2'
+          }`}
         >
-          {renderShiftColumn('akmal', 'Shift Akmal', akmalFiltered, akmalAll)}
-          {renderShiftColumn('rian', 'Shift Rian', rianFiltered, rianAll)}
+          {shifts.map((s) => {
+            const bucket = shiftBuckets.get(s.key);
+            return renderShiftColumn(s.key, s.label, bucket?.filtered ?? [], bucket?.all ?? []);
+          })}
         </div>
 
         {/* Layer Panduan / Tutorial Full-Layar (dipertahankan dari versi sebelumnya) */}
@@ -1457,22 +1454,24 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             )}
 
             <div className="relative z-10 w-full max-w-[1440px] mx-auto px-4 sm:px-8 pb-4 sm:pb-6 flex flex-col gap-3 mt-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div
-                  ref={card1Ref}
-                  className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] p-4 flex flex-col gap-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
-                >
-                  <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
-                    <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
-                      01
-                    </span>
-                    <Lock className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
-                    <span className="text-xs font-medium">Kunci shift PC ini</span>
+              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${shiftless ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
+                {!shiftless && (
+                  <div
+                    ref={card1Ref}
+                    className="rounded-xl border border-[#171717]/12 dark:border-white/15 bg-white dark:bg-[#19191b] p-4 flex flex-col gap-2 shadow-[0_12px_32px_rgba(0,0,0,0.28)]"
+                  >
+                    <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
+                      <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
+                        01
+                      </span>
+                      <Lock className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
+                      <span className="text-xs font-medium">Kunci shift PC ini</span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
+                      Pilih dan kunci shift yang ditangani komputer ini lebih dulu agar nama picker terisi otomatis merata. Tersimpan khusus PC ini dan reset tiap ganti hari WIB
+                    </p>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
-                    Pilih dan kunci shift yang ditangani komputer ini lebih dulu agar nama picker terisi otomatis merata. Tersimpan khusus PC ini dan reset tiap ganti hari WIB
-                  </p>
-                </div>
+                )}
 
                 <div
                   ref={card2Ref}
@@ -1480,13 +1479,15 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 >
                   <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
                     <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
-                      02
+                      {shiftless ? '01' : '02'}
                     </span>
                     <Search className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Pencarian cepat</span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#525252] dark:text-[#a1a1a6]">
-                    Ketik nama picker untuk menyaring kedua shift, lalu klik ikon silang untuk menghapus pencarian. Kolom cari selalu kembali kosong saat modal ditutup
+                    {shiftless
+                      ? 'Ketik nama picker untuk menyaring daftar, lalu klik ikon silang untuk menghapus pencarian. Kolom cari selalu kembali kosong saat modal ditutup'
+                      : 'Ketik nama picker untuk menyaring kedua shift, lalu klik ikon silang untuk menghapus pencarian. Kolom cari selalu kembali kosong saat modal ditutup'}
                   </p>
                 </div>
 
@@ -1496,7 +1497,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 >
                   <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
                     <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
-                      03
+                      {shiftless ? '02' : '03'}
                     </span>
                     <UserPlus className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Tambah picker harian</span>
@@ -1512,7 +1513,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 >
                   <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
                     <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
-                      04
+                      {shiftless ? '03' : '04'}
                     </span>
                     <UserX className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Kecualikan staf hari ini</span>
@@ -1528,7 +1529,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 >
                   <div className="flex items-center gap-2 text-[#171717] dark:text-[#ededed]">
                     <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium text-white bg-[#171717] dark:text-[#141415] dark:bg-[#ededed] px-1.5 py-0.5 rounded tabular-nums">
-                      05
+                      {shiftless ? '04' : '05'}
                     </span>
                     <UserCheck className="w-4 h-4 text-[#525252] dark:text-[#a1a1a6]" strokeWidth={1.5} />
                     <span className="text-xs font-medium">Pilih otomatis &amp; rincian</span>

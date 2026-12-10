@@ -2,6 +2,7 @@ import { supabase } from '../supabaseClient';
 import { vpsScheduleSupabase } from '../vpsScheduleClient';
 import {
   ActivePickerItem,
+  getBranchShifts,
   getPickerBranchScope,
   getPickerBranchScopeByLogKey,
   getTodayJakartaInfo,
@@ -197,7 +198,7 @@ export async function clearPickerClaimLogs(
   const targetDate = workDate || getTodayJakartaInfo().workDate;
   let prefix = `${getPickerLogKeyPrefix()}${targetDate}:`;
 
-  if (shiftKey === 'akmal' || shiftKey === 'rian') {
+  if (shiftKey && shiftKey !== 'all') {
     prefix += `${shiftKey}:`;
     if (staffName) {
       prefix += `${staffName.trim().toUpperCase()}:`;
@@ -502,7 +503,7 @@ export async function backfillPickerLogsFromR2History(params: {
               }
               if (batchKey) seenBatchKeys.add(batchKey);
 
-              const shiftKey = pickerShiftMap.get(detectedName) || 'akmal';
+              const shiftKey = pickerShiftMap.get(detectedName) || getBranchShifts()[0]?.key || 'akmal';
               const claimSeq = allocateNextSeq(shiftKey, detectedName);
               await recordPickerClaimLog({
                 workDate,
