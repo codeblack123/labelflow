@@ -91,6 +91,7 @@ interface ProcessStats {
     unmatched_excel_count: number;
     unmatched_pdf_count: number;
     matched_with_awb?: { id_pesanan: string, awb: string }[];
+    pdf_filenames?: string[];
 }
 
 interface ProSessionItem {
@@ -6311,7 +6312,44 @@ const App: React.FC = () => {
                         {/* Results */}
                         {testProcessStats && (
                             <section className="bg-white border border-[#171717]/10 rounded-xl p-6 space-y-5">
-                                <h3 className="text-[15px] font-semibold text-[#171717]">Hasil perbandingan</h3>
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <h3 className="text-[15px] font-semibold text-[#171717]">Hasil perbandingan</h3>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        {/* Salin PDF */}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const pdfNames = (testProcessStats.pdf_filenames && testProcessStats.pdf_filenames.length > 0)
+                                                    ? testProcessStats.pdf_filenames
+                                                    : testPdfFiles.map(f => f.name);
+                                                if (!pdfNames || pdfNames.length === 0) {
+                                                    showToast('⚠️ Tidak ada file PDF pada proses ini');
+                                                    return;
+                                                }
+                                                navigator.clipboard.writeText(pdfNames.join('\n'));
+                                                showToast(`✓ ${pdfNames.length} nama file PDF berhasil disalin`);
+                                            }}
+                                            title="Salin semua nama file PDF di proses ini"
+                                            className="h-8 px-2.5 bg-white hover:bg-[#FFF1F2] text-[#BE123C] rounded-lg text-[12px] font-medium transition-colors duration-150 border border-[#E11D48]/25 inline-flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                            <LucideFileText size={14} strokeWidth={1.5} aria-hidden="true" />
+                                            <span>Salin PDF</span>
+                                        </button>
+
+                                        {/* Resi */}
+                                        {(testProcessStats.matched_count > 0 || (testProcessStats.matched_with_awb && testProcessStats.matched_with_awb.length > 0)) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMatchedModalTest(true)}
+                                                title="Lihat & salin data resi/pesanan"
+                                                className="h-8 px-2.5 bg-white hover:bg-[#F4F4F5] text-[#171717] rounded-lg text-[12px] font-medium transition-colors duration-150 border border-[#171717]/15 inline-flex items-center gap-1.5 cursor-pointer font-['IBM_Plex_Mono',monospace] tabular-nums"
+                                            >
+                                                <ClipboardList size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>Resi ({testProcessStats.matched_with_awb?.length ?? testProcessStats.matched_count})</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
 
                                 {/* Stats Grid */}
                                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -6489,11 +6527,12 @@ const App: React.FC = () => {
                                                             try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
-                                                        const awb = isObj ? parsed.awb : parsed;
                                                         const id_pesanan = isObj ? parsed.id_pesanan : '-';
                                                         const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                             ? (parsed.pdf_name || parsed.pdf_filename)
                                                             : pdfDefaultName;
+                                                        const rawAwb = isObj ? parsed.awb : parsed;
+                                                        const awb = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? id_pesanan : rawAwb;
                                                         return `${id_pesanan}\t${awb}\t${pdfName}`;
                                                     }).join('\n') || '';
                                                     navigator.clipboard.writeText(text);
@@ -6546,11 +6585,12 @@ const App: React.FC = () => {
                                                         try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
-                                                    const awbStr = isObj ? parsed.awb : parsed;
                                                     const idPesanan = isObj ? parsed.id_pesanan : '-';
                                                     const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
                                                         : ((testProcessStats.pdf_filenames && testProcessStats.pdf_filenames.length > 0) ? testProcessStats.pdf_filenames.join(', ') : (testPdfFiles.length > 0 ? testPdfFiles.map(f => f.name).join(', ') : '-'));
+                                                    const rawAwb = isObj ? parsed.awb : parsed;
+                                                    const awbStr = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? idPesanan : rawAwb;
                                                     return (
                                                         <tr key={idx} className="bg-white hover:bg-[#FAFAFA] transition-colors duration-150">
                                                             <td className="p-3 font-['IBM_Plex_Mono',monospace] text-[12px] text-[#171717] font-medium tabular-nums">{idPesanan}</td>
@@ -6846,11 +6886,12 @@ const App: React.FC = () => {
                                                                 try { parsed = JSON.parse(item); } catch (e) { }
                                                             }
                                                             const isObj = typeof parsed === 'object' && parsed !== null;
-                                                            const awb = isObj ? parsed.awb : parsed;
                                                             const id_pesanan = isObj ? parsed.id_pesanan : '-';
                                                             const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                                 ? (parsed.pdf_name || parsed.pdf_filename)
                                                                 : pdfDefaultName;
+                                                            const rawAwb = isObj ? parsed.awb : parsed;
+                                                            const awb = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? id_pesanan : rawAwb;
                                                             return `${id_pesanan}\t${awb}\t${pdfName}`;
                                                         }).join('\n') || '';
                                                         navigator.clipboard.writeText(text);
@@ -6909,11 +6950,12 @@ const App: React.FC = () => {
                                             <div className="space-y-1">
                                                 {processStats2.matched_with_awb.map((item, i) => {
                                                     const isObj = typeof item === 'object' && item !== null;
-                                                    const awb = isObj ? item.awb : item;
                                                     const id_pesanan = isObj ? item.id_pesanan : '-';
                                                     const pdfName = (isObj && ((item as any).pdf_name || (item as any).pdf_filename))
                                                         ? ((item as any).pdf_name || (item as any).pdf_filename)
                                                         : ((processStats2.pdf_filenames && processStats2.pdf_filenames.length > 0) ? processStats2.pdf_filenames.join(', ') : (pdfFiles2.length > 0 ? pdfFiles2.map(f => f.name).join(', ') : '-'));
+                                                    const rawAwb = (isObj ? (item as any).awb : item) as string;
+                                                    const awb = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? id_pesanan : rawAwb;
                                                     return (
                                                         <div key={i} className="grid grid-cols-3 gap-4 p-3 bg-white rounded-xl border border-gray-100 hover:border-emerald-200 hover:shadow-sm transition-all text-sm font-mono">
                                                             <div className="text-gray-600 truncate">{awb || '-'}</div>
@@ -7871,7 +7913,44 @@ const App: React.FC = () => {
                         {/* Bulk Stats */}
                         {bulkStats && (
                             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-                                <h4 className="font-semibold text-gray-900 mb-4">Hasil Batch #{bulkProcessedCount}</h4>
+                                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                    <h4 className="font-semibold text-gray-900">Hasil Batch #{bulkProcessedCount}</h4>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        {/* Salin PDF */}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const pdfNames = (bulkStats.pdf_filenames && bulkStats.pdf_filenames.length > 0)
+                                                    ? bulkStats.pdf_filenames
+                                                    : bulkPdfFiles.map(f => f.name);
+                                                if (!pdfNames || pdfNames.length === 0) {
+                                                    showToast('⚠️ Tidak ada file PDF pada proses ini');
+                                                    return;
+                                                }
+                                                navigator.clipboard.writeText(pdfNames.join('\n'));
+                                                showToast(`✓ ${pdfNames.length} nama file PDF berhasil disalin`);
+                                            }}
+                                            title="Salin semua nama file PDF di proses ini"
+                                            className="h-8 px-2.5 bg-white hover:bg-[#FFF1F2] text-[#BE123C] rounded-lg text-[12px] font-medium transition-colors duration-150 border border-[#E11D48]/25 inline-flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                            <LucideFileText size={14} strokeWidth={1.5} aria-hidden="true" />
+                                            <span>Salin PDF</span>
+                                        </button>
+
+                                        {/* Resi */}
+                                        {(bulkStats.matched_count > 0 || (bulkStats.matched_with_awb && bulkStats.matched_with_awb.length > 0)) && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowMatchedModalBulk(true)}
+                                                title="Lihat & salin data resi/pesanan"
+                                                className="h-8 px-2.5 bg-white hover:bg-[#F4F4F5] text-[#171717] rounded-lg text-[12px] font-medium transition-colors duration-150 border border-[#171717]/15 inline-flex items-center gap-1.5 cursor-pointer font-['IBM_Plex_Mono',monospace] tabular-nums"
+                                            >
+                                                <ClipboardList size={14} strokeWidth={1.5} aria-hidden="true" />
+                                                <span>Resi ({bulkStats.matched_with_awb?.length ?? bulkStats.matched_count})</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
                                 <div className="grid grid-cols-3 gap-4 text-center">
                                     <div className="bg-green-50 rounded-xl p-4"><p className="text-3xl font-bold text-green-600">{bulkStats.matched_count}</p><p className="text-sm text-gray-600 mt-1">Matched</p></div>
                                     <div className="bg-yellow-50 rounded-xl p-4"><p className="text-3xl font-bold text-yellow-600">{bulkStats.unmatched_excel_count}</p><p className="text-sm text-gray-600 mt-1">Excel Only</p></div>
@@ -7986,11 +8065,12 @@ const App: React.FC = () => {
                                                             try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
-                                                        const awb = isObj ? parsed.awb : parsed;
                                                         const id_pesanan = isObj ? parsed.id_pesanan : '-';
                                                         const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                             ? (parsed.pdf_name || parsed.pdf_filename)
                                                             : pdfDefaultName;
+                                                        const rawAwb = isObj ? parsed.awb : parsed;
+                                                        const awb = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? id_pesanan : rawAwb;
                                                         return `${id_pesanan}\t${awb}\t${pdfName}`;
                                                     }).join('\n') || '';
                                                     navigator.clipboard.writeText(text);
@@ -8043,11 +8123,12 @@ const App: React.FC = () => {
                                                         try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
-                                                    const awbStr = isObj ? parsed.awb : parsed;
                                                     const idPesanan = isObj ? parsed.id_pesanan : '-';
                                                     const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
                                                         : ((bulkStats.pdf_filenames && bulkStats.pdf_filenames.length > 0) ? bulkStats.pdf_filenames.join(', ') : (bulkPdfFiles.length > 0 ? bulkPdfFiles.map(f => f.name).join(', ') : '-'));
+                                                    const rawAwb = isObj ? parsed.awb : parsed;
+                                                    const awbStr = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? idPesanan : rawAwb;
                                                     return (
                                                         <tr key={idx} className="bg-white hover:bg-emerald-50 transition-colors">
                                                             <td className="p-3 font-mono text-sm text-gray-700 font-semibold border-l border-gray-100">{idPesanan}</td>
@@ -8530,11 +8611,12 @@ const App: React.FC = () => {
                                                             try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
-                                                        const awb = isObj ? parsed.awb : parsed;
                                                         const id_pesanan = isObj ? parsed.id_pesanan : '-';
                                                         const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                             ? (parsed.pdf_name || parsed.pdf_filename)
                                                             : pdfDefaultName;
+                                                        const rawAwb = isObj ? parsed.awb : parsed;
+                                                        const awb = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? id_pesanan : rawAwb;
                                                         return `${id_pesanan}\t${awb}\t${pdfName}`;
                                                     }).join('\n') || '';
                                                     navigator.clipboard.writeText(text);
@@ -8587,11 +8669,12 @@ const App: React.FC = () => {
                                                         try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
-                                                    const awbStr = isObj ? parsed.awb : parsed;
                                                     const idPesanan = isObj ? parsed.id_pesanan : '-';
                                                     const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
                                                         : ((bulkTestStats.pdf_filenames && bulkTestStats.pdf_filenames.length > 0) ? bulkTestStats.pdf_filenames.join(', ') : (bulkTestPdfFiles.length > 0 ? bulkTestPdfFiles.map(f => f.name).join(', ') : '-'));
+                                                    const rawAwb = isObj ? parsed.awb : parsed;
+                                                    const awbStr = (!rawAwb && String(pdfName).toUpperCase().includes('OJOL')) ? idPesanan : rawAwb;
                                                     return (
                                                         <tr key={idx} className="hover:bg-[#FAFAFA] transition-colors duration-150">
                                                             <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#171717] font-medium tabular-nums">{idPesanan}</td>

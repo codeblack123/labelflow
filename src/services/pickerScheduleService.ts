@@ -757,12 +757,41 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
     claimsTableReady = false;
   } else if (claimRows) {
     for (const row of claimRows) {
-      const key = `${String(row.shift_key).toLowerCase()}::${String(row.staff_name).trim().toUpperCase()}`;
-      claimMap.set(key, {
-        assignCount: Number(row.assign_count ?? 0),
-        lastClaimedBy: row.last_claimed_by ?? null,
-        lastClaimedAt: row.last_claimed_at ?? null,
-      });
+      const rawName = String(row.staff_name ?? '').trim().toUpperCase();
+      if (!rawName) continue;
+      // Baris lama bisa masih menyimpan shift_key usang ('akmal'/'rian').
+      // Pakai coerceShiftKey agar tetap cocok dengan picker yang sudah dinormalkan.
+      const shiftKey = coerceShiftKey(row.shift_key as string | null | undefined);
+      const nextCount = Number(row.assign_count ?? 0);
+      const nextAt = row.last_claimed_at ?? null;
+      const nextBy = row.last_claimed_by ?? null;
+      // Sebagian baris lama menyimpan gabungan nama ("GITA, MILA") untuk satu
+      // klaim batch. Jadwal menyimpan nama per orang, jadi pecah dan beri tiap
+      // orang skor yang sama agar join tetap ketemu.
+      const names = rawName
+        .split(/[,;/|]+/)
+        .map((n) => n.trim())
+        .filter(Boolean);
+      for (const staffName of names.length > 0 ? names : [rawName]) {
+        const key = `${shiftKey}::${staffName}`;
+        const prev = claimMap.get(key);
+        if (!prev) {
+          claimMap.set(key, {
+            assignCount: nextCount,
+            lastClaimedBy: nextBy,
+            lastClaimedAt: nextAt,
+          });
+        } else {
+          // Beberapa baris lama bisa memetakan ke bucket yang sama → gabungkan.
+          const prevAt = prev.lastClaimedAt ? Date.parse(prev.lastClaimedAt) : 0;
+          const nextAtMs = nextAt ? Date.parse(nextAt) : 0;
+          claimMap.set(key, {
+            assignCount: prev.assignCount + nextCount,
+            lastClaimedBy: nextAtMs >= prevAt ? (nextBy ?? prev.lastClaimedBy) : prev.lastClaimedBy,
+            lastClaimedAt: nextAtMs >= prevAt ? nextAt : prev.lastClaimedAt,
+          });
+        }
+      }
     }
   }
 
