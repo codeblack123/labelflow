@@ -647,20 +647,15 @@ const WEEKDAY_MAP: Record<string, { col: DayColumnKey; label: string }> = {
   Sun: { col: 'minggu', label: 'Minggu' },
 };
 
-export function getTodayJakartaInfo(): TodayJakartaInfo {
-  const now = new Date();
-  const workDate = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jakarta',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-
+function buildJakartaInfo(workDate: string): TodayJakartaInfo {
   const monthKey = workDate.slice(0, 7);
-  const shortWeekday = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Jakarta',
-    weekday: 'short',
-  }).format(now);
+  const parsed = new Date(`${workDate}T00:00:00Z`);
+  const shortWeekday = Number.isNaN(parsed.getTime())
+    ? 'Mon'
+    : new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Jakarta',
+        weekday: 'short',
+      }).format(parsed);
 
   const mapped = WEEKDAY_MAP[shortWeekday] ?? { col: 'senin' as DayColumnKey, label: 'Senin' };
   return {
@@ -669,6 +664,23 @@ export function getTodayJakartaInfo(): TodayJakartaInfo {
     dayCol: mapped.col,
     dayLabel: mapped.label,
   };
+}
+
+export function getJakartaInfoForDate(dateStr: string): TodayJakartaInfo {
+  const clean = String(dateStr ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return getTodayJakartaInfo();
+  return buildJakartaInfo(clean);
+}
+
+export function getTodayJakartaInfo(): TodayJakartaInfo {
+  const now = new Date();
+  const workDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  return buildJakartaInfo(workDate);
 }
 
 export function getPcIdentifier(customLabel?: string | null): string {
@@ -687,8 +699,8 @@ export function getPcIdentifier(customLabel?: string | null): string {
   return cleanCustom ? `${cleanCustom} (${pcId})` : pcId;
 }
 
-export async function fetchActivePickersWithScores(): Promise<FetchActivePickersResult> {
-  const today = getTodayJakartaInfo();
+export async function fetchActivePickersWithScores(workDate?: string): Promise<FetchActivePickersResult> {
+  const today = workDate ? getJakartaInfoForDate(workDate) : getTodayJakartaInfo();
   const scope = getPickerBranchScope();
 
   const loadScheduleRows = async (withPickerTabFilter: boolean) => {
@@ -917,9 +929,10 @@ export async function fetchActivePickersWithScores(): Promise<FetchActivePickers
 export function getLeastAssignedPicker(
   pickers: ActivePickerItem[],
   excludeNames?: Set<string>,
-  shiftFilter?: LockedShift
+  shiftFilter?: LockedShift,
+  workDate?: string
 ): ActivePickerItem | null {
-  const persistedExcluded = getExcludedPickers();
+  const persistedExcluded = getExcludedPickers(workDate);
   const scoped = filterPickersByShift(pickers, shiftFilter);
   const sorted = [...scoped].sort((a, b) => {
     if (a.assignCount !== b.assignCount) return a.assignCount - b.assignCount;
@@ -972,9 +985,10 @@ export async function claimPickerSlot(
   shiftKey: ShiftKey,
   staffName: string,
   expectedCount: number,
-  claimedBy?: string | null
+  claimedBy?: string | null,
+  workDate?: string
 ): Promise<ClaimPickerResult> {
-  const today = getTodayJakartaInfo();
+  const today = workDate ? getJakartaInfoForDate(workDate) : getTodayJakartaInfo();
   const scope = getPickerBranchScope();
   const cleanName = staffName.trim().toUpperCase();
   const pcLabel = getPcIdentifier(claimedBy);
@@ -1032,13 +1046,14 @@ export async function claimPickerSlot(
 export async function addExtraPickerForToday(
   shiftKey: ShiftKey,
   staffName: string,
-  addedBy?: string | null
+  addedBy?: string | null,
+  workDate?: string
 ): Promise<{ ok: boolean; picker?: ActivePickerItem; error?: string }> {
   const cleanName = staffName.trim().toUpperCase();
   if (!cleanName) {
     return { ok: false, error: 'Nama picker wajib diisi' };
   }
-  const today = getTodayJakartaInfo();
+  const today = workDate ? getJakartaInfoForDate(workDate) : getTodayJakartaInfo();
   const scope = getPickerBranchScope();
   const safeShiftKey = coerceShiftKey(shiftKey);
   const key = `${scope.extraKeyPrefix}${today.workDate}:${safeShiftKey}:${cleanName}`;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Search,
@@ -31,6 +31,7 @@ import {
   getLeastAssignedPicker,
   getLockedShift,
   getShiftLabel,
+  getTodayJakartaInfo,
   isShiftlessBranch,
   resetShiftClaimCounts,
   setLockedShift,
@@ -56,6 +57,8 @@ interface PickerSelectorModalProps {
   onLockShiftChange?: (shift: LockedShift) => void;
   userLabel?: string | null;
   user?: { username?: string; role?: string; assigned_warehouses?: string[] } | null;
+  workDate?: string;
+  onWorkDateChange?: (workDate: string) => void;
 }
 
 const TUTORIAL_SEEN_KEY = 'labelflow_picker_modal_tutorial_v1';
@@ -93,6 +96,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   onLockShiftChange,
   userLabel,
   user,
+  workDate: controlledWorkDate,
+  onWorkDateChange,
 }) => {
   const [data, setData] = useState<FetchActivePickersResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -117,7 +122,19 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const [addingPicker, setAddingPicker] = useState(false);
   const [addPickerError, setAddPickerError] = useState<string | null>(null);
   const [deletingLogKey, setDeletingLogKey] = useState<string | null>(null);
+  const [internalWorkDate, setInternalWorkDate] = useState<string>(() => getTodayJakartaInfo().workDate);
   const canCancelClaimLog = Boolean(user?.username);
+
+  const todayWibDate = getTodayJakartaInfo().workDate;
+  const workDateInputId = useId();
+  const activeWorkDate = controlledWorkDate ?? internalWorkDate;
+  const isTodayWorkDate = activeWorkDate === todayWibDate;
+  const activeWorkDateRef = useRef<string>(activeWorkDate);
+
+  const setActiveWorkDate = (next: string) => {
+    setInternalWorkDate(next);
+    if (onWorkDateChange) onWorkDateChange(next);
+  };
 
   const claimLogsMap = useMemo(() => {
     const map = new Map<string, PickerClaimLogEntry[]>();
@@ -173,10 +190,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
   const loadPickers = async (silent = false) => {
     if (!silent) setLoading(true);
+    const targetDate = activeWorkDateRef.current;
     try {
       const [res, logs] = await Promise.all([
-        fetchActivePickersWithScores(),
-        fetchPickerClaimLogsForDate(),
+        fetchActivePickersWithScores(targetDate),
+        fetchPickerClaimLogsForDate(targetDate),
       ]);
       setData(res);
       setPersistedExcluded(new Set(res.excludedNames));
@@ -200,7 +218,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     }
     setSearch('');
     setInternalLockedShift(getLockedShift());
-    setPersistedExcluded(getExcludedPickers());
+    activeWorkDateRef.current = activeWorkDate;
+    setPersistedExcluded(getExcludedPickers(activeWorkDate));
     void loadPickers(false);
     window.setTimeout(() => {
       modalBoxRef.current?.focus();
@@ -220,7 +239,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       void loadPickers(true);
     });
     const onExcludedEvent = () => {
-      setPersistedExcluded(getExcludedPickers());
+      setPersistedExcluded(getExcludedPickers(activeWorkDateRef.current));
     };
     const onWindowFocus = () => {
       void loadPickers(true);
@@ -238,6 +257,15 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       window.removeEventListener('focus', onWindowFocus);
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (activeWorkDateRef.current === activeWorkDate) return;
+    activeWorkDateRef.current = activeWorkDate;
+    if (!isOpen) return;
+    setExpandedPickerKey(null);
+    autoBackfilledKeysRef.current.clear();
+    void loadPickers(false);
+  }, [activeWorkDate, isOpen]);
 
   useEffect(() => {
     if (!expandedPickerKey) return;
@@ -494,8 +522,8 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   }, [data]);
 
   const recommended = useMemo(
-    () => getLeastAssignedPicker(data?.pickers ?? [], combinedExcluded, activeLockedShift),
-    [data, combinedExcluded, activeLockedShift]
+    () => getLeastAssignedPicker(data?.pickers ?? [], combinedExcluded, activeLockedShift, activeWorkDate),
+    [data, combinedExcluded, activeLockedShift, activeWorkDate]
   );
 
   const handleToggleExclude = async (picker: ActivePickerItem) => {
@@ -503,14 +531,14 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
       picker.staffName,
       picker.shiftKey,
       userLabel,
-      data?.today.workDate
+      activeWorkDate
     );
     setPersistedExcluded(new Set(res.all));
     await loadPickers(true);
   };
 
   const handleRestoreAllExcluded = async () => {
-    await clearExcludedPickers(data?.today.workDate);
+    await clearExcludedPickers(activeWorkDate);
     setPersistedExcluded(new Set());
     await loadPickers(true);
   };
@@ -521,7 +549,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     setBackfillProgress({ scanned: 0, total: 0, foundForTarget: 0, foundTotal: 0 });
     try {
       const res = await backfillPickerLogsFromR2History({
-        workDate: data?.today.workDate,
+        workDate: activeWorkDate,
         knownPickers: data?.pickers || [],
         targetStaffName: picker.staffName,
         targetExpectedCount: picker.assignCount,
@@ -539,7 +567,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
   const handleDeleteClaimLog = async (log: PickerClaimLogEntry, pickerNameLabel: string) => {
     const pdfLabel = log.pdfFilenames.length > 0 ? log.pdfFilenames.join(', ') : 'Resi PDF';
     const confirmed = window.confirm(
-      `Batalkan catatan batch #${log.claimSeq} (${pdfLabel}) untuk ${pickerNameLabel}?\n\nHitungan giliran hari ini akan dikurangi 1x.`
+      `Batalkan catatan batch #${log.claimSeq} (${pdfLabel}) untuk ${pickerNameLabel}?\n\nHitungan giliran pada tanggal ini akan dikurangi 1x.`
     );
     if (!confirmed) return;
     setDeletingLogKey(log.key);
@@ -565,7 +593,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     setAddingPicker(true);
     setAddPickerError(null);
     try {
-      const res = await addExtraPickerForToday(newPickerShift, clean, userLabel);
+      const res = await addExtraPickerForToday(newPickerShift, clean, userLabel, activeWorkDate);
       if (!res.ok) {
         setAddPickerError(res.error || 'Gagal menambah picker');
         return;
@@ -582,7 +610,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
     if (resettingShift) return;
     setResettingShift(targetShift);
     try {
-      const res = await resetShiftClaimCounts(targetShift, data?.today.workDate, staffName);
+      const res = await resetShiftClaimCounts(targetShift, activeWorkDate, staffName);
       if (res.ok) {
         await loadPickers(true);
         window.dispatchEvent(new CustomEvent('excludedpickerschange'));
@@ -685,7 +713,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
           <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_112px_auto] gap-3 items-center px-6 h-[32px] text-[12px] text-[#737373] dark:text-[#85858b] bg-[#FAF9F6]/95 dark:bg-[#1B1B1D]/95 backdrop-blur-sm border-b border-[#E5E0D8] dark:border-white/[0.08]">
             <span>Nama</span>
             <span>Terakhir di</span>
-            <span>Giliran hari ini</span>
+            <span>{isTodayWorkDate ? 'Giliran hari ini' : 'Giliran pada tanggal ini'}</span>
             <span className="w-[92px]" />
           </div>
           {activeItems.length === 0 && excludedItems.length === 0 ? (
@@ -794,7 +822,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                   void handleBackfillFromR2(picker, rowKey);
                                 }
                               }}
-                              title="Klik untuk melihat detail batch/custom resi hari ini"
+                              title="Klik untuk melihat detail batch/custom resi pada tanggal ini"
                               className="flex items-center gap-2 p-1 rounded-[4px] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] text-[13px] text-[#4a515c] dark:text-[#a6adb8] cursor-pointer outline-none focus:outline-none focus-visible:outline-none"
                             >
                               <span className="flex-1 h-1 rounded-full bg-[#e6e9ee] dark:bg-[#262b33] overflow-hidden">
@@ -839,7 +867,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                                 e.stopPropagation();
                                 void handleToggleExclude(picker);
                               }}
-                              title="Kecualikan secara universal hari ini (berlaku untuk semua PC admin)"
+                              title="Kecualikan secara universal pada tanggal ini (berlaku untuk semua PC admin)"
                               aria-label={`Kecualikan ${picker.staffName}`}
                               className="h-7 px-2 rounded-[4px] text-[12px] text-[#9aa2ae] dark:text-[#6e7682] opacity-70 group-hover/row:opacity-100 hover:bg-[#fdeceb] dark:hover:bg-[#341a18] hover:text-[#b42318] dark:hover:text-[#ff8a80] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer outline-none focus:outline-none"
                             >
@@ -896,7 +924,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
 
                             {pickerLogs.length === 0 ? (
                               <p className="text-[12px] text-[#7a828e] dark:text-[#79818d] py-1">
-                                Belum ada rincian file untuk {picker.assignCount}x ini. Sedang atau klik <strong>Lacak dari Arsip R2</strong> untuk mencari dari arsip PDF hari ini.
+                                Belum ada rincian file untuk {picker.assignCount}x ini. Sedang atau klik <strong>Lacak dari Arsip R2</strong> untuk mencari dari arsip PDF pada tanggal ini.
                               </p>
                             ) : (
                               <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
@@ -990,7 +1018,9 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
             <summary className="list-none [&::-webkit-details-marker]:hidden px-6 py-2.5 text-[13px] text-[#4a515c] dark:text-[#a6adb8] hover:bg-[#eceff3] dark:hover:bg-[#181c22] transition-colors duration-150 flex justify-between items-center cursor-pointer select-none">
               <span className="inline-flex items-center gap-2">
                 <UserX className="w-3.5 h-3.5 text-[#7a828e] dark:text-[#79818d]" strokeWidth={1.6} aria-hidden="true" />
-                <span className="font-medium text-[#14171c] dark:text-[#eceef1]">Dikecualikan hari ini</span>
+                <span className="font-medium text-[#14171c] dark:text-[#eceef1]">
+                  {isTodayWorkDate ? 'Dikecualikan hari ini' : 'Dikecualikan pada tanggal ini'}
+                </span>
                 <span className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] bg-white dark:bg-[#16191e] border border-[#cfd4db] dark:border-[#343a44] text-[#4a515c] dark:text-[#a6adb8] tabular-nums">
                   {excludedItems.length}
                 </span>
@@ -1022,7 +1052,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleToggleExclude(picker)}
-                      title="Aktifkan kembali untuk semua PC hari ini"
+                      title="Aktifkan kembali untuk semua PC pada tanggal ini"
                       aria-label={`Pulihkan ${picker.staffName}`}
                       className="h-7 px-2.5 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-xs font-medium text-[#14171c] dark:text-[#eceef1] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                     >
@@ -1063,7 +1093,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 id="picker-modal-title"
                 className="text-[17px] font-semibold tracking-[-0.005em] text-[#14171c] dark:text-[#eceef1]"
               >
-                Pilih picker aktif hari ini
+                Pilih picker aktif
               </h3>
               {devModeNew && (
                 <span className="text-[11px] font-['IBM_Plex_Mono',monospace] font-medium text-[#b42318] bg-[#fdeceb] border border-[#b42318]/25 px-2 py-0.5 rounded-[4px]">
@@ -1080,8 +1110,35 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 mt-2 text-[13px] text-[#7a828e] dark:text-[#79818d] tabular-nums">
-              <span>
-                {data?.today ? `${data.today.dayLabel}, ${data.today.workDate}` : 'Memuat jadwal picker'}
+              <span className="inline-flex items-center gap-2">
+                <label
+                  htmlFor={workDateInputId}
+                  className="text-[13px] text-[#4a515c] dark:text-[#a6adb8]"
+                >
+                  Tanggal operasional
+                </label>
+                <input
+                  id={workDateInputId}
+                  type="date"
+                  value={activeWorkDate}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (next) setActiveWorkDate(next);
+                  }}
+                  className="h-[30px] px-2 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] text-[13px] text-[#14171c] dark:text-[#eceef1] tabular-nums outline-none focus:border-[#1f4fd8]"
+                />
+                <span className="text-[#4a515c] dark:text-[#a6adb8]">
+                  {data?.today ? data.today.dayLabel : ''}
+                </span>
+                {!isTodayWorkDate && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveWorkDate(todayWibDate)}
+                    className="h-[30px] px-2.5 rounded-[6px] border border-[#cfd4db] dark:border-[#343a44] bg-white dark:bg-[#16191e] hover:bg-[#f5f6f8] dark:hover:bg-[#101317] text-[12px] font-medium text-[#14171c] dark:text-[#eceef1] cursor-pointer"
+                  >
+                    Kembali ke hari ini
+                  </button>
+                )}
               </span>
               <span className="text-[#cfd4db] dark:text-[#343a44]" aria-hidden="true">·</span>
               <span>
@@ -1103,6 +1160,11 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                 <span>Sinkron langsung</span>
               </span>
             </div>
+            {!isTodayWorkDate && (
+              <p className="mt-2 text-[12px] text-[#92400E] dark:text-[#fbbf24]">
+                Tanggal operasional bukan hari ini. Klaim picker akan tercatat untuk {activeWorkDate}.
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -1121,7 +1183,7 @@ export const PickerSelectorModal: React.FC<PickerSelectorModalProps> = ({
                   ? 'bg-[#14171c] dark:bg-[#eceef1] text-white dark:text-[#16191e] border-[#14171c] dark:border-[#eceef1]'
                   : 'bg-white dark:bg-[#16191e] text-[#14171c] dark:text-[#eceef1] border-[#cfd4db] dark:border-[#343a44] hover:bg-[#f5f6f8] dark:hover:bg-[#101317]'
               }`}
-              title="Tambah picker baru atau picker tuker off untuk hari ini"
+              title="Tambah picker baru atau picker tuker off untuk tanggal ini"
             >
               <UserPlus className="w-4 h-4" strokeWidth={1.6} />
               <span>Tambah picker</span>

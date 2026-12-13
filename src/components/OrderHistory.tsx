@@ -87,6 +87,16 @@ function readHistoryCache(key: string) {
     }
 }
 
+// OJOL tidak punya AWB/Resi. Pakai ID Pesanan dari baris yang sama sebagai pengganti.
+function resolveAwbResi(awb: unknown, idPesanan: unknown, pdfName: unknown): string {
+    const awbText = awb === null || awb === undefined ? '' : String(awb).trim();
+    if (awbText && awbText !== '-') return awbText;
+    const isOjol = String(pdfName ?? '').toUpperCase().includes('OJOL');
+    if (!isOjol) return awbText;
+    const fallback = idPesanan === null || idPesanan === undefined ? '' : String(idPesanan).trim();
+    return fallback === '-' ? '' : fallback;
+}
+
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
 interface OrderHistoryProps {
@@ -821,9 +831,11 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             return;
         }
         
+        const pdfHint = (selectedRecord?.pdf_filenames && selectedRecord.pdf_filenames.length > 0) ? selectedRecord.pdf_filenames.join(', ') : '-';
         const text = awbs.map(item => {
             if (typeof item === 'object' && item !== null) {
-                return item.id_pesanan ? `${item.awb}\t${item.id_pesanan}` : item.awb;
+                const resolvedAwb = resolveAwbResi(item.awb, item.id_pesanan, pdfHint);
+                return item.id_pesanan ? `${resolvedAwb}	${item.id_pesanan}` : resolvedAwb;
             }
             return `'${item}`;
         }).join('\n');
@@ -991,11 +1003,12 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                             try { parsed = JSON.parse(item); } catch(e) {}
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
-                                                        const awb = isObj ? parsed.awb : parsed;
+                                                        const rawAwb = isObj ? parsed.awb : parsed;
                                                         const id_pesanan = isObj ? parsed.id_pesanan : '-';
                                                         const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                             ? (parsed.pdf_name || parsed.pdf_filename)
                                                             : pdfDefaultName;
+                                                        const awb = resolveAwbResi(rawAwb, id_pesanan, pdfName);
                                                         return `${id_pesanan}\t${awb}\t${pdfName}`;
                                                     }).join('\n') || '';
                                                     navigator.clipboard.writeText(text);
@@ -1071,11 +1084,11 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                         try { parsed = JSON.parse(item); } catch(e) {}
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
-                                                    const awbStr = isObj ? parsed.awb : parsed;
                                                     const idPesanan = isObj ? parsed.id_pesanan : '-';
                                                     const pdfName = (isObj && (parsed.pdf_name || parsed.pdf_filename))
                                                         ? (parsed.pdf_name || parsed.pdf_filename)
                                                         : ((selectedRecord.pdf_filenames && selectedRecord.pdf_filenames.length > 0) ? selectedRecord.pdf_filenames.join(', ') : '-');
+                                                    const awbStr = resolveAwbResi(isObj ? parsed.awb : parsed, idPesanan, pdfName);
                                                     return (
                                                         <tr key={idx} className="hover:bg-[#FAFAFA] transition-colors duration-150">
                                                             <td className="py-2.5 px-3 font-['IBM_Plex_Mono',monospace] text-[#171717] font-medium tabular-nums">{idPesanan}</td>
@@ -1321,8 +1334,8 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                         )}
                                         {list.map((item: any, idx: number) => {
                                             const isObj = typeof item === 'object' && item !== null;
-                                            const awbStr = isObj ? item.awb : item;
                                             const idPesanan = isObj ? item.id_pesanan : null;
+                                            const awbStr = resolveAwbResi(isObj ? item.awb : item, idPesanan, selectedRecord.pdf_filenames?.join(', '));
 
                                             return (
                                                 <div key={idx} className="grid grid-cols-2 gap-4 text-[12px] py-2 px-4 font-['IBM_Plex_Mono',monospace] text-[#525252] hover:bg-[#FAFAFA] transition-colors duration-150 tabular-nums">

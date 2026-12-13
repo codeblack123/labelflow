@@ -22,7 +22,7 @@ import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLoca
 import { archiveBatchToR2, loginR2Session, clearR2Session, deleteR2Batch } from './utils/r2Storage';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
-import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertCircle, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users, Lock, Pencil, Info } from 'lucide-react';
+import { Activity, Building2, Menu, X as LucideX, User as LucideUser, Settings as LucideSettings, LayoutGrid, FileSpreadsheet, FileText as LucideFileText, BookOpen, Layers, ClipboardList, Copy as LucideCopy, RotateCcw, AlertCircle, AlertTriangle, Check as LucideCheck, CheckCircle2 as LucideCheckCircle2, ArrowRight, Sun, Moon, Users, Lock, Pencil, Info, CalendarDays } from 'lucide-react';
 import ProfilMenu from './components/ProfilMenu';
 import Profil from './components/Profil';
 import Settings from './components/Settings';
@@ -161,6 +161,7 @@ const App: React.FC = () => {
     const [pickerName, setPickerName] = useState('');
     const [selectedPickerMeta, setSelectedPickerMeta] = useState<ActivePickerItem | null>(null);
     const [isPickerModalOpen, setIsPickerModalOpen] = useState(false);
+    const [pickerWorkDate, setPickerWorkDate] = useState<string>(() => getTodayJakartaInfo().workDate);
     const [lockedShift, setLockedShiftState] = useState<LockedShift>(() => getLockedShift());
     const [pickerAccessConfig, setPickerAccessConfig] = useState<PickerAccessConfig>(() =>
         getCachedPickerAccessConfig()
@@ -170,8 +171,13 @@ const App: React.FC = () => {
     const manualOverrideForBatchRef = useRef<boolean>(false);
     const lastClaimLogEntryRef = useRef<PickerClaimLogEntry | null>(null);
     const activeWibDateRef = useRef<string>(getTodayJakartaInfo().workDate);
+    const pickerWorkDateRef = useRef<string>(pickerWorkDate);
     const pickerInputRef = useRef<HTMLInputElement | null>(null);
     const pickerFieldId = useId();
+
+    useEffect(() => {
+        pickerWorkDateRef.current = pickerWorkDate;
+    }, [pickerWorkDate]);
     // Menu state with persistence
     const [activeMenu, setActiveMenu] = useState<'upload' | 'upload2' | 'history' | 'dashboard' | 'bulkUpload' | 'bulkUploadPro' | 'bulkUploadTest' | 'bulkUploadTes' | 'bulkUploadTestMsku' | 'admin' | 'toolkit' | 'profil' | 'settings' | 'uploadFlex' | 'uploadTest' | 'uploadTestMsku' | 'bulkUploadQueue'>(() => {
         // Check URL first
@@ -2070,8 +2076,9 @@ const App: React.FC = () => {
 
         setIsAutoAssigningPicker(true);
         try {
-            const res = await fetchActivePickersWithScores();
-            const next = getLeastAssignedPicker(res.pickers, res.excludedNames, targetShift);
+            const targetDate = pickerWorkDateRef.current;
+            const res = await fetchActivePickersWithScores(targetDate);
+            const next = getLeastAssignedPicker(res.pickers, res.excludedNames, targetShift, targetDate);
             if (!manualOverrideForBatchRef.current) {
                 if (next) {
                     setPickerName(next.staffName);
@@ -2122,6 +2129,8 @@ const App: React.FC = () => {
             const currentWibDate = getTodayJakartaInfo().workDate;
             if (currentWibDate === activeWibDateRef.current) return false;
             activeWibDateRef.current = currentWibDate;
+            pickerWorkDateRef.current = currentWibDate;
+            setPickerWorkDate(currentWibDate);
             setLockedShift(null);
             setLockedShiftState(null);
             setIsManualPickerMode(false);
@@ -2202,6 +2211,14 @@ const App: React.FC = () => {
         };
     }, [isPickerFeatureEnabled, lockedShift, syncAutoPicker]);
 
+    const handlePickerWorkDateChange = useCallback((nextDate: string) => {
+        setPickerWorkDate(nextDate);
+        pickerWorkDateRef.current = nextDate;
+        if (!manualOverrideForBatchRef.current && lockedShift) {
+            void syncAutoPicker(lockedShift);
+        }
+    }, [lockedShift, syncAutoPicker]);
+
     const handleLockedShiftChange = useCallback((nextShift: LockedShift) => {
         setLockedShift(nextShift);
         setLockedShiftState(nextShift);
@@ -2273,9 +2290,10 @@ const App: React.FC = () => {
             return true;
         }
 
-        const latest = await fetchActivePickersWithScores();
+        const targetWorkDate = pickerWorkDateRef.current;
+        const latest = await fetchActivePickersWithScores(targetWorkDate);
         if (!isManualPickerMode && latest.excludedNames.has(cleanName)) {
-            const next = lockedShift ? getLeastAssignedPicker(latest.pickers, latest.excludedNames, lockedShift) : null;
+            const next = lockedShift ? getLeastAssignedPicker(latest.pickers, latest.excludedNames, lockedShift, targetWorkDate) : null;
             if (next) {
                 setPickerName(next.staffName);
                 setSelectedPickerMeta(next);
@@ -2303,7 +2321,7 @@ const App: React.FC = () => {
         }
 
         const alreadyClaimedSameBatch = await hasExistingPickerClaimForBatch({
-            workDate: getTodayJakartaInfo().workDate,
+            workDate: targetWorkDate,
             staffName: targetMeta.staffName,
             excelFilename: context?.excelFilename,
             pdfFilenames: context?.pdfFilenames,
@@ -2318,7 +2336,8 @@ const App: React.FC = () => {
             targetMeta.shiftKey,
             targetMeta.staffName,
             targetMeta.assignCount,
-            user?.email || undefined
+            user?.email || undefined,
+            targetWorkDate
         );
 
         if (!claimRes.ok) {
@@ -2340,7 +2359,7 @@ const App: React.FC = () => {
         const activeWhName =
             warehouses.find((w) => w.id === activeWarehouseId)?.name || null;
         lastClaimLogEntryRef.current = await recordPickerClaimLog({
-            workDate: getTodayJakartaInfo().workDate,
+            workDate: targetWorkDate,
             shiftKey: targetMeta.shiftKey,
             staffName: targetMeta.staffName,
             claimSeq: claimRes.newCount,
@@ -2451,6 +2470,18 @@ const App: React.FC = () => {
                     <label htmlFor={inputId} className={labelSizeClass}>
                         Nama picker / operator <span className="text-[#DC2626]">*</span>
                     </label>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                    {pickerWorkDate !== getTodayJakartaInfo().workDate && (
+                        <button
+                            type="button"
+                            onClick={() => setIsPickerModalOpen(true)}
+                            title="Tanggal operasional aktif bukan hari ini. Klik untuk mengganti."
+                            className="font-['IBM_Plex_Mono',monospace] text-[11px] font-medium px-2.5 py-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7] inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer tabular-nums"
+                        >
+                            <CalendarDays size={12} strokeWidth={1.75} aria-hidden="true" />
+                            <span>Operasional {pickerWorkDate}</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => setIsPickerModalOpen(true)}
@@ -2470,6 +2501,7 @@ const App: React.FC = () => {
                         />
                         <span>{shiftSummaryLabel}</span>
                     </button>
+                    </div>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -4901,6 +4933,8 @@ const App: React.FC = () => {
                 onLockShiftChange={handleLockedShiftChange}
                 userLabel={user?.full_name || user?.username}
                 user={user}
+                workDate={pickerWorkDate}
+                onWorkDateChange={handlePickerWorkDateChange}
             />
             <GlobalNotificationModal />
 
@@ -9281,6 +9315,8 @@ const App: React.FC = () => {
                 onLockShiftChange={handleLockedShiftChange}
                 userLabel={user?.full_name || user?.username}
                 user={user}
+                workDate={pickerWorkDate}
+                onWorkDateChange={handlePickerWorkDateChange}
             />
             <GlobalNotificationModal />
             {renderToastContent()}
