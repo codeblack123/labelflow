@@ -53,6 +53,15 @@ function getRetentionMinDateStr(): string {
     return `${y}-${m}-${day}`;
 }
 
+function readDbMode(): 'cloud' | 'local' {
+    try {
+        const stored = localStorage.getItem('dbMode') || localStorage.getItem('db_mode');
+        return stored === 'local' ? 'local' : 'cloud';
+    } catch {
+        return 'cloud';
+    }
+}
+
 interface HistoryRecord {
     id: string;
     created_at: string;
@@ -74,8 +83,8 @@ interface HistoryRecord {
 }
 
 const HISTORY_SUMMARY_COLS =
-    'id, created_at, excel_filename, pdf_filenames, total_excel_awb, matched_count, unmatched_excel_count, unmatched_pdf_count, username';
-const HISTORY_CACHE_PREFIX = 'order_history_cache_v2_90d_';
+    'id, created_at, excel_filename, pdf_filenames, total_excel_awb, matched_count, unmatched_excel_count, unmatched_pdf_count, username, r2_files';
+const HISTORY_CACHE_PREFIX = 'order_history_cache_v3_r2files_90d_';
 
 function readHistoryCache(key: string) {
     try {
@@ -149,7 +158,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             prefetchedR2CacheRef.current = { historyId: '', checked: false, links: null };
             return;
         }
-        const dbMode = localStorage.getItem('db_mode') || 'cloud';
+        const dbMode = readDbMode();
         if (dbMode !== 'cloud') return;
 
         let cancelled = false;
@@ -288,7 +297,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
         setDeleteLoading(true);
         try {
-            const dbMode = localStorage.getItem('db_mode') || 'cloud';
+            const dbMode = readDbMode();
 
             // 1. Delete archived files from Cloudflare R2
             if (dbMode === 'cloud') {
@@ -339,7 +348,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
         setDeleteLoading(true);
         try {
-            const dbMode = localStorage.getItem('db_mode') || 'cloud';
+            const dbMode = readDbMode();
 
             // 1. Delete from Cloud (Cloudflare R2 + Supabase) if in cloud mode
             if (dbMode === 'cloud') {
@@ -362,7 +371,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
 
             // 2.5 Hapus ke akarnya (processed_items) langsung lewat Supabase client
             try {
-                const dbMode = localStorage.getItem('db_mode') || 'cloud';
+                const dbMode = readDbMode();
                 if (dbMode === 'cloud') {
                     const { supabase } = await import('../supabaseClient');
                     if (record.excel_filename) {
@@ -671,7 +680,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         setDeleteLoading(true);
         try {
             // 1. Direct Supabase cascade delete on client
-            const dbMode = localStorage.getItem('db_mode') || 'cloud';
+            const dbMode = readDbMode();
             if (dbMode === 'cloud') {
                 try {
                     const { supabase } = await import('../supabaseClient');
@@ -754,7 +763,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
         setDownloadingTypes((prev) => ({ ...prev, [type]: true }));
 
         try {
-            const dbMode = localStorage.getItem('db_mode') || 'cloud';
+            const dbMode = readDbMode();
             const isAttachmentOnly = type === 'excel' || type === 'packing-list';
 
             // 1. CLOUDFLARE R2 SIGNED DOWNLOAD (pakai cache prefetch jika sudah siap → instan)
