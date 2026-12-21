@@ -33,7 +33,7 @@ const BRANCH_RULES = [
 ];
 
 const INPUT_CLASS =
-  "w-full h-11 px-4 rounded-lg border border-[#14171F]/15 bg-white text-[14px] text-[#14171F] placeholder:text-[#6C7383] " +
+  "w-full h-11 px-4 rounded-lg border border-[#14171F]/15 bg-white text-[14px] text-[#14171F] placeholder:text-[#5F6675] " +
   "focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 transition-colors duration-150";
 
 interface LoginPageProps {
@@ -239,7 +239,7 @@ export default function LoginPage({
           <div className="rounded-xl bg-white border border-[#14171F]/10 divide-y divide-[#14171F]/10">
             {BRANCH_RULES.map((rule) => (
               <div key={rule.code} className="p-4 flex items-start gap-4">
-                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#6C7383] tabular-nums pt-0.5 shrink-0">
+                <span className="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#5F6675] tabular-nums pt-0.5 shrink-0">
                   {rule.code}
                 </span>
                 <div>
@@ -254,7 +254,7 @@ export default function LoginPage({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#14171F]/10 text-[12px] text-[#6C7383] font-['IBM_Plex_Mono',monospace] tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#14171F]/10 text-[12px] text-[#5F6675] font-['IBM_Plex_Mono',monospace] tabular-nums">
             <span>Backend lokal: port 8001</span>
             <span>Wajib v1.0.8+</span>
           </div>
@@ -322,7 +322,7 @@ export default function LoginPage({
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-[#6C7383] hover:text-[#14171F] rounded-md transition-colors duration-150"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-[#5F6675] hover:text-[#14171F] rounded-md transition-colors duration-150"
                 >
                   {showPassword ? (
                     <EyeOff size={18} strokeWidth={1.5} aria-hidden="true" />
@@ -367,7 +367,7 @@ export default function LoginPage({
               </button>
             </form>
 
-            <p className="mt-7 pt-5 border-t border-[#14171F]/10 text-center text-[13px] text-[#6C7383]">
+            <p className="mt-7 pt-5 border-t border-[#14171F]/10 text-center text-[13px] text-[#5F6675]">
               Belum memiliki akun cabang?{" "}
               <button
                 type="button"
@@ -382,7 +382,7 @@ export default function LoginPage({
       </main>
 
       {/* Footer tipis */}
-      <footer className="mx-auto w-full max-w-[1120px] flex flex-wrap items-center justify-between gap-4 text-[12px] text-[#6C7383]">
+      <footer className="mx-auto w-full max-w-[1120px] flex flex-wrap items-center justify-between gap-4 text-[12px] text-[#5F6675]">
         <span>© 2026 Label Flow Warehouse Solutions</span>
         <span>Format resi 100 × 150 mm · Jakarta &amp; Surabaya</span>
       </footer>
@@ -395,7 +395,7 @@ export default function LoginPage({
               type="button"
               onClick={() => setShowForgotModal(false)}
               aria-label="Tutup"
-              className="absolute top-4 right-4 text-[#6C7383] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
+              className="absolute top-4 right-4 text-[#5F6675] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
             >
               <X size={18} strokeWidth={1.5} />
             </button>
@@ -427,7 +427,7 @@ export default function LoginPage({
               type="button"
               onClick={() => setShowAdminModal(false)}
               aria-label="Tutup"
-              className="absolute top-4 right-4 text-[#6C7383] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
+              className="absolute top-4 right-4 text-[#5F6675] hover:text-[#14171F] p-1.5 rounded-lg hover:bg-[#EFECE6] transition-colors duration-150"
             >
               <X size={18} strokeWidth={1.5} />
             </button>

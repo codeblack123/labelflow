@@ -3433,9 +3433,19 @@ async def get_qty_reconciliation_audit(
             params.append(f"gudang_id=eq.{urllib.parse.quote(clean_gid)}")
 
         rows = await supabase_fetch("GET", f"label_qty_audit?{'&'.join(params)}")
-        return {"success": True, "data": rows or []}
+        return {"success": True, "table_ready": True, "data": rows or []}
     except Exception as e:
         print(f"[QTY-RECON] Gagal membaca audit: {e}")
+        # Tabel audit belum dibuat (sql/setup_label_qty_audit.sql belum dijalankan).
+        # Kembalikan daftar kosong agar panel audit tetap terbuka, bukan error 500.
+        msg = str(e)
+        if "label_qty_audit" in msg and ("404" in msg or "does not exist" in msg or "schema cache" in msg):
+            return {
+                "success": True,
+                "table_ready": False,
+                "data": [],
+                "notice": "Tabel label_qty_audit belum ada. Jalankan sql/setup_label_qty_audit.sql di Supabase.",
+            }
         raise HTTPException(status_code=500, detail=f"Gagal membaca audit rekonsiliasi: {e}")
 
 

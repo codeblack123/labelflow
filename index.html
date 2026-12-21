@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -21,422 +22,88 @@
                     document.documentElement.setAttribute('data-color-mode', 'light');
                     document.documentElement.style.colorScheme = 'light';
                 }
-            } catch (e) {}
+            } catch (e) { }
         })();
-    </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        blue: {
-                            50: 'rgb(var(--theme-50, 239 246 255) / <alpha-value>)',
-                            100: 'rgb(var(--theme-100, 219 234 254) / <alpha-value>)',
-                            200: 'rgb(var(--theme-200, 191 219 254) / <alpha-value>)',
-                            300: 'rgb(var(--theme-300, 147 197 253) / <alpha-value>)',
-                            400: 'rgb(var(--theme-400, 96 165 250) / <alpha-value>)',
-                            500: 'rgb(var(--theme-500, 59 130 246) / <alpha-value>)',
-                            600: 'rgb(var(--theme-600, 37 99 235) / <alpha-value>)',
-                            700: 'rgb(var(--theme-700, 29 78 216) / <alpha-value>)',
-                            800: 'rgb(var(--theme-800, 30 64 175) / <alpha-value>)',
-                            900: 'rgb(var(--theme-900, 30 58 138) / <alpha-value>)'
-                        }
-                    }
-                }
-            }
-        }
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        body {
-            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background-color: #F7F5F0;
-            color: #171717;
-            transition: background-color 150ms ease, color 150ms ease;
-        }
-        html:not(.dark) [class~="bg-[#FAFAFA]"],
-        html:not(.dark) [class~="bg-slate-50"],
-        html:not(.dark) [class~="bg-gray-50"] {
-            background-color: #F7F5F0;
-        }
-        html:not(.dark) .bg-white [class~="bg-[#FAFAFA]"],
-        html:not(.dark) .bg-white [class~="bg-slate-50"],
-        html:not(.dark) .bg-white [class~="bg-gray-50"] {
-            background-color: #F3F0EA;
-        }
-        html:not(.dark) [class~="bg-[#F4F4F5]"] {
-            background-color: #EFECE6;
-        }
-
-        /* ─── Graphite Dark Theme (Un-slopped calibrated ramp) ─── */
-        html.dark body {
-            background-color: #141415;
-            color: #ededed;
-        }
-        html.dark option {
-            background-color: #19191b;
-            color: #ededed;
-        }
-
-        /* Canvas & Raised Neutral Surfaces (exact token selectors so hover:/selection: never leak) */
-        html.dark [class~="bg-[#FAFAFA]"],
-        html.dark [class~="bg-[#FAFAFA]/60"],
-        html.dark [class~="bg-[#FAFAFA]/70"],
-        html.dark [class~="bg-[#FAFAFA]/80"],
-        html.dark [class~="bg-[#F7F5F0]"],
-        html.dark [class~="bg-[#F7F5F0]/95"],
-        html.dark [class~="bg-[#f8fafc]"],
-        html.dark [class~="bg-slate-50"],
-        html.dark [class~="bg-slate-50/60"],
-        html.dark [class~="bg-slate-50/70"],
-        html.dark [class~="bg-gray-50"],
-        html.dark [class~="bg-gray-50/50"],
-        html.dark [class~="bg-gray-50/30"] {
-            background-color: #141415 !important;
-        }
-        html.dark [class~="bg-[#EFECE6]"],
-        html.dark [class~="bg-[#EFECE6]/70"],
-        html.dark [class~="bg-[#E6E2D9]"],
-        html.dark [class~="bg-[#F3F0EA]"] {
-            background-color: #19191b !important;
-        }
-        html.dark aside[class~="bg-[#EFECE6]"] [class~="bg-white"],
-        html.dark section[class~="bg-[#EFECE6]"] [class~="bg-white"] {
-            background-color: #232325 !important;
-        }
-        html.dark .bg-white [class~="bg-[#FAFAFA]"],
-        html.dark .bg-white [class~="bg-[#FAFAFA]/60"],
-        html.dark .bg-white [class~="bg-[#FAFAFA]/70"],
-        html.dark .bg-white [class~="bg-[#FAFAFA]/80"],
-        html.dark .bg-white [class~="bg-[#EFECE6]"],
-        html.dark .bg-white [class~="bg-[#F7F5F0]"],
-        html.dark .bg-white [class~="bg-slate-50"],
-        html.dark .bg-white [class~="bg-slate-50/60"],
-        html.dark .bg-white [class~="bg-gray-50"],
-        html.dark .bg-white [class~="bg-gray-50/50"] {
-            background-color: #232325 !important;
-        }
-        html.dark [class~="bg-white"],
-        html.dark [class~="bg-white/95"],
-        html.dark [class~="bg-white/90"],
-        html.dark [class~="bg-white/80"],
-        html.dark [class~="bg-white/70"] {
-            background-color: #19191b !important;
-        }
-        html.dark header.sticky {
-            background-color: rgba(20, 20, 21, 0.94) !important;
-        }
-        html.dark [class~="bg-[#F4F4F5]"],
-        html.dark [class~="bg-[#E9E9EC]"],
-        html.dark [class~="bg-gray-100"],
-        html.dark [class~="bg-slate-100"],
-        html.dark [class~="bg-[#E5E5E5]"],
-        html.dark [class~="bg-slate-200"],
-        html.dark [class~="bg-slate-200/80"] {
-            background-color: #232325 !important;
-        }
-        html.dark [class~="bg-[#171717]/20"],
-        html.dark [class~="bg-[#171717]/25"] {
-            background-color: rgba(237, 237, 237, 0.22) !important;
-        }
-        html.dark [class~="bg-[#171717]/8"] {
-            background-color: rgba(237, 237, 237, 0.08) !important;
-        }
-        html.dark [class~="bg-[#171717]"],
-        html.dark [class~="bg-[#14171F]"],
-        html.dark [class~="bg-gray-900"],
-        html.dark [class~="bg-slate-900"] {
-            background-color: #2b2b2f !important;
-            border-color: rgba(237, 237, 237, 0.16) !important;
-        }
-
-        /* Hover & Focus (prevent light flashes in dark mode) */
-        html.dark [class~="hover:bg-[#FAFAFA]"]:hover,
-        html.dark [class~="hover:bg-[#F4F4F5]"]:hover,
-        html.dark [class~="hover:bg-[#EFECE6]"]:hover,
-        html.dark [class~="hover:bg-[#E6E2D9]"]:hover,
-        html.dark [class~="hover:bg-[#F7F5F0]"]:hover,
-        html.dark [class~="hover:bg-[#232836]"]:hover,
-        html.dark [class~="hover:bg-white"]:hover,
-        html.dark [class~="hover:bg-gray-50"]:hover,
-        html.dark [class~="hover:bg-gray-100"]:hover,
-        html.dark [class~="hover:bg-slate-50"]:hover,
-        html.dark [class~="hover:bg-slate-100"]:hover,
-        html.dark [class~="hover:bg-[#2E2E2E]"]:hover {
-            background-color: #2c2c30 !important;
-        }
-        html.dark [class~="focus:bg-white"]:focus,
-        html.dark [class~="focus:bg-slate-50"]:focus {
-            background-color: #232325 !important;
-        }
-
-        /* Neutral Typography */
-        html.dark [class~="text-[#171717]"],
-        html.dark [class~="text-[#14171F]"],
-        html.dark [class~="text-[#14171c]"],
-        html.dark [class~="text-[#F7F5F0]"],
-        html.dark [class~="text-gray-900"],
-        html.dark [class~="text-gray-800"],
-        html.dark [class~="text-slate-900"],
-        html.dark [class~="text-slate-800"],
-        html.dark [class~="hover:text-[#171717]"]:hover,
-        html.dark [class~="hover:text-[#14171F]"]:hover,
-        html.dark [class~="hover:text-[#14171c]"]:hover {
-            color: #ededed !important;
-        }
-        html.dark [class~="text-[#525252]"],
-        html.dark [class~="text-[#4A505E]"],
-        html.dark [class~="text-[#4a515c]"],
-        html.dark [class~="text-gray-700"],
-        html.dark [class~="text-gray-600"],
-        html.dark [class~="text-slate-700"],
-        html.dark [class~="text-slate-600"] {
-            color: #a1a1a6 !important;
-        }
-        html.dark [class~="text-[#737373]"],
-        html.dark [class~="text-[#6C7383]"],
-        html.dark [class~="text-[#7a828e]"],
-        html.dark [class~="text-[#A3A3A3]"],
-        html.dark [class~="text-gray-500"],
-        html.dark [class~="text-gray-400"],
-        html.dark [class~="text-slate-500"],
-        html.dark [class~="text-slate-400"],
-        html.dark [class~="placeholder:text-[#737373]"]::placeholder,
-        html.dark [class~="placeholder:text-[#6C7383]"]::placeholder {
-            color: #85858b !important;
-        }
-
-        /* Hairlines & Dividers */
-        html.dark [class*="border-[#171717]"],
-        html.dark [class*="border-[#14171F]"],
-        html.dark [class*="border-[#E5E0D8]"],
-        html.dark [class*="border-[#EFECE6]"],
-        html.dark [class*="border-gray-"],
-        html.dark [class*="border-slate-"] {
-            border-color: rgba(237, 237, 237, 0.12) !important;
-        }
-        html.dark [class~="border-[#171717]/8"] {
-            border-color: rgba(237, 237, 237, 0.08) !important;
-        }
-        html.dark [class*="divide-[#171717]"] > :not([hidden]) ~ :not([hidden]),
-        html.dark [class*="divide-[#14171F]"] > :not([hidden]) ~ :not([hidden]),
-        html.dark [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]),
-        html.dark [class*="divide-slate-"] > :not([hidden]) ~ :not([hidden]) {
-            border-color: rgba(237, 237, 237, 0.08) !important;
-        }
-
-        /* Landing & Login Accent Ink (#1D4ED8) readable on dark backgrounds */
-        html.dark [class~="text-[#1D4ED8]"] {
-            color: #60a5fa !important;
-        }
-        html.dark [class~="hover:text-[#1E40AF]"]:hover {
-            color: #93c5fd !important;
-        }
-        html.dark [class~="bg-[#1D4ED8]"] {
-            background-color: #2563eb !important;
-            color: #ffffff !important;
-        }
-        html.dark [class~="hover:bg-[#1E40AF]"]:hover {
-            background-color: #1d4ed8 !important;
-        }
-
-        /* Inputs inside dark cards get raised #232325 surface */
-        html.dark .bg-white input:not([type="checkbox"]):not([type="radio"]),
-        html.dark .bg-white textarea,
-        html.dark .bg-white select {
-            background-color: #232325 !important;
-            border-color: rgba(237, 237, 237, 0.16) !important;
-            color: #ededed !important;
-        }
-        html.dark .bg-white input:not([type="checkbox"]):not([type="radio"]):focus,
-        html.dark .bg-white textarea:focus,
-        html.dark .bg-white select:focus {
-            background-color: #27272b !important;
-            border-color: rgb(var(--theme-500, 59 130 246)) !important;
-        }
-
-        /* Keep physical 100x150mm Thermal Label Sticker true crisp paper in dark mode */
-        html.dark [data-thermal-paper="true"] {
-            background-color: #ffffff !important;
-            color: #14171f !important;
-            border-color: rgba(255, 255, 255, 0.22) !important;
-            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45) !important;
-        }
-        html.dark [data-thermal-paper="true"] [class~="text-[#14171F]"] {
-            color: #14171f !important;
-        }
-        html.dark [data-thermal-paper="true"] [class~="text-[#4A505E]"] {
-            color: #4a505e !important;
-        }
-        html.dark [data-thermal-paper="true"] [class~="text-[#6C7383]"] {
-            color: #6c7383 !important;
-        }
-        html.dark [data-thermal-paper="true"] [class~="bg-[#EFECE6]"] {
-            background-color: #efece6 !important;
-        }
-        html.dark [data-thermal-paper="true"] [class*="border-[#14171F]"] {
-            border-color: rgba(20, 23, 31, 0.2) !important;
-        }
-        html.dark [data-thermal-paper="true"] [class~="border-[#14171F]"] {
-            border-color: #14171f !important;
-        }
-
-        /* Semantic Tinted Surfaces & Text (exact tokens, never matching *-500/600) */
-        html.dark [class~="bg-[#ECFDF5]"],
-        html.dark [class~="bg-[#ECFDF5]/60"],
-        html.dark [class~="bg-[#ECFDF5]/50"],
-        html.dark [class~="bg-[#ECFDF5]/40"],
-        html.dark [class~="bg-[#ECFDF5]/35"],
-        html.dark [class~="bg-[#ECFDF5]/80"],
-        html.dark [class~="bg-[#F8FCF9]"],
-        html.dark [class~="bg-emerald-50"],
-        html.dark [class~="bg-green-50"] {
-            background-color: rgba(22, 163, 74, 0.07) !important;
-        }
-        html.dark [class~="hover:bg-[#ECFDF5]"]:hover,
-        html.dark [class~="hover:bg-[#D1FAE5]"]:hover,
-        html.dark [class~="hover:bg-emerald-100"]:hover {
-            background-color: rgba(22, 163, 74, 0.22) !important;
-        }
-        html.dark [class*="border-[#16A34A]"],
-        html.dark [class*="border-emerald-"] {
-            border-color: rgba(76, 195, 138, 0.28) !important;
-        }
-        html.dark [class~="text-[#15803D]"],
-        html.dark [class~="text-[#14532D]"],
-        html.dark [class~="text-emerald-700"],
-        html.dark [class~="text-emerald-600"],
-        html.dark [class~="text-green-700"],
-        html.dark [class~="text-green-600"] {
-            color: #4cc38a !important;
-        }
-
-        html.dark [class~="bg-[#FFF1F2]"],
-        html.dark [class~="bg-[#FFF1F2]/60"],
-        html.dark [class~="bg-[#FFF1F2]/50"],
-        html.dark [class~="bg-[#FFF9FA]"],
-        html.dark [class~="bg-[#FEF2F2]"],
-        html.dark [class~="bg-[#FEF2F2]/70"],
-        html.dark [class~="bg-rose-50"],
-        html.dark [class~="bg-red-50"] {
-            background-color: rgba(220, 38, 38, 0.07) !important;
-        }
-        html.dark [class~="hover:bg-[#FFF1F2]"]:hover,
-        html.dark [class~="hover:bg-[#FEF2F2]"]:hover,
-        html.dark [class~="hover:bg-[#FFE4E6]"]:hover,
-        html.dark [class~="hover:bg-[#FEE2E2]"]:hover {
-            background-color: rgba(220, 38, 38, 0.22) !important;
-        }
-        html.dark [class*="border-[#E11D48]"],
-        html.dark [class*="border-[#DC2626]"],
-        html.dark [class*="border-rose-"],
-        html.dark [class*="border-red-"] {
-            border-color: rgba(229, 72, 77, 0.30) !important;
-        }
-        html.dark [class~="text-[#BE123C]"],
-        html.dark [class~="text-[#DC2626]"],
-        html.dark [class~="text-[#B91C1C]"],
-        html.dark [class~="text-[#991B1B]"],
-        html.dark [class~="text-rose-700"],
-        html.dark [class~="text-rose-600"],
-        html.dark [class~="text-red-700"],
-        html.dark [class~="text-red-600"] {
-            color: #f87171 !important;
-        }
-
-        html.dark [class~="bg-[#FFFBEB]"],
-        html.dark [class~="bg-[#FFFBEB]/80"],
-        html.dark [class~="bg-[#FFFBEB]/70"],
-        html.dark [class~="bg-[#FEF3C7]"],
-        html.dark [class~="bg-[#FFF7ED]"],
-        html.dark [class~="bg-amber-50"],
-        html.dark [class~="bg-orange-50"] {
-            background-color: rgba(217, 119, 6, 0.08) !important;
-        }
-        html.dark [class*="border-[#D97706]"],
-        html.dark [class*="border-amber-"] {
-            border-color: rgba(245, 166, 35, 0.30) !important;
-        }
-        html.dark [class~="text-[#B45309]"],
-        html.dark [class~="text-[#92400E]"],
-        html.dark [class~="text-[#78350F]"],
-        html.dark [class~="text-[#451A03]"],
-        html.dark [class~="text-[#C2410C]"],
-        html.dark [class~="text-amber-700"],
-        html.dark [class~="text-amber-600"],
-        html.dark [class~="text-orange-700"],
-        html.dark [class~="text-orange-600"] {
-            color: #fbbf24 !important;
-        }
-
-        html.dark [class~="bg-blue-50"],
-        html.dark [class~="bg-blue-50/80"],
-        html.dark [class~="bg-blue-50/70"],
-        html.dark [class~="bg-blue-50/60"],
-        html.dark [class~="bg-blue-50/50"],
-        html.dark [class~="bg-blue-50/40"],
-        html.dark [class~="bg-blue-50/30"],
-        html.dark [class~="bg-indigo-50"] {
-            background-color: rgb(var(--theme-600, 37 99 235) / 0.16) !important;
-        }
-        html.dark [class~="hover:bg-blue-50"]:hover {
-            background-color: rgb(var(--theme-600, 37 99 235) / 0.24) !important;
-        }
-        html.dark [class*="border-blue-600/"],
-        html.dark [class*="border-blue-200"],
-        html.dark [class*="border-indigo-200"] {
-            border-color: rgb(var(--theme-400, 96 165 250) / 0.35) !important;
-        }
-        html.dark [class~="text-blue-700"],
-        html.dark [class~="text-blue-600"],
-        html.dark [class~="text-blue-900"],
-        html.dark [class~="text-[#1E3A8A]"],
-        html.dark [class~="text-indigo-700"],
-        html.dark [class~="text-indigo-600"] {
-            color: rgb(var(--theme-400, 96 165 250)) !important;
-        }
-        html.dark [class~="text-[#334155]"] {
-            color: #cbd5e1 !important;
-        }
-
-        html.dark [class~="bg-teal-50"] {
-            background-color: rgba(20, 184, 166, 0.15) !important;
-        }
-        html.dark [class*="border-teal-"] {
-            border-color: rgba(45, 212, 191, 0.30) !important;
-        }
-        html.dark [class~="text-teal-700"],
-        html.dark [class~="text-teal-600"] {
-            color: #2dd4bf !important;
-        }
-
-        html.dark [class~="bg-purple-50"] {
-            background-color: rgba(168, 85, 247, 0.16) !important;
-        }
-        html.dark [class*="border-purple-"] {
-            border-color: rgba(192, 132, 252, 0.30) !important;
-        }
-        html.dark [class~="text-purple-700"],
-        html.dark [class~="text-purple-600"] {
-            color: #c084fc !important;
-        }
-
-        /* Keep button text white inside solid theme buttons */
-        html.dark .bg-blue-600,
-        html.dark .bg-blue-600 span {
-            color: #ffffff !important;
-        }
-        html.dark .bg-blue-600 svg {
-            color: #ffffff !important;
-        }
-    </style>
+    <link
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="/boot.css">
 </head>
+
 <body>
     <div id="root"></div>
+    <div id="boot-fallback" role="alert" aria-live="assertive">
+        <div class="boot-card">
+            <p class="boot-title">Aplikasi gagal dimuat</p>
+            <p>Berkas aplikasi tidak selesai terunduh. Ini biasanya gangguan jaringan sementara, bukan kesalahan akun
+                Anda.</p>
+            <code id="boot-fallback-detail">Menunggu berkas aplikasi...</code>
+            <button type="button" onclick="location.reload()">Muat ulang halaman</button>
+        </div>
+    </div>
+    <script>
+        (function () {
+            var BOOT_TIMEOUT_MS = 20000;
+            var fallback = document.getElementById('boot-fallback');
+            var detail = document.getElementById('boot-fallback-detail');
+            var settled = false;
+
+            function showFallback(reason) {
+                if (settled) return;
+                settled = true;
+                if (detail && reason) detail.textContent = reason;
+                if (fallback) fallback.classList.add('is-visible');
+            }
+
+            // The app signals success as soon as React commits its first render.
+            window.__LABELFLOW_BOOTED__ = function () {
+                settled = true;
+                if (fallback) fallback.classList.remove('is-visible');
+            };
+
+            window.addEventListener('error', function (event) {
+                var target = event && event.target;
+                if (target && target.tagName === 'SCRIPT') {
+                    showFallback('Gagal mengunduh: ' + (target.src || 'berkas aplikasi'));
+                }
+            }, true);
+
+            window.addEventListener('unhandledrejection', function (event) {
+                var msg = event && event.reason && (event.reason.message || String(event.reason));
+                if (msg && /import|module|fetch|network|chunk/i.test(msg)) {
+                    showFallback('Gagal memuat modul: ' + msg);
+                }
+            });
+
+            // A stalled bundle transfer is usually transient. Retry once with a
+            // cache-busting query before bothering the user, and never loop.
+            var RETRY_KEY = 'labelflow_boot_retry_at';
+            var RETRY_GUARD_MS = 30000;
+
+            function retryOnce() {
+                var last = 0;
+                try { last = Number(sessionStorage.getItem(RETRY_KEY) || 0); } catch (e) { }
+                if (last && Date.now() - last < RETRY_GUARD_MS) return false;
+                try { sessionStorage.setItem(RETRY_KEY, String(Date.now())); } catch (e) { }
+                var url = new URL(window.location.href);
+                url.searchParams.set('_boot', String(Date.now()));
+                window.location.replace(url.toString());
+                return true;
+            }
+
+            setTimeout(function () {
+                if (settled) return;
+                var root = document.getElementById('root');
+                if (root && root.childElementCount > 0) return;
+                if (retryOnce()) return;
+                showFallback('Berkas aplikasi belum selesai terunduh setelah ' + (BOOT_TIMEOUT_MS / 1000) + ' detik.');
+            }, BOOT_TIMEOUT_MS);
+        })();
+    </script>
     <script type="module" src="/src/index.tsx"></script>
 </body>
+
 </html>

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id" data-color-mode="light" style="color-scheme: light; --theme-50: 239 246 255; --theme-100: 219 234 254; --theme-200: 191 219 254; --theme-300: 147 197 253; --theme-400: 96 165 250; --theme-500: 59 130 246; --theme-600: 37 99 235; --theme-700: 29 78 216; --theme-800: 30 64 175; --theme-900: 30 58 138; --theme-950: 15 23 42; --primary: rgb(37 99 235); --primary-hover: rgb(29 78 216); --primary-light: rgb(239 246 255); --primary-border: rgb(191 219 254);" data-theme="Biru Tua"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Label Flow</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    <meta name="theme-color" content="#2563EB">
+    <script>
+        (function () {
+            try {
+                var mode = localStorage.getItem('app_color_mode');
+                if (mode === 'dark') {
+                    document.documentElement.classList.add('dark');
+                    document.documentElement.setAttribute('data-color-mode', 'dark');
+                    document.documentElement.style.colorScheme = 'dark';
+                } else {
+                    document.documentElement.setAttribute('data-color-mode', 'light');
+                    document.documentElement.style.colorScheme = 'light';
+                }
+            } catch (e) {}
+        })();
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        blue: {
+                            50: 'rgb(var(--theme-50, 239 246 255) / <alpha-value>)',
+                            100: 'rgb(var(--theme-100, 219 234 254) / <alpha-value>)',
+                            200: 'rgb(var(--theme-200, 191 219 254) / <alpha-value>)',
+                            300: 'rgb(var(--theme-300, 147 197 253) / <alpha-value>)',
+                            400: 'rgb(var(--theme-400, 96 165 250) / <alpha-value>)',
+                            500: 'rgb(var(--theme-500, 59 130 246) / <alpha-value>)',
+                            600: 'rgb(var(--theme-600, 37 99 235) / <alpha-value>)',
+                            700: 'rgb(var(--theme-700, 29 78 216) / <alpha-value>)',
+                            800: 'rgb(var(--theme-800, 30 64 175) / <alpha-value>)',
+                            900: 'rgb(var(--theme-900, 30 58 138) / <alpha-value>)'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background-color: #F7F5F0;
+            color: #171717;
+            transition: background-color 150ms ease, color 150ms ease;
+        }
+        html:not(.dark) [class~="bg-[#FAFAFA]"],
+        html:not(.dark) [class~="bg-slate-50"],
+        html:not(.dark) [class~="bg-gray-50"] {
+            background-color: #F7F5F0;
+        }
+        html:not(.dark) .bg-white [class~="bg-[#FAFAFA]"],
+        html:not(.dark) .bg-white [class~="bg-slate-50"],
+        html:not(.dark) .bg-white [class~="bg-gray-50"] {
+            background-color: #F3F0EA;
+        }
+        html:not(.dark) [class~="bg-[#F4F4F5]"] {
+            background-color: #EFECE6;
+        }
+
+        /* ─── Graphite Dark Theme (Un-slopped calibrated ramp) ─── */
+        html.dark body {
+            background-color: #141415;
+            color: #ededed;
+        }
+        html.dark option {
+            background-color: #19191b;
+            color: #ededed;
+        }
+
+        /* Canvas & Raised Neutral Surfaces (exact token selectors so hover:/selection: never leak) */
+        html.dark [class~="bg-[#FAFAFA]"],
+        html.dark [class~="bg-[#FAFAFA]/60"],
+        html.dark [class~="bg-[#FAFAFA]/70"],
+        html.dark [class~="bg-[#FAFAFA]/80"],
+        html.dark [class~="bg-[#F7F5F0]"],
+        html.dark [class~="bg-[#F7F5F0]/95"],
+        html.dark [class~="bg-[#f8fafc]"],
+        html.dark [class~="bg-slate-50"],
+        html.dark [class~="bg-slate-50/60"],
+        html.dark [class~="bg-slate-50/70"],
+        html.dark [class~="bg-gray-50"],
+        html.dark [class~="bg-gray-50/50"],
+        html.dark [class~="bg-gray-50/30"] {
+            background-color: #141415 !important;
+        }
+        html.dark [class~="bg-[#EFECE6]"],
+        html.dark [class~="bg-[#EFECE6]/70"],
+        html.dark [class~="bg-[#E6E2D9]"],
+        html.dark [class~="bg-[#F3F0EA]"] {
+            background-color: #19191b !important;
+        }
+        html.dark aside[class~="bg-[#EFECE6]"] [class~="bg-white"],
+        html.dark section[class~="bg-[#EFECE6]"] [class~="bg-white"] {
+            background-color: #232325 !important;
+        }
+        html.dark .bg-white [class~="bg-[#FAFAFA]"],
+        html.dark .bg-white [class~="bg-[#FAFAFA]/60"],
+        html.dark .bg-white [class~="bg-[#FAFAFA]/70"],
+        html.dark .bg-white [class~="bg-[#FAFAFA]/80"],
+        html.dark .bg-white [class~="bg-[#EFECE6]"],
+        html.dark .bg-white [class~="bg-[#F7F5F0]"],
+        html.dark .bg-white [class~="bg-slate-50"],
+        html.dark .bg-white [class~="bg-slate-50/60"],
+        html.dark .bg-white [class~="bg-gray-50"],
+        html.dark .bg-white [class~="bg-gray-50/50"] {
+            background-color: #232325 !important;
+        }
+        html.dark [class~="bg-white"],
+        html.dark [class~="bg-white/95"],
+        html.dark [class~="bg-white/90"],
+        html.dark [class~="bg-white/80"],
+        html.dark [class~="bg-white/70"] {
+            background-color: #19191b !important;
+        }
+        html.dark header.sticky {
+            background-color: rgba(20, 20, 21, 0.94) !important;
+        }
+        html.dark [class~="bg-[#F4F4F5]"],
+        html.dark [class~="bg-[#E9E9EC]"],
+        html.dark [class~="bg-gray-100"],
+        html.dark [class~="bg-slate-100"],
+        html.dark [class~="bg-[#E5E5E5]"],
+        html.dark [class~="bg-slate-200"],
+        html.dark [class~="bg-slate-200/80"] {
+            background-color: #232325 !important;
+        }
+        html.dark [class~="bg-[#171717]/20"],
+        html.dark [class~="bg-[#171717]/25"] {
+            background-color: rgba(237, 237, 237, 0.22) !important;
+        }
+        html.dark [class~="bg-[#171717]/8"] {
+            background-color: rgba(237, 237, 237, 0.08) !important;
+        }
+        html.dark [class~="bg-[#171717]"],
+        html.dark [class~="bg-[#14171F]"],
+        html.dark [class~="bg-gray-900"],
+        html.dark [class~="bg-slate-900"] {
+            background-color: #2b2b2f !important;
+            border-color: rgba(237, 237, 237, 0.16) !important;
+        }
+
+        /* Hover & Focus (prevent light flashes in dark mode) */
+        html.dark [class~="hover:bg-[#FAFAFA]"]:hover,
+        html.dark [class~="hover:bg-[#F4F4F5]"]:hover,
+        html.dark [class~="hover:bg-[#EFECE6]"]:hover,
+        html.dark [class~="hover:bg-[#E6E2D9]"]:hover,
+        html.dark [class~="hover:bg-[#F7F5F0]"]:hover,
+        html.dark [class~="hover:bg-[#232836]"]:hover,
+        html.dark [class~="hover:bg-white"]:hover,
+        html.dark [class~="hover:bg-gray-50"]:hover,
+        html.dark [class~="hover:bg-gray-100"]:hover,
+        html.dark [class~="hover:bg-slate-50"]:hover,
+        html.dark [class~="hover:bg-slate-100"]:hover,
+        html.dark [class~="hover:bg-[#2E2E2E]"]:hover {
+            background-color: #2c2c30 !important;
+        }
+        html.dark [class~="focus:bg-white"]:focus,
+        html.dark [class~="focus:bg-slate-50"]:focus {
+            background-color: #232325 !important;
+        }
+
+        /* Neutral Typography */
+        html.dark [class~="text-[#171717]"],
+        html.dark [class~="text-[#14171F]"],
+        html.dark [class~="text-[#14171c]"],
+        html.dark [class~="text-[#F7F5F0]"],
+        html.dark [class~="text-gray-900"],
+        html.dark [class~="text-gray-800"],
+        html.dark [class~="text-slate-900"],
+        html.dark [class~="text-slate-800"],
+        html.dark [class~="hover:text-[#171717]"]:hover,
+        html.dark [class~="hover:text-[#14171F]"]:hover,
+        html.dark [class~="hover:text-[#14171c]"]:hover {
+            color: #ededed !important;
+        }
+        html.dark [class~="text-[#525252]"],
+        html.dark [class~="text-[#4A505E]"],
+        html.dark [class~="text-[#4a515c]"],
+        html.dark [class~="text-gray-700"],
+        html.dark [class~="text-gray-600"],
+        html.dark [class~="text-slate-700"],
+        html.dark [class~="text-slate-600"] {
+            color: #a1a1a6 !important;
+        }
+        html.dark [class~="text-[#737373]"],
+        html.dark [class~="text-[#6C7383]"],
+        html.dark [class~="text-[#7a828e]"],
+        html.dark [class~="text-[#A3A3A3]"],
+        html.dark [class~="text-gray-500"],
+        html.dark [class~="text-gray-400"],
+        html.dark [class~="text-slate-500"],
+        html.dark [class~="text-slate-400"],
+        html.dark [class~="placeholder:text-[#737373]"]::placeholder,
+        html.dark [class~="placeholder:text-[#6C7383]"]::placeholder {
+            color: #85858b !important;
+        }
+
+        /* Hairlines & Dividers */
+        html.dark [class*="border-[#171717]"],
+        html.dark [class*="border-[#14171F]"],
+        html.dark [class*="border-[#E5E0D8]"],
+        html.dark [class*="border-[#EFECE6]"],
+        html.dark [class*="border-gray-"],
+        html.dark [class*="border-slate-"] {
+            border-color: rgba(237, 237, 237, 0.12) !important;
+        }
+        html.dark [class~="border-[#171717]/8"] {
+            border-color: rgba(237, 237, 237, 0.08) !important;
+        }
+        html.dark [class*="divide-[#171717]"] > :not([hidden]) ~ :not([hidden]),
+        html.dark [class*="divide-[#14171F]"] > :not([hidden]) ~ :not([hidden]),
+        html.dark [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]),
+        html.dark [class*="divide-slate-"] > :not([hidden]) ~ :not([hidden]) {
+            border-color: rgba(237, 237, 237, 0.08) !important;
+        }
+
+        /* Landing & Login Accent Ink (#1D4ED8) readable on dark backgrounds */
+        html.dark [class~="text-[#1D4ED8]"] {
+            color: #60a5fa !important;
+        }
+        html.dark [class~="hover:text-[#1E40AF]"]:hover {
+            color: #93c5fd !important;
+        }
+        html.dark [class~="bg-[#1D4ED8]"] {
+            background-color: #2563eb !important;
+            color: #ffffff !important;
+        }
+        html.dark [class~="hover:bg-[#1E40AF]"]:hover {
+            background-color: #1d4ed8 !important;
+        }
+
+        /* Inputs inside dark cards get raised #232325 surface */
+        html.dark .bg-white input:not([type="checkbox"]):not([type="radio"]),
+        html.dark .bg-white textarea,
+        html.dark .bg-white select {
+            background-color: #232325 !important;
+            border-color: rgba(237, 237, 237, 0.16) !important;
+            color: #ededed !important;
+        }
+        html.dark .bg-white input:not([type="checkbox"]):not([type="radio"]):focus,
+        html.dark .bg-white textarea:focus,
+        html.dark .bg-white select:focus {
+            background-color: #27272b !important;
+            border-color: rgb(var(--theme-500, 59 130 246)) !important;
+        }
+
+        /* Keep physical 100x150mm Thermal Label Sticker true crisp paper in dark mode */
+        html.dark [data-thermal-paper="true"] {
+            background-color: #ffffff !important;
+            color: #14171f !important;
+            border-color: rgba(255, 255, 255, 0.22) !important;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45) !important;
+        }
+        html.dark [data-thermal-paper="true"] [class~="text-[#14171F]"] {
+            color: #14171f !important;
+        }
+        html.dark [data-thermal-paper="true"] [class~="text-[#4A505E]"] {
+            color: #4a505e !important;
+        }
+        html.dark [data-thermal-paper="true"] [class~="text-[#6C7383]"] {
+            color: #6c7383 !important;
+        }
+        html.dark [data-thermal-paper="true"] [class~="bg-[#EFECE6]"] {
+            background-color: #efece6 !important;
+        }
+        html.dark [data-thermal-paper="true"] [class*="border-[#14171F]"] {
+            border-color: rgba(20, 23, 31, 0.2) !important;
+        }
+        html.dark [data-thermal-paper="true"] [class~="border-[#14171F]"] {
+            border-color: #14171f !important;
+        }
+
+        /* Semantic Tinted Surfaces & Text (exact tokens, never matching *-500/600) */
+        html.dark [class~="bg-[#ECFDF5]"],
+        html.dark [class~="bg-[#ECFDF5]/60"],
+        html.dark [class~="bg-[#ECFDF5]/50"],
+        html.dark [class~="bg-[#ECFDF5]/40"],
+        html.dark [class~="bg-[#ECFDF5]/35"],
+        html.dark [class~="bg-[#ECFDF5]/80"],
+        html.dark [class~="bg-[#F8FCF9]"],
+        html.dark [class~="bg-emerald-50"],
+        html.dark [class~="bg-green-50"] {
+            background-color: rgba(22, 163, 74, 0.07) !important;
+        }
+        html.dark [class~="hover:bg-[#ECFDF5]"]:hover,
+        html.dark [class~="hover:bg-[#D1FAE5]"]:hover,
+        html.dark [class~="hover:bg-emerald-100"]:hover {
+            background-color: rgba(22, 163, 74, 0.22) !important;
+        }
+        html.dark [class*="border-[#16A34A]"],
+        html.dark [class*="border-emerald-"] {
+            border-color: rgba(76, 195, 138, 0.28) !important;
+        }
+        html.dark [class~="text-[#15803D]"],
+        html.dark [class~="text-[#14532D]"],
+        html.dark [class~="text-emerald-700"],
+        html.dark [class~="text-emerald-600"],
+        html.dark [class~="text-green-700"],
+        html.dark [class~="text-green-600"] {
+            color: #4cc38a !important;
+        }
+
+        html.dark [class~="bg-[#FFF1F2]"],
+        html.dark [class~="bg-[#FFF1F2]/60"],
+        html.dark [class~="bg-[#FFF1F2]/50"],
+        html.dark [class~="bg-[#FFF9FA]"],
+        html.dark [class~="bg-[#FEF2F2]"],
+        html.dark [class~="bg-[#FEF2F2]/70"],
+        html.dark [class~="bg-rose-50"],
+        html.dark [class~="bg-red-50"] {
+            background-color: rgba(220, 38, 38, 0.07) !important;
+        }
+        html.dark [class~="hover:bg-[#FFF1F2]"]:hover,
+        html.dark [class~="hover:bg-[#FEF2F2]"]:hover,
+        html.dark [class~="hover:bg-[#FFE4E6]"]:hover,
+        html.dark [class~="hover:bg-[#FEE2E2]"]:hover {
+            background-color: rgba(220, 38, 38, 0.22) !important;
+        }
+        html.dark [class*="border-[#E11D48]"],
+        html.dark [class*="border-[#DC2626]"],
+        html.dark [class*="border-rose-"],
+        html.dark [class*="border-red-"] {
+            border-color: rgba(229, 72, 77, 0.30) !important;
+        }
+        html.dark [class~="text-[#BE123C]"],
+        html.dark [class~="text-[#DC2626]"],
+        html.dark [class~="text-[#B91C1C]"],
+        html.dark [class~="text-[#991B1B]"],
+        html.dark [class~="text-rose-700"],
+        html.dark [class~="text-rose-600"],
+        html.dark [class~="text-red-700"],
+        html.dark [class~="text-red-600"] {
+            color: #f87171 !important;
+        }
+
+        html.dark [class~="bg-[#FFFBEB]"],
+        html.dark [class~="bg-[#FFFBEB]/80"],
+        html.dark [class~="bg-[#FFFBEB]/70"],
+        html.dark [class~="bg-[#FEF3C7]"],
+        html.dark [class~="bg-[#FFF7ED]"],
+        html.dark [class~="bg-amber-50"],
+        html.dark [class~="bg-orange-50"] {
+            background-color: rgba(217, 119, 6, 0.08) !important;
+        }
+        html.dark [class*="border-[#D97706]"],
+        html.dark [class*="border-amber-"] {
+            border-color: rgba(245, 166, 35, 0.30) !important;
+        }
+        html.dark [class~="text-[#B45309]"],
+        html.dark [class~="text-[#92400E]"],
+        html.dark [class~="text-[#78350F]"],
+        html.dark [class~="text-[#451A03]"],
+        html.dark [class~="text-[#C2410C]"],
+        html.dark [class~="text-amber-700"],
+        html.dark [class~="text-amber-600"],
+        html.dark [class~="text-orange-700"],
+        html.dark [class~="text-orange-600"] {
+            color: #fbbf24 !important;
+        }
+
+        html.dark [class~="bg-blue-50"],
+        html.dark [class~="bg-blue-50/80"],
+        html.dark [class~="bg-blue-50/70"],
+        html.dark [class~="bg-blue-50/60"],
+        html.dark [class~="bg-blue-50/50"],
+        html.dark [class~="bg-blue-50/40"],
+        html.dark [class~="bg-blue-50/30"],
+        html.dark [class~="bg-indigo-50"] {
+            background-color: rgb(var(--theme-600, 37 99 235) / 0.16) !important;
+        }
+        html.dark [class~="hover:bg-blue-50"]:hover {
+            background-color: rgb(var(--theme-600, 37 99 235) / 0.24) !important;
+        }
+        html.dark [class*="border-blue-600/"],
+        html.dark [class*="border-blue-200"],
+        html.dark [class*="border-indigo-200"] {
+            border-color: rgb(var(--theme-400, 96 165 250) / 0.35) !important;
+        }
+        html.dark [class~="text-blue-700"],
+        html.dark [class~="text-blue-600"],
+        html.dark [class~="text-blue-900"],
+        html.dark [class~="text-[#1E3A8A]"],
+        html.dark [class~="text-indigo-700"],
+        html.dark [class~="text-indigo-600"] {
+            color: rgb(var(--theme-400, 96 165 250)) !important;
+        }
+        html.dark [class~="text-[#334155]"] {
+            color: #cbd5e1 !important;
+        }
+
+        html.dark [class~="bg-teal-50"] {
+            background-color: rgba(20, 184, 166, 0.15) !important;
+        }
+        html.dark [class*="border-teal-"] {
+            border-color: rgba(45, 212, 191, 0.30) !important;
+        }
+        html.dark [class~="text-teal-700"],
+        html.dark [class~="text-teal-600"] {
+            color: #2dd4bf !important;
+        }
+
+        html.dark [class~="bg-purple-50"] {
+            background-color: rgba(168, 85, 247, 0.16) !important;
+        }
+        html.dark [class*="border-purple-"] {
+            border-color: rgba(192, 132, 252, 0.30) !important;
+        }
+        html.dark [class~="text-purple-700"],
+        html.dark [class~="text-purple-600"] {
+            color: #c084fc !important;
+        }
+
+        /* Keep button text white inside solid theme buttons */
+        html.dark .bg-blue-600,
+        html.dark .bg-blue-600 span {
+            color: #ffffff !important;
+        }
+        html.dark .bg-blue-600 svg {
+            color: #ffffff !important;
+        }
+    </style>
+  <script type="module" crossorigin="" src="/assets/index-b-I4cmYe.js"></script>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(147 197 253 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(147 197 253 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.absolute{position:absolute}.relative{position:relative}.right-1{right:0.25rem}.top-1\/2{top:50%}.mx-auto{margin-left:auto;margin-right:auto}.my-10{margin-top:2.5rem;margin-bottom:2.5rem}.mb-2{margin-bottom:0.5rem}.mb-4{margin-bottom:1rem}.mb-5{margin-bottom:1.25rem}.mb-6{margin-bottom:1.5rem}.mt-1{margin-top:0.25rem}.mt-2{margin-top:0.5rem}.mt-3{margin-top:0.75rem}.mt-7{margin-top:1.75rem}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.h-11{height:2.75rem}.h-12{height:3rem}.h-4{height:1rem}.h-8{height:2rem}.h-9{height:2.25rem}.min-h-\[40px\]{min-height:40px}.min-h-screen{min-height:100vh}.w-4{width:1rem}.w-8{width:2rem}.w-9{width:2.25rem}.w-full{width:100%}.max-w-\[1120px\]{max-width:1120px}.max-w-\[400px\]{max-width:400px}.max-w-\[440px\]{max-width:440px}.shrink-0{flex-shrink:0}.-translate-y-1\/2{--tw-translate-y:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.select-none{-webkit-user-select:none;user-select:none}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.place-items-center{place-items:center}.items-start{align-items:flex-start}.items-center{align-items:center}.items-stretch{align-items:stretch}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.gap-8{gap:2rem}.divide-y > :not([hidden]) ~ :not([hidden]){--tw-divide-y-reverse:0;border-top-width:calc(1px * calc(1 - var(--tw-divide-y-reverse)));border-bottom-width:calc(1px * var(--tw-divide-y-reverse))}.divide-\[\#14171F\]\/10 > :not([hidden]) ~ :not([hidden]){border-color:rgb(20 23 31 / 0.1)}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-lg{border-radius:0.5rem}.rounded-md{border-radius:0.375rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-t{border-top-width:1px}.border-\[\#14171F\]\/10{border-color:rgb(20 23 31 / 0.1)}.border-\[\#14171F\]\/15{border-color:rgb(20 23 31 / 0.15)}.bg-\[\#1D4ED8\]{--tw-bg-opacity:1;background-color:rgb(29 78 216 / var(--tw-bg-opacity, 1))}.bg-\[\#EFECE6\]{--tw-bg-opacity:1;background-color:rgb(239 236 230 / var(--tw-bg-opacity, 1))}.bg-\[\#F7F5F0\]{--tw-bg-opacity:1;background-color:rgb(247 245 240 / var(--tw-bg-opacity, 1))}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.p-4{padding:1rem}.p-8{padding:2rem}.px-4{padding-left:1rem;padding-right:1rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}.py-8{padding-top:2rem;padding-bottom:2rem}.pr-11{padding-right:2.75rem}.pt-0\.5{padding-top:0.125rem}.pt-2{padding-top:0.5rem}.pt-5{padding-top:1.25rem}.text-center{text-align:center}.font-\[\'IBM_Plex_Mono\'\2c monospace\]{font-family:'IBM Plex Mono',monospace}.font-\[\'Plus_Jakarta_Sans\'\2c system-ui\2c sans-serif\]{font-family:'Plus Jakarta Sans',system-ui,sans-serif}.text-\[12px\]{font-size:12px}.text-\[13px\]{font-size:13px}.text-\[14px\]{font-size:14px}.text-\[15px\]{font-size:15px}.text-\[16px\]{font-size:16px}.text-\[28px\]{font-size:28px}.font-medium{font-weight:500}.font-semibold{font-weight:600}.tabular-nums{--tw-numeric-spacing:tabular-nums;font-variant-numeric:var(--tw-ordinal) var(--tw-slashed-zero) var(--tw-numeric-figure) var(--tw-numeric-spacing) var(--tw-numeric-fraction)}.leading-\[1\.15\]{line-height:1.15}.leading-\[1\.5\]{line-height:1.5}.leading-\[1\.6\]{line-height:1.6}.tracking-\[-0\.02em\]{letter-spacing:-0.02em}.tracking-tight{letter-spacing:-0.025em}.text-\[\#14171F\]{--tw-text-opacity:1;color:rgb(20 23 31 / var(--tw-text-opacity, 1))}.text-\[\#1D4ED8\]{--tw-text-opacity:1;color:rgb(29 78 216 / var(--tw-text-opacity, 1))}.text-\[\#4A505E\]{--tw-text-opacity:1;color:rgb(74 80 94 / var(--tw-text-opacity, 1))}.text-\[\#6C7383\]{--tw-text-opacity:1;color:rgb(108 115 131 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}.accent-\[\#1D4ED8\]{accent-color:#1D4ED8}.shadow-\[0_12px_32px_rgba\(20\2c 23\2c 31\2c 0\.06\)\]{--tw-shadow:0 12px 32px rgba(20,23,31,0.06);--tw-shadow-colored:0 12px 32px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.transition-colors{transition-property:color, background-color, border-color, fill, stroke, -webkit-text-decoration-color;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, -webkit-text-decoration-color;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-150{transition-duration:150ms}.placeholder\:text-\[\#6C7383\]::placeholder{--tw-text-opacity:1;color:rgb(108 115 131 / var(--tw-text-opacity, 1))}.hover\:bg-\[\#1E40AF\]:hover{--tw-bg-opacity:1;background-color:rgb(30 64 175 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#EFECE6\]:hover{--tw-bg-opacity:1;background-color:rgb(239 236 230 / var(--tw-bg-opacity, 1))}.hover\:text-\[\#14171F\]:hover{--tw-text-opacity:1;color:rgb(20 23 31 / var(--tw-text-opacity, 1))}.hover\:text-\[\#1E40AF\]:hover{--tw-text-opacity:1;color:rgb(30 64 175 / var(--tw-text-opacity, 1))}.focus\:border-\[\#1D4ED8\]:focus{--tw-border-opacity:1;border-color:rgb(29 78 216 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-2:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.focus\:ring-\[\#1D4ED8\]\/15:focus{--tw-ring-color:rgb(29 78 216 / 0.15)}.disabled\:cursor-not-allowed:disabled{cursor:not-allowed}.disabled\:opacity-70:disabled{opacity:0.7}@media (min-width: 640px){.sm\:p-10{padding:2.5rem}.sm\:px-8{padding-left:2rem;padding-right:2rem}.sm\:text-\[32px\]{font-size:32px}}@media (min-width: 1024px){.lg\:col-span-6{grid-column:span 6 / span 6}.lg\:grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.lg\:px-12{padding-left:3rem;padding-right:3rem}}</style></head>
+<body>
+    <div id="root"><div class="min-h-screen bg-[#F7F5F0] text-[#14171F] font-['Plus_Jakarta_Sans',system-ui,sans-serif] antialiased flex flex-col justify-between px-6 sm:px-8 lg:px-12 py-8"><header class="mx-auto w-full max-w-[1120px] flex items-center justify-between gap-4"><button type="button" class="inline-flex items-center gap-2 text-[14px] font-medium text-[#4A505E] hover:text-[#14171F] transition-colors duration-150"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-arrow-left" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg><span>Kembali ke beranda</span></button><div class="flex items-center gap-3"><div class="flex items-center gap-2.5"><span class="w-8 h-8 rounded-lg bg-[#1D4ED8] text-white grid place-items-center"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-activity" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></svg></span><span class="text-[16px] font-semibold tracking-tight text-[#14171F]">Label Flow</span></div><button type="button" aria-label="Beralih ke tema gelap" title="Tema gelap" class="w-9 h-9 rounded-lg border border-[#14171F]/12 bg-white hover:bg-[#EFECE6] grid place-items-center text-[#4A505E] hover:text-[#14171F] transition-colors duration-150 cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-moon" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></svg></button></div></header><main class="mx-auto w-full max-w-[1120px] my-10 grid lg:grid-cols-12 gap-8 items-stretch"><aside class="lg:col-span-6 rounded-2xl bg-[#EFECE6] border border-[#14171F]/10 p-8 sm:p-10 flex flex-col justify-between gap-8"><div><p class="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#1D4ED8] tabular-nums">Portal operasional gudang</p><h2 class="mt-3 text-[28px] sm:text-[32px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">Masuk sesuai cabang gudang Anda</h2><p class="mt-3 text-[15px] leading-[1.6] text-[#4A505E] max-w-[440px]">Setiap akun admin dan staf picker otomatis terhubung ke daftar kode Rak &amp; SKU cabangnya sehingga data Jakarta dan Surabaya tetap terpisah</p></div><div class="rounded-xl bg-white border border-[#14171F]/10 divide-y divide-[#14171F]/10"><div class="p-4 flex items-start gap-4"><span class="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#6C7383] tabular-nums pt-0.5 shrink-0">01</span><div><div class="text-[14px] font-semibold text-[#14171F]">Isolasi cabang otomatis</div><p class="mt-1 text-[13px] leading-[1.5] text-[#4A505E]">Akun kalindojkt dan kalindosby terhubung ke database Rak &amp; SKU masing-masing</p></div></div><div class="p-4 flex items-start gap-4"><span class="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#6C7383] tabular-nums pt-0.5 shrink-0">02</span><div><div class="text-[14px] font-semibold text-[#14171F]">Pencocokan Excel &amp; PDF</div><p class="mt-1 text-[13px] leading-[1.5] text-[#4A505E]">Validasi AWB dan deteksi order ganda berjalan sebelum file resi dicetak</p></div></div><div class="p-4 flex items-start gap-4"><span class="font-['IBM_Plex_Mono',monospace] text-[12px] font-medium text-[#6C7383] tabular-nums pt-0.5 shrink-0">03</span><div><div class="text-[14px] font-semibold text-[#14171F]">Koneksi pencetak lokal</div><p class="mt-1 text-[13px] leading-[1.5] text-[#4A505E]">Memerlukan backend Python v1.0.8+ aktif pada port 8001 di komputer gudang</p></div></div></div><div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#14171F]/10 text-[12px] text-[#6C7383] font-['IBM_Plex_Mono',monospace] tabular-nums"><span>Backend lokal: port 8001</span><span>Wajib v1.0.8+</span></div></aside><section class="lg:col-span-6 rounded-2xl bg-white border border-[#14171F]/12 shadow-[0_12px_32px_rgba(20,23,31,0.06)] p-8 sm:p-10 flex flex-col justify-center"><div class="mx-auto w-full max-w-[400px]"><h1 class="text-[28px] sm:text-[32px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#14171F]">Masuk ke akun Anda</h1><p class="mt-2 text-[14px] leading-[1.6] text-[#4A505E]">Masukkan username dan kata sandi untuk membuka ruang kerja pemrosesan label</p><form novalidate="" class="mt-7"><div class="flex items-center justify-between mb-2"><label for="identifier" class="text-[13px] font-medium text-[#14171F]">Username</label><button type="button" class="text-[13px] font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors duration-150">Ganti ke email</button></div><input id="identifier" autocomplete="username" placeholder="Contoh: kalindojkt" class="w-full h-11 px-4 rounded-lg border border-[#14171F]/15 bg-white text-[14px] text-[#14171F] placeholder:text-[#6C7383] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 transition-colors duration-150 mb-5" type="text" value=""><div class="flex items-center justify-between mb-2"><label for="password" class="text-[13px] font-medium text-[#14171F]">Kata sandi</label><button type="button" class="text-[13px] font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors duration-150">Lupa kata sandi</button></div><div class="relative mb-4"><input id="password" autocomplete="current-password" placeholder="Masukkan kata sandi" class="w-full h-11 px-4 rounded-lg border border-[#14171F]/15 bg-white text-[14px] text-[#14171F] placeholder:text-[#6C7383] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 transition-colors duration-150 pr-11" type="password" value=""><button type="button" aria-label="Tampilkan kata sandi" class="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center text-[#6C7383] hover:text-[#14171F] rounded-md transition-colors duration-150"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-eye" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg></button></div><label class="mb-6 flex items-center gap-2.5 min-h-[40px] text-[14px] text-[#4A505E] cursor-pointer select-none"><input class="w-4 h-4 accent-[#1D4ED8] rounded cursor-pointer" type="checkbox" checked=""><span>Ingat akun di perangkat ini</span></label><button type="submit" class="w-full h-12 rounded-lg bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-70 disabled:cursor-not-allowed text-white font-medium text-[15px] inline-flex items-center justify-center gap-2 transition-colors duration-150"><span>Masuk ke Akun</span></button></form><p class="mt-7 pt-5 border-t border-[#14171F]/10 text-center text-[13px] text-[#6C7383]">Belum memiliki akun cabang? <button type="button" class="font-medium text-[#1D4ED8] hover:text-[#1E40AF] transition-colors duration-150">Info akses admin</button></p></div></section></main><footer class="mx-auto w-full max-w-[1120px] flex flex-wrap items-center justify-between gap-4 text-[12px] text-[#6C7383]"><span>© 2026 Label Flow Warehouse Solutions</span><span>Format resi 100 × 150 mm · Jakarta &amp; Surabaya</span></footer></div></div>
+
+
+</body></html>

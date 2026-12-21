@@ -13,12 +13,15 @@ const isLocalhost =
   typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-export const API_CONFIG = { // Force HMR rebuild
-  // Otomatis pilih backend berdasarkan environment
-  BASE_URL: 'http://127.0.0.1:8001',
-  // BASE_URL: isLocalhost
-  //   ? 'http://localhost:8000'  // Development (CMD/local)
-  //   : 'https://web-production-24c99.up.railway.app',  // Production (deployed)
+// URL backend produksi. Bisa dioverride lewat VITE_API_BASE_URL saat build.
+const PRODUCTION_API_BASE_URL =
+  (import.meta as any).env?.VITE_API_BASE_URL ||
+  'https://web-production-24c99.up.railway.app';
+
+export const API_CONFIG = {
+  // Otomatis pilih backend berdasarkan environment.
+  // Di localhost pakai backend lokal, di domain produksi pakai URL Railway.
+  BASE_URL: isLocalhost ? 'http://127.0.0.1:8001' : PRODUCTION_API_BASE_URL,
   PROCESS_LABELS_ENDPOINT: '/process-labels',
   R2_BROKER_URL:
     (import.meta as any).env?.VITE_R2_WORKER_URL ||

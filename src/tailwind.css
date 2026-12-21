@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+
+    /*
+     * Fokus keyboard harus kelihatan di semua kontrol. Sebelumnya tidak ada
+     * satu pun elemen yang memberi dering fokus, jadi pengguna keyboard tidak
+     * tahu posisinya ada di mana.
+     */
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+        outline: 2px solid #1D4ED8;
+        outline-offset: 2px;
+        border-radius: 6px;
+    }
+
+    /* Klik mouse tidak perlu dering, tapi jangan pernah mematikan fokus keyboard. */
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus:not(:focus-visible) {
+        outline: none;
+    }
+
+    /* Hormati preferensi sistem untuk gerak minimal. */
+    @media (prefers-reduced-motion: reduce) {
+
+        *,
+        ::before,
+        ::after {
+            animation-duration: 1ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 1ms !important;
+            scroll-behavior: auto !important;
+        }
+    }
+}
