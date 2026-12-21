@@ -4,24 +4,22 @@ import { FaFileExcel, FaFilePdf, FaCloudUploadAlt, FaCheck } from 'react-icons/f
 
 /**
  * API CONFIGURATION
- * Auto-detect: Gunakan localhost di development, Railway di production.
- * 
- * Jika ingin paksa ke localhost: ganti isLocalhost = true
- * Jika ingin paksa ke production: ganti isLocalhost = false
+ *
+ * Arsitektur LabelFlow: frontend statis boleh dibuka dari domain mana pun
+ * (mis. https://www.labelflow.my.id), tetapi backend yang dipakai SELALU
+ * server Python lokal di PC operator itu sendiri (port 8001).
+ *
+ * Jadi jangan pernah mengarahkan build ke server cloud: setiap PC punya
+ * main.py sendiri, dan data gudangnya ada di PC tersebut.
+ *
+ * Override hanya jika backend benar-benar dipindah ke host lain:
+ * set VITE_API_BASE_URL saat build.
  */
-const isLocalhost =
-  typeof window !== 'undefined' &&
-  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-
-// URL backend produksi. Bisa dioverride lewat VITE_API_BASE_URL saat build.
-const PRODUCTION_API_BASE_URL =
-  (import.meta as any).env?.VITE_API_BASE_URL ||
-  'https://web-production-24c99.up.railway.app';
+const LOCAL_API_BASE_URL = 'http://127.0.0.1:8001';
 
 export const API_CONFIG = {
-  // Otomatis pilih backend berdasarkan environment.
-  // Di localhost pakai backend lokal, di domain produksi pakai URL Railway.
-  BASE_URL: isLocalhost ? 'http://127.0.0.1:8001' : PRODUCTION_API_BASE_URL,
+  // Default: backend Python lokal di PC yang sedang membuka aplikasi.
+  BASE_URL: (import.meta as any).env?.VITE_API_BASE_URL || LOCAL_API_BASE_URL,
   PROCESS_LABELS_ENDPOINT: '/process-labels',
   R2_BROKER_URL:
     (import.meta as any).env?.VITE_R2_WORKER_URL ||

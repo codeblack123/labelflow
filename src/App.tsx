@@ -889,8 +889,10 @@ const App: React.FC = () => {
                     let localInfo: any = null;
 
                     try {
+                        // Backend lokal bisa lambat saat sedang merender PDF, jadi beri
+                        // waktu lebih longgar daripada 2 detik agar tidak salah dianggap mati.
                         const controller = new AbortController();
-                        const timeoutId = setTimeout(() => controller.abort(), 2000);
+                        const timeoutId = setTimeout(() => controller.abort(), 5000);
                         const res = await fetch(`${API_CONFIG.BASE_URL}/backend-version`, { signal: controller.signal });
                         clearTimeout(timeoutId);
 
@@ -908,7 +910,12 @@ const App: React.FC = () => {
                             }
                         } else {
                             // Endpoint /backend-version does not exist yet -> Running old main.py!
-                            const rootRes = await fetch(`${API_CONFIG.BASE_URL}/`, { signal: controller.signal });
+                            // Pakai controller baru: controller sebelumnya sudah di-clearTimeout
+                            // sehingga tidak punya batas waktu dan bisa menggantung.
+                            const rootCtrl = new AbortController();
+                            const rootTimeoutId = setTimeout(() => rootCtrl.abort(), 5000);
+                            const rootRes = await fetch(`${API_CONFIG.BASE_URL}/`, { signal: rootCtrl.signal });
+                            clearTimeout(rootTimeoutId);
                             if (rootRes.ok) {
                                 const rootData = await rootRes.json();
                                 setLocalBackendInfo({

@@ -20,7 +20,7 @@ export const SystemUpdateAdmin: React.FC = () => {
     const [targetGudangIds, setTargetGudangIds] = useState<string[]>([]);
     const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
     const [loading, setLoading] = useState(false);
-    const [msg, setMsg] = useState<{type: 'success' | 'error', text: string} | null>(null);
+    const [msg, setMsg] = useState<{ type: 'success' | 'error', text: string } | null>(null);
 
     // Local Backend Inspector state
     const [localBackend, setLocalBackend] = useState<{
@@ -46,14 +46,17 @@ export const SystemUpdateAdmin: React.FC = () => {
     const checkLocalBackend = async () => {
         setIsCheckingLocal(true);
         try {
-            const urls = [API_CONFIG.BASE_URL, 'http://127.0.0.1:8001', 'http://localhost:8001'];
+            // BASE_URL sudah menunjuk backend lokal PC ini, jadi cukup satu alamat.
+            // localhost disertakan sebagai cadangan bila 127.0.0.1 diblokir kebijakan jaringan.
+            const urls = Array.from(new Set([API_CONFIG.BASE_URL, 'http://localhost:8001']));
             let foundData: any = null;
 
             for (const baseUrl of urls) {
                 if (foundData) break;
                 try {
+                    // Backend lokal bisa lambat saat merender PDF, beri waktu lebih longgar.
                     const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 2000);
+                    const timeoutId = setTimeout(() => controller.abort(), 5000);
                     const res = await fetch(`${baseUrl}/backend-version`, { signal: controller.signal });
                     clearTimeout(timeoutId);
                     if (res.ok) {
@@ -63,7 +66,7 @@ export const SystemUpdateAdmin: React.FC = () => {
                     } else {
                         // Check if root endpoint works (old main.py running)
                         const rootCtrl = new AbortController();
-                        const rootTimeout = setTimeout(() => rootCtrl.abort(), 2000);
+                        const rootTimeout = setTimeout(() => rootCtrl.abort(), 5000);
                         const rootRes = await fetch(`${baseUrl}/`, { signal: rootCtrl.signal });
                         clearTimeout(rootTimeout);
                         if (rootRes.ok) {
@@ -97,7 +100,7 @@ export const SystemUpdateAdmin: React.FC = () => {
                 setVersionCode(data.version_code || '');
                 setTitle(data.title || '');
                 setInstructions(data.instructions || '');
-                
+
                 // Parse split links
                 const links = (data.download_link || '').split('|||');
                 setDownloadLink(links[0] || '');
@@ -106,7 +109,7 @@ export const SystemUpdateAdmin: React.FC = () => {
                 } else {
                     setDownloadLinkBat('');
                 }
-                
+
                 setIsActive(data.is_active || false);
                 setTargetType(data.target_type === 'specific' ? 'specific' : 'all');
                 setTargetGudangIds(Array.isArray(data.target_gudang_ids) ? data.target_gudang_ids : []);
@@ -146,7 +149,7 @@ export const SystemUpdateAdmin: React.FC = () => {
         try {
             // Check if row exists
             const { data: existing } = await supabase.from('system_updates').select('id').limit(1).maybeSingle();
-            
+
             const currentTimestamp = new Date().toISOString();
             const payload: any = {
                 version_code: versionCode,
@@ -186,22 +189,22 @@ export const SystemUpdateAdmin: React.FC = () => {
                 }
 
                 setIsActive(activeStatus);
-                setMsg({ 
-                    type: 'error', 
-                    text: '⚠️ Peringatan: Kolom target gudang belum aktif di Supabase! Harap jalankan script sql/add_gudang_to_system_updates.sql di Supabase SQL Editor agar filter gudang tersimpan.' 
+                setMsg({
+                    type: 'error',
+                    text: '⚠️ Peringatan: Kolom target gudang belum aktif di Supabase! Harap jalankan script sql/add_gudang_to_system_updates.sql di Supabase SQL Editor agar filter gudang tersimpan.'
                 });
                 return;
             }
-            
+
             setIsActive(activeStatus);
-            const targetDesc = targetType === 'all' 
-                ? 'Semua Gudang' 
+            const targetDesc = targetType === 'all'
+                ? 'Semua Gudang'
                 : `${targetGudangIds.length} Gudang Terpilih`;
-            setMsg({ 
-                type: 'success', 
-                text: activeStatus 
-                    ? `✓ Update berhasil dipublish (Aktif)! Ditargetkan untuk: ${targetDesc}.` 
-                    : '✓ Update berhasil dinonaktifkan.' 
+            setMsg({
+                type: 'success',
+                text: activeStatus
+                    ? `✓ Update berhasil dipublish (Aktif)! Ditargetkan untuk: ${targetDesc}.`
+                    : '✓ Update berhasil dinonaktifkan.'
             });
         } catch (err: any) {
             console.error('Error saving system update config:', err);
@@ -253,7 +256,7 @@ export const SystemUpdateAdmin: React.FC = () => {
                         <div>
                             <div className="flex items-center gap-2">
                                 <h3 className="text-sm font-bold text-slate-800">Deteksi Backend Lokal (main.py di Komputer Ini)</h3>
-                                <button 
+                                <button
                                     onClick={checkLocalBackend}
                                     disabled={isCheckingLocal}
                                     className="text-xs text-blue-600 hover:text-blue-800 flex items-center gap-1 font-semibold"
@@ -266,7 +269,7 @@ export const SystemUpdateAdmin: React.FC = () => {
                             {localBackend ? (
                                 <div className="mt-1 text-xs text-slate-600 space-y-0.5">
                                     <p className="flex items-center gap-2 flex-wrap">
-                                        <span className="font-semibold text-slate-700">Versi Terdeteksi:</span> 
+                                        <span className="font-semibold text-slate-700">Versi Terdeteksi:</span>
                                         <span className="bg-emerald-100 text-emerald-800 font-mono px-2 py-0.5 rounded font-bold">{localBackend.version_code || 'Tidak ada versi'}</span>
                                         {versionCode && localBackend.version_code === versionCode && (
                                             <span className="text-emerald-600 font-bold flex items-center gap-1">
@@ -333,27 +336,25 @@ export const SystemUpdateAdmin: React.FC = () => {
                                 Tentukan apakah pop-up update akan muncul untuk semua gudang atau hanya gudang tertentu.
                             </p>
                         </div>
-                        
+
                         <div className="flex items-center gap-2 bg-white p-1 rounded-lg border border-gray-200 self-start sm:self-center">
                             <button
                                 type="button"
                                 onClick={() => setTargetType('all')}
-                                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                                    targetType === 'all'
+                                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${targetType === 'all'
                                         ? 'bg-blue-600 text-white shadow-xs'
                                         : 'text-gray-600 hover:bg-gray-100'
-                                }`}
+                                    }`}
                             >
                                 <FiGlobe className="w-3.5 h-3.5" /> Semua Gudang
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setTargetType('specific')}
-                                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${
-                                    targetType === 'specific'
+                                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors ${targetType === 'specific'
                                         ? 'bg-blue-600 text-white shadow-xs'
                                         : 'text-gray-600 hover:bg-gray-100'
-                                }`}
+                                    }`}
                             >
                                 <FaWarehouse className="w-3.5 h-3.5" /> Gudang Tertentu
                             </button>
@@ -391,26 +392,23 @@ export const SystemUpdateAdmin: React.FC = () => {
                                         <div
                                             key={wh.id}
                                             onClick={() => toggleWarehouseTarget(wh.id)}
-                                            className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                                                isSelected
+                                            className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${isSelected
                                                     ? 'bg-white border-blue-500 shadow-sm text-slate-900 ring-1 ring-blue-500/20'
                                                     : 'bg-white/60 border-gray-200 text-gray-500 hover:bg-white'
-                                            }`}
+                                                }`}
                                         >
                                             <div className="flex items-center gap-2 truncate">
-                                                <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${
-                                                    isSelected ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-400'
-                                                }`}>
+                                                <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${isSelected ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-400'
+                                                    }`}>
                                                     <FaWarehouse className="w-3 h-3" />
                                                 </div>
                                                 <span className="font-semibold truncate">{wh.name}</span>
                                             </div>
 
-                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 flex-shrink-0 ml-2 ${
-                                                isSelected
+                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 flex-shrink-0 ml-2 ${isSelected
                                                     ? 'bg-blue-100 text-blue-700'
                                                     : 'bg-gray-100 text-gray-500'
-                                            }`}>
+                                                }`}>
                                                 {isSelected ? <><FiCheck className="w-3 h-3" /> TARGET</> : <><FiX className="w-3 h-3" /> LEWATI</>}
                                             </span>
                                         </div>
@@ -426,7 +424,7 @@ export const SystemUpdateAdmin: React.FC = () => {
                         </div>
                     )}
                 </div>
-                
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label className="block text-sm font-semibold text-gray-700 mb-1">1. Link Script update_backend.bat</label>
