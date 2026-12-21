@@ -11,8 +11,14 @@ echo.
 echo [INFO] Memeriksa dan mematikan server backend lama (port 8001)...
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8001 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 
-:: Tentukan path tujuan dinamis (C:\Users\NamaUser\Documents\script)
-set "TARGET_DIR=%USERPROFILE%\Documents\script"
+:: Tentukan path tujuan dinamis: gunakan folder tempat script berada jika sudah berisi start.bat/main.py
+set "SCRIPT_DIR=%~dp0"
+if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
+if exist "%SCRIPT_DIR%\start.bat" (
+    set "TARGET_DIR=%SCRIPT_DIR%"
+) else (
+    set "TARGET_DIR=%USERPROFILE%\Documents\script"
+)
 
 :: Cari file main*.py terbaru di folder Downloads menggunakan PowerShell
 echo [INFO] Mencari file main.py terbaru di folder Downloads Anda...
