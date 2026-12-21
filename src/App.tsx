@@ -110,7 +110,7 @@ interface ProSessionItem {
 const SESSION_TIMEOUT = 6 * 60 * 60 * 1000;
 
 const App: React.FC = () => {
-    const [user, setUser] = useState<{ username: string; role: string; full_name?: string; loginDate?: string; theme?: string; tenant_id?: string; parent_account?: string; assigned_warehouses?: string[] } | null>(() => {
+    const [user, setUser] = useState<{ username: string; role: string; full_name?: string; email?: string | null; loginDate?: string; theme?: string; tenant_id?: string; parent_account?: string; assigned_warehouses?: string[] } | null>(() => {
         if (typeof window !== 'undefined') {
             const savedUser = localStorage.getItem('user_session');
             if (savedUser) {

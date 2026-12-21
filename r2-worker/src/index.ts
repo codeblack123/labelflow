@@ -88,8 +88,7 @@ function isOriginAllowed(origin: string | null, allowedCsv: string): boolean {
 function corsHeaders(request: Request, env: BrokerEnv): Record<string, string> {
   const origin = request.headers.get("Origin");
   const allowed = isOriginAllowed(origin, env.ALLOWED_ORIGINS || "");
-  return {
-    "Access-Control-Allow-Origin": allowed && origin ? origin : "https://pro-pulsar-476713-s9.web.app",
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
     "Access-Control-Allow-Headers":
       "Content-Type, Authorization, X-History-Id, X-Gudang-Id, X-Batch-Date, X-File-Kind, X-Filename, X-File-Index",
@@ -97,6 +96,14 @@ function corsHeaders(request: Request, env: BrokerEnv): Record<string, string> {
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
+  // Hanya kirim ACAO untuk origin yang benar-benar diizinkan. Mengirim origin
+  // asing sebagai fallback membuat browser menolak dengan pesan yang menyesatkan
+  // ("header has a value that is not equal to the supplied origin") padahal
+  // masalah sebenarnya origin tidak terdaftar di ALLOWED_ORIGINS.
+  if (allowed && origin) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
 }
 
 function jsonResponse(

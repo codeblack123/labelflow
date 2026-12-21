@@ -43,6 +43,7 @@ interface BatchItem {
     pickerName: string;
     pickerMeta?: ActivePickerItem | null;
     isManual?: boolean;
+    batchNumber?: number;
     status: 'idle' | 'validating' | 'processing' | 'done' | 'error' | 'skipped';
     resultUrl?: string;
     resultFilename?: string;

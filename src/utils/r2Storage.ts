@@ -41,7 +41,13 @@ interface StoredR2Session {
 }
 
 const R2_SESSION_KEY = 'r2_session';
+const R2_SESSION_TIMEOUT_MS = 10_000;
+const R2_SESSION_COOLDOWN_MS = 60_000;
 let activeUploadCount = 0;
+// Setelah kegagalan tingkat jaringan (Worker mati, CORS, offline), jangan ulangi
+// permintaan sesi untuk setiap file dalam batch yang sama. Tanpa ini, satu batch
+// 50 file menghasilkan 50 percobaan gagal dan 50 baris log yang sama.
+let r2SessionCooldownUntil = 0;
 
 function updateBeforeUnloadGuard() {
     if (typeof window === 'undefined') return;
@@ -61,6 +67,7 @@ export function getR2BrokerUrl(): string {
 }
 
 export function clearR2Session(): void {
+    r2SessionCooldownUntil = 0;
     try {
         localStorage.removeItem(R2_SESSION_KEY);
     } catch {
@@ -88,26 +95,56 @@ export async function loginR2Session(username: string, password: string): Promis
     const baseUrl = getR2BrokerUrl();
     if (!baseUrl || !username || !password) return null;
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), R2_SESSION_TIMEOUT_MS);
+
     try {
         const res = await fetch(`${baseUrl}/auth/session`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: username.trim(), password }),
+            signal: controller.signal,
         });
-        if (!res.ok) return null;
+
+        if (res.status === 401 || res.status === 403) {
+            // Kredensial ditolak. Bukan masalah jaringan, jadi tidak perlu cooldown:
+            // percobaan berikutnya dengan kredensial benar harus tetap jalan.
+            console.warn('[R2] Sesi R2 ditolak: username atau kata sandi tidak valid.');
+            return null;
+        }
+
+        if (!res.ok) {
+            r2SessionCooldownUntil = Date.now() + R2_SESSION_COOLDOWN_MS;
+            console.warn(
+                `[R2] Broker R2 membalas ${res.status}. Arsip file dilewati, data utama tetap tersimpan.`
+            );
+            return null;
+        }
+
         const data = (await res.json()) as StoredR2Session;
         if (data?.token) {
+            r2SessionCooldownUntil = 0;
             localStorage.setItem(R2_SESSION_KEY, JSON.stringify(data));
             return data.token;
         }
         return null;
     } catch (err) {
-        console.warn('[R2] Gagal membuat sesi R2:', err);
+        r2SessionCooldownUntil = Date.now() + R2_SESSION_COOLDOWN_MS;
+        const aborted = err instanceof DOMException && err.name === 'AbortError';
+        console.warn(
+            aborted
+                ? `[R2] Broker R2 tidak merespons dalam ${R2_SESSION_TIMEOUT_MS / 1000} detik. Arsip file dilewati.`
+                : '[R2] Tidak dapat menghubungi broker R2 (jaringan/CORS). Arsip file dilewati, data utama tetap tersimpan.'
+        );
         return null;
+    } finally {
+        clearTimeout(timer);
     }
 }
 
 export async function ensureR2Session(user?: { username?: string } | null): Promise<string | null> {
+    if (Date.now() < r2SessionCooldownUntil) return null;
+
     const existing = readStoredR2Session();
     if (existing) {
         const currentUsername = (user?.username || '').trim().toLowerCase();
