@@ -51,17 +51,68 @@ const colorVariants: Record<string, { border: string; icon: string; bg: string }
     purple: { border: 'border-purple-200', icon: 'text-purple-600', bg: 'bg-purple-50' },
 };
 
+const QTY_RECON_MODES: { key: 'off' | 'audit' | 'enforce'; label: string; desc: string; tone: string }[] = [
+    {
+        key: 'off',
+        label: 'Nonaktif',
+        desc: 'Rekonsiliasi qty tidak dijalankan sama sekali.',
+        tone: 'border-gray-300 bg-gray-50 text-gray-700',
+    },
+    {
+        key: 'audit',
+        label: 'Audit Saja',
+        desc: 'Selisih qty dicatat ke tabel audit, proses tetap lanjut.',
+        tone: 'border-amber-300 bg-amber-50 text-amber-800',
+    },
+    {
+        key: 'enforce',
+        label: 'Blokir (Enforce)',
+        desc: 'Proses dihentikan bila qty Excel melebihi qty di label PDF asli.',
+        tone: 'border-red-300 bg-red-50 text-red-800',
+    },
+];
+
 const AdminToolkitFeatures: React.FC<AdminToolkitFeaturesProps> = ({ showToast }) => {
     const [features, setFeatures] = useState<Record<string, boolean>>({});
     const [featureGudangMap, setFeatureGudangMap] = useState<Record<string, string[] | null>>({});
     const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [isSaving, setIsSaving] = useState<string | null>(null);
+    const [qtyReconMode, setQtyReconMode] = useState<'off' | 'audit' | 'enforce'>('enforce');
+    const [isQtyReconSaving, setIsQtyReconSaving] = useState(false);
 
     useEffect(() => {
         fetchWarehouses();
         fetchFeatures();
+        fetchQtyReconMode();
     }, []);
+
+    const fetchQtyReconMode = async () => {
+        try {
+            const res = await axios.get(`${API_CONFIG.BASE_URL}/admin/qty-reconciliation/mode`);
+            const mode = res.data?.mode;
+            if (mode === 'off' || mode === 'audit' || mode === 'enforce') {
+                setQtyReconMode(mode);
+            }
+        } catch (err) {
+            console.error('Failed to fetch qty reconciliation mode', err);
+        }
+    };
+
+    const handleSaveQtyReconMode = async (mode: 'off' | 'audit' | 'enforce') => {
+        if (mode === qtyReconMode || isQtyReconSaving) return;
+        setIsQtyReconSaving(true);
+        try {
+            await axios.post(`${API_CONFIG.BASE_URL}/admin/qty-reconciliation/mode`, { mode });
+            setQtyReconMode(mode);
+            showToast?.(`✓ Mode rekonsiliasi qty: ${QTY_RECON_MODES.find(m => m.key === mode)?.label}`);
+        } catch (err: any) {
+            const msg = err.response?.data?.detail || 'Gagal mengubah mode rekonsiliasi qty';
+            showToast?.(`❌ ${typeof msg === 'string' ? msg : 'Gagal mengubah mode rekonsiliasi qty'}`);
+        } finally {
+            setIsQtyReconSaving(false);
+        }
+    };
 
     const fetchWarehouses = async () => {
         try {
@@ -311,8 +362,8 @@ const AdminToolkitFeatures: React.FC<AdminToolkitFeaturesProps> = ({ showToast }
                             <div
                                 key={feature.key}
                                 className={`rounded-xl border transition-all ${isLocked
-                                        ? 'border-red-200 bg-red-50/50'
-                                        : `${cv.border} bg-white hover:shadow-sm`
+                                    ? 'border-red-200 bg-red-50/50'
+                                    : `${cv.border} bg-white hover:shadow-sm`
                                     }`}
                             >
                                 <div className="flex items-center justify-between p-4">
@@ -396,26 +447,23 @@ const AdminToolkitFeatures: React.FC<AdminToolkitFeaturesProps> = ({ showToast }
                                                     <div
                                                         key={wh.id}
                                                         onClick={() => !isWhSaving && handleToggleWarehouseForFeature(feature.key, wh.id)}
-                                                        className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${
-                                                            isWhActive
+                                                        className={`flex items-center justify-between p-2.5 rounded-lg border text-xs cursor-pointer transition-all ${isWhActive
                                                                 ? 'bg-white border-blue-400 shadow-sm text-slate-900 ring-1 ring-blue-400/20'
                                                                 : 'bg-gray-100/80 border-gray-200 text-gray-500 hover:bg-gray-100'
-                                                        } ${isWhSaving ? 'opacity-50 pointer-events-none' : ''}`}
+                                                            } ${isWhSaving ? 'opacity-50 pointer-events-none' : ''}`}
                                                     >
                                                         <div className="flex items-center gap-2 truncate">
-                                                            <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${
-                                                                isWhActive ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-400'
-                                                            }`}>
+                                                            <div className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${isWhActive ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-400'
+                                                                }`}>
                                                                 <FaWarehouse className="w-3 h-3" />
                                                             </div>
                                                             <span className="font-semibold truncate">{wh.name}</span>
                                                         </div>
 
-                                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 flex-shrink-0 ml-2 ${
-                                                            isWhActive
+                                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 flex-shrink-0 ml-2 ${isWhActive
                                                                 ? 'bg-green-100 text-green-700'
                                                                 : 'bg-gray-200 text-gray-600'
-                                                        }`}>
+                                                            }`}>
                                                             {isWhActive ? <><FiCheck className="w-3 h-3" /> AKTIF</> : <><FiX className="w-3 h-3" /> OFF</>}
                                                         </span>
                                                     </div>
@@ -431,6 +479,51 @@ const AdminToolkitFeatures: React.FC<AdminToolkitFeaturesProps> = ({ showToast }
                             </div>
                         );
                     })}
+                </div>
+
+                {/* Rekonsiliasi Qty Excel vs PDF Asli */}
+                <div className="mt-8 rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="flex items-start gap-3 mb-3">
+                        <div className="w-9 h-9 bg-slate-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                            <FiSave className="w-4 h-4 text-slate-600" />
+                        </div>
+                        <div>
+                            <h3 className="font-bold text-sm text-gray-900">Rekonsiliasi Qty Excel vs Label PDF Asli</h3>
+                            <p className="text-xs text-gray-500 mt-0.5">
+                                Membandingkan qty per SKU di Excel dengan tabel produk pada PDF resi asli.
+                                Mencegah qty digelembungkan lewat edit Excel.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-3">
+                        {QTY_RECON_MODES.map((mode) => {
+                            const isActive = qtyReconMode === mode.key;
+                            return (
+                                <button
+                                    key={mode.key}
+                                    type="button"
+                                    onClick={() => handleSaveQtyReconMode(mode.key)}
+                                    disabled={isQtyReconSaving}
+                                    className={`text-left rounded-lg border p-3 transition-all disabled:opacity-60 ${isActive
+                                            ? `${mode.tone} ring-2 ring-offset-1 ring-slate-400/40`
+                                            : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                                        }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-semibold text-xs">{mode.label}</span>
+                                        {isActive && <FiCheck className="w-3.5 h-3.5" />}
+                                    </div>
+                                    <p className="text-[11px] mt-1 leading-relaxed opacity-80">{mode.desc}</p>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <p className="text-[11px] text-gray-500 mt-3">
+                        ℹ️ Mode <strong>Blokir (Enforce)</strong> adalah default. Gunakan <strong>Audit Saja</strong> bila
+                        ingin memvalidasi hasil parsing PDF pada data nyata sebelum memblokir.
+                    </p>
                 </div>
             </div>
         </div>

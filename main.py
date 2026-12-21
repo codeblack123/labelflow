@@ -31,6 +31,10 @@ import math
 import json
 import asyncio
 
+# Parser tabel produk PDF asli (dipakai untuk rekonsiliasi qty Excel vs label asli).
+# Modul ini sengaja tidak mengimpor main.py agar tidak terjadi circular import.
+from pdf_qty_parser import parse_product_table, sku_qty_map, normalize_sku
+
 
 # --- FONT REGISTRATION ---
 def register_fonts():
@@ -54,6 +58,11 @@ def register_fonts():
 register_fonts()
 
 BACKEND_VERSION = "v1.0.8"
+
+# Urutan SKU sekarang otomatis mengikuti ID dan rak, jadi daftar SKU Posisi Khusus
+# (sku_priority_bottom) tidak lagi dipakai saat menyusun packing list maupun label PDF.
+# Data dan endpoint CRUD-nya tetap ada; ubah ke True untuk mengaktifkan lagi.
+SKU_PRIORITY_BOTTOM_ENABLED = False
 
 def get_main_file_info():
     try:
@@ -3396,6 +3405,117 @@ async def is_feature_active_for_gudang(feature_key: str, gudang_id: Optional[str
     return not is_locked
 
 
+# ============================================================================
+# ADMIN: REKONSILIASI QTY EXCEL vs PDF ASLI
+# ============================================================================
+
+class QtyReconciliationModeItem(BaseModel):
+    mode: str
+    gudang_id: Optional[str] = None
+
+
+@app.get("/admin/qty-reconciliation/audit")
+async def get_qty_reconciliation_audit(
+    limit: int = Query(100, ge=1, le=1000),
+    status: Optional[str] = Query(None),
+    order_id: Optional[str] = Query(None),
+    gudang_id: Optional[str] = Query(None),
+):
+    """Ambil jejak rekonsiliasi qty terbaru untuk audit."""
+    try:
+        params = [f"select=*", f"order=created_at.desc", f"limit={limit}"]
+        if status:
+            params.append(f"status=eq.{urllib.parse.quote(status)}")
+        if order_id:
+            params.append(f"order_id=eq.{urllib.parse.quote(order_id)}")
+        clean_gid = sanitize_gudang_id(gudang_id)
+        if clean_gid:
+            params.append(f"gudang_id=eq.{urllib.parse.quote(clean_gid)}")
+
+        rows = await supabase_fetch("GET", f"label_qty_audit?{'&'.join(params)}")
+        return {"success": True, "data": rows or []}
+    except Exception as e:
+        print(f"[QTY-RECON] Gagal membaca audit: {e}")
+        raise HTTPException(status_code=500, detail=f"Gagal membaca audit rekonsiliasi: {e}")
+
+
+@app.get("/admin/qty-reconciliation/mode")
+async def get_qty_reconciliation_mode_endpoint():
+    """Baca mode rekonsiliasi yang sedang aktif."""
+    mode = await get_qty_reconciliation_mode()
+    return {"success": True, "mode": mode, "available_modes": list(QTY_RECONCILIATION_MODES)}
+
+
+@app.post("/admin/qty-reconciliation/mode")
+async def set_qty_reconciliation_mode(item: QtyReconciliationModeItem):
+    """
+    Ubah mode rekonsiliasi qty.
+
+    Mode disimpan sebagai feature flag `qty_reconciliation_mode_<mode>`.
+    Hanya satu mode yang boleh aktif; mode lain di-set is_locked=False.
+    """
+    mode = (item.mode or "").strip().lower()
+    if mode not in QTY_RECONCILIATION_MODES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Mode tidak valid. Pilihan: {', '.join(QTY_RECONCILIATION_MODES)}",
+        )
+
+    try:
+        for candidate in QTY_RECONCILIATION_MODES:
+            feature_key = f"qty_reconciliation_mode_{candidate}"
+            is_locked = (candidate == mode)
+            existing = await supabase_fetch(
+                "GET", f"toolkit_feature_locks?feature_key=eq.{urllib.parse.quote(feature_key)}"
+            )
+            if existing:
+                await supabase_fetch(
+                    "PATCH",
+                    f"toolkit_feature_locks?feature_key=eq.{urllib.parse.quote(feature_key)}",
+                    data={"is_locked": is_locked},
+                )
+            else:
+                await supabase_fetch(
+                    "POST",
+                    "toolkit_feature_locks",
+                    data={"feature_key": feature_key, "is_locked": is_locked},
+                )
+
+        # Sinkronkan cache lokal agar mode langsung berlaku tanpa restart.
+        try:
+            cache_file = "toolkit_features_cache.json"
+            cached_data = []
+            if os.path.exists(cache_file):
+                with open(cache_file, 'r', encoding='utf-8') as f:
+                    c_load = json.load(f)
+                    if isinstance(c_load, list):
+                        cached_data = c_load
+            for candidate in QTY_RECONCILIATION_MODES:
+                feature_key = f"qty_reconciliation_mode_{candidate}"
+                found = False
+                for c_item in cached_data:
+                    if c_item.get('feature_key') == feature_key:
+                        c_item['is_locked'] = (candidate == mode)
+                        found = True
+                        break
+                if not found:
+                    cached_data.append({
+                        "feature_key": feature_key,
+                        "is_locked": (candidate == mode),
+                    })
+            with open(cache_file, 'w', encoding='utf-8') as f:
+                json.dump(cached_data, f)
+        except Exception as e_cache:
+            print(f"[QTY-RECON] Gagal update cache mode: {e_cache}")
+
+        print(f"[QTY-RECON] Mode rekonsiliasi diubah menjadi '{mode}'")
+        return {"success": True, "mode": mode}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[QTY-RECON] Gagal mengubah mode: {e}")
+        raise HTTPException(status_code=500, detail=f"Gagal mengubah mode rekonsiliasi: {e}")
+
 
 @app.put("/settings/formatting/columns/{id}")
 async def update_column_setting(id: UUID, item: ColumnSettingUpdate):
@@ -4142,12 +4262,13 @@ async def generate_packing_list(
               
         # Fetch Priority Bottom List
         priority_skus = set()
-        try:
-            p_data = await supabase_fetch("GET", "sku_priority_bottom?select=sku")
-            priority_skus = {p['sku'].strip().upper() for p in p_data}
-            print(f"[PACKING LIST] Loaded {len(priority_skus)} priority bottom SKUs")
-        except Exception as e:
-            print(f"[PACKING LIST] Failed to load priority list: {e}")
+        if SKU_PRIORITY_BOTTOM_ENABLED:
+            try:
+                p_data = await supabase_fetch("GET", "sku_priority_bottom?select=sku")
+                priority_skus = {p['sku'].strip().upper() for p in p_data}
+                print(f"[PACKING LIST] Loaded {len(priority_skus)} priority bottom SKUs")
+            except Exception as e:
+                print(f"[PACKING LIST] Failed to load priority list: {e}")
 
         # Process Grouping
         # Group by MSKU
@@ -5028,6 +5149,266 @@ def calculate_available_rows(page_height, clear_start_y, row_height=18, margin_b
     available_height = page_height - clear_start_y - margin_bottom + 5
     max_rows = int(available_height / row_height) - 1
     return max(0, max_rows)
+
+
+# ============================================================================
+# REKONSILIASI QTY EXCEL vs PDF ASLI
+# ============================================================================
+# Celah yang ditutup: /process-labels menjumlahkan qty per MSKU per ID Pesanan
+# dari file Excel. Excel bisa diedit staf, jadi qty di dalamnya tidak bisa
+# dipercaya. Tabel produk di PDF resi asli dipakai sebagai pembanding.
+#
+# Aturan (hanya memblokir pada sinyal berkonfidensi tinggi):
+#   excel_qty > pdf_qty                 -> BLOCK (vektor inflasi qty)
+#   excel_qty < pdf_qty                 -> WARN  (kurang packing, bukan fraud)
+#   SKU ada di Excel, tidak ada di PDF  -> WARN  (bisa jadi parser meleset)
+#   SKU ada di PDF, tidak ada di Excel  -> WARN  (barang terlewat)
+#   Tabel PDF tidak terparse            -> WARN, tidak memblokir
+# ============================================================================
+
+QTY_RECONCILIATION_MODES = ("off", "audit", "enforce")
+QTY_RECONCILIATION_DEFAULT_MODE = "enforce"
+QTY_RECONCILIATION_MAX_ROW_QTY = 999
+_QTY_RECON_FUZZY_MIN_LEN = 8
+
+
+async def get_qty_reconciliation_mode() -> str:
+    """Baca mode rekonsiliasi dari feature flag. Default: enforce."""
+    try:
+        features = await get_toolkit_features()
+    except Exception as e:
+        print(f"[QTY-RECON] Gagal membaca feature flag, pakai default '{QTY_RECONCILIATION_DEFAULT_MODE}': {e}")
+        return QTY_RECONCILIATION_DEFAULT_MODE
+
+    if not isinstance(features, list):
+        return QTY_RECONCILIATION_DEFAULT_MODE
+
+    active = set()
+    for feature in features:
+        key = str(feature.get("feature_key") or "")
+        if key.startswith("qty_reconciliation_mode_") and feature.get("is_locked"):
+            active.add(key.replace("qty_reconciliation_mode_", ""))
+
+    for mode in ("enforce", "audit", "off"):
+        if mode in active:
+            return mode
+    return QTY_RECONCILIATION_DEFAULT_MODE
+
+
+def _qty_recon_fuzzy_lookup(sku: str, pdf_map: dict) -> Optional[str]:
+    """Cari SKU PDF yang paling mungkin sama dengan SKU Excel (toleran format)."""
+    if not sku:
+        return None
+    if sku in pdf_map:
+        return sku
+    for pdf_sku in pdf_map:
+        if len(sku) < _QTY_RECON_FUZZY_MIN_LEN or len(pdf_sku) < _QTY_RECON_FUZZY_MIN_LEN:
+            continue
+        if sku in pdf_sku or pdf_sku in sku:
+            return pdf_sku
+        if sku[-12:] == pdf_sku[-12:]:
+            return pdf_sku
+    return None
+
+
+def _qty_recon_entry(order_id, sku, excel_qty, pdf_qty, status, reason, page_index=None):
+    return {
+        "order_id": order_id,
+        "sku": sku,
+        "excel_qty": excel_qty,
+        "pdf_qty": pdf_qty,
+        "status": status,
+        "reason": reason,
+        "page_index": page_index,
+    }
+
+
+def reconcile_excel_with_original_pdf(
+    awb_to_items: dict,
+    all_pages: list,
+    awb_to_id_mapping: dict,
+    mode: str,
+) -> dict:
+    """
+    Bandingkan qty Excel (hasil agregasi) dengan tabel produk di PDF asli.
+
+    Mengembalikan dict berisi mode, blocking, warnings, audit_rows,
+    checked_orders, dan unparsed_orders. Tidak pernah melempar exception:
+    kegagalan parsing PDF hanya menghasilkan warning.
+    """
+    result = {
+        "mode": mode,
+        "blocking": [],
+        "warnings": [],
+        "audit_rows": [],
+        "checked_orders": 0,
+        "unparsed_orders": 0,
+    }
+    if mode == "off":
+        return result
+
+    # 1. Kumpulkan tabel produk PDF per identifier (gabung halaman lanjutan).
+    pdf_maps = {}
+    pdf_page_index = {}
+    for page_info in all_pages:
+        awb_key = page_info.get("awb")
+        if not awb_key or page_info.get("is_junk"):
+            continue
+        page = page_info.get("page")
+        if page is None:
+            continue
+        try:
+            table = parse_product_table(page)
+        except Exception as e:
+            print(f"[QTY-RECON] Gagal parse halaman {page_info.get('page_num')}: {e}")
+            continue
+        if not table.parsed:
+            continue
+        page_map = sku_qty_map(table)
+        if not page_map:
+            continue
+        bucket = pdf_maps.setdefault(awb_key, {})
+        for sku, qty in page_map.items():
+            bucket[sku] = bucket.get(sku, 0) + qty
+        pdf_page_index.setdefault(awb_key, page_info.get("page_num"))
+
+    # 2. Bandingkan per order.
+    for awb_key, pdf_map in pdf_maps.items():
+        canonical = awb_to_id_mapping.get(awb_key, awb_key)
+        excel_items = awb_to_items.get(awb_key)
+        if excel_items is None:
+            excel_items = awb_to_items.get(canonical)
+        if not excel_items:
+            continue
+
+        result["checked_orders"] += 1
+        page_index = pdf_page_index.get(awb_key)
+
+        excel_map = {}
+        for item in excel_items:
+            sku = normalize_sku(item.get("msku"))
+            if not sku:
+                continue
+            excel_map[sku] = excel_map.get(sku, 0) + int(item.get("jumlah") or 0)
+
+        if not excel_map:
+            continue
+
+        matched_pdf_skus = set()
+        for sku, excel_qty in excel_map.items():
+            pdf_sku = _qty_recon_fuzzy_lookup(sku, pdf_map)
+            if pdf_sku is None:
+                entry = _qty_recon_entry(
+                    canonical, sku, excel_qty, None, "sku_missing_in_pdf",
+                    "SKU ada di Excel tapi tidak ditemukan di tabel produk PDF asli",
+                    page_index,
+                )
+                result["warnings"].append(entry)
+                result["audit_rows"].append(entry)
+                continue
+
+            matched_pdf_skus.add(pdf_sku)
+            pdf_qty = pdf_map[pdf_sku]
+
+            if excel_qty > pdf_qty:
+                entry = _qty_recon_entry(
+                    canonical, sku, excel_qty, pdf_qty, "excel_gt_pdf",
+                    f"Qty Excel ({excel_qty}) lebih besar dari qty di label asli ({pdf_qty})",
+                    page_index,
+                )
+                result["blocking"].append(entry)
+                result["audit_rows"].append(entry)
+            elif excel_qty < pdf_qty:
+                entry = _qty_recon_entry(
+                    canonical, sku, excel_qty, pdf_qty, "excel_lt_pdf",
+                    f"Qty Excel ({excel_qty}) lebih kecil dari qty di label asli ({pdf_qty})",
+                    page_index,
+                )
+                result["warnings"].append(entry)
+                result["audit_rows"].append(entry)
+            else:
+                result["audit_rows"].append(_qty_recon_entry(
+                    canonical, sku, excel_qty, pdf_qty, "match",
+                    "Qty Excel sama dengan label asli", page_index,
+                ))
+
+        # SKU yang hanya ada di PDF (barang terlewat dari Excel).
+        for pdf_sku, pdf_qty in pdf_map.items():
+            if pdf_sku in matched_pdf_skus:
+                continue
+            entry = _qty_recon_entry(
+                canonical, pdf_sku, 0, pdf_qty, "sku_missing_in_excel",
+                "SKU ada di label asli tapi tidak ada di Excel", page_index,
+            )
+            result["warnings"].append(entry)
+            result["audit_rows"].append(entry)
+
+    # 3. Order yang tabel PDF-nya tidak terparse sama sekali.
+    for awb_key in awb_to_items:
+        if awb_key in pdf_maps:
+            continue
+        canonical = awb_to_id_mapping.get(awb_key, awb_key)
+        if canonical in pdf_maps:
+            continue
+        result["unparsed_orders"] += 1
+
+    return result
+
+
+def validate_excel_row_quantities(awb_to_items: dict) -> list:
+    """Tolak qty per baris di luar rentang wajar (mis. 0 atau > 999)."""
+    problems = []
+    for awb_key, items in awb_to_items.items():
+        for item in items:
+            try:
+                qty = int(item.get("jumlah"))
+            except (TypeError, ValueError):
+                problems.append({"order_id": awb_key, "sku": item.get("msku"), "qty": item.get("jumlah")})
+                continue
+            if qty < 1 or qty > QTY_RECONCILIATION_MAX_ROW_QTY:
+                problems.append({"order_id": awb_key, "sku": item.get("msku"), "qty": qty})
+    return problems
+
+
+def build_qty_mismatch_detail(blocking: list) -> dict:
+    """Bentuk payload detail HTTPException untuk frontend."""
+    return {
+        "code": "QTY_MISMATCH",
+        "message": (
+            f"Qty di Excel lebih besar dari qty di label PDF asli untuk {len(blocking)} item. "
+            "Proses dihentikan untuk mencegah selisih barang."
+        ),
+        "mismatches": blocking[:50],
+        "total": len(blocking),
+    }
+
+
+async def save_qty_audit_rows(audit_rows: list, context: dict) -> None:
+    """Simpan jejak rekonsiliasi ke Supabase. Tidak pernah menghentikan proses."""
+    if not audit_rows:
+        return
+    payload = []
+    for row in audit_rows:
+        payload.append({
+            "tenant_id": context.get("tenant_id"),
+            "gudang_id": context.get("gudang_id"),
+            "username": context.get("username"),
+            "picker_name": context.get("picker_name"),
+            "excel_filename": context.get("excel_filename"),
+            "order_id": row.get("order_id"),
+            "sku": row.get("sku"),
+            "excel_qty": row.get("excel_qty"),
+            "pdf_qty": row.get("pdf_qty"),
+            "status": row.get("status"),
+            "mode": context.get("mode"),
+            "reason": row.get("reason"),
+            "page_index": row.get("page_index"),
+        })
+    try:
+        await supabase_fetch("POST", "label_qty_audit", data=payload)
+        print(f"[QTY-RECON] {len(payload)} baris audit tersimpan (mode={context.get('mode')})")
+    except Exception as e:
+        print(f"[QTY-RECON] Gagal menyimpan audit (proses tetap lanjut): {e}")
 
 
 def is_junk_page(page):
@@ -6927,7 +7308,7 @@ async def process_labels(
         is_priority_top_active = True
         special_skus = set()
         
-        if sort_by_sku_count:
+        if SKU_PRIORITY_BOTTOM_ENABLED and sort_by_sku_count:
             try:
                 features = await supabase_fetch("GET", "toolkit_feature_locks?select=feature_key,is_locked")
                 if isinstance(features, list):
@@ -7439,7 +7820,56 @@ async def process_labels(
         
         # Bandingkan hanya primary IDs (bukan semua AWB + ID)
         unmatched_excel = excel_primary_ids - matched_canonical_ids
-        
+
+        # ====================================================================
+        # 4b. REKONSILIASI QTY: Excel vs tabel produk PDF asli
+        # ====================================================================
+        # Excel bisa diedit (baris digandakan) sehingga qty per MSKU bisa
+        # menggelembung. PDF resi asli dipakai sebagai sumber kebenaran.
+        # Hanya excel_qty > pdf_qty yang memblokir (vektor inflasi qty).
+        qty_recon_mode = await get_qty_reconciliation_mode()
+        if qty_recon_mode != "off":
+            row_problems = validate_excel_row_quantities(awb_to_items)
+            if row_problems:
+                print(f"[QTY-RECON] {len(row_problems)} baris Excel dengan qty tidak wajar: {row_problems[:5]}")
+
+            recon = reconcile_excel_with_original_pdf(
+                awb_to_items,
+                all_pages,
+                awb_to_id_mapping,
+                qty_recon_mode,
+            )
+            print(
+                f"[QTY-RECON] mode={qty_recon_mode} "
+                f"checked={recon['checked_orders']} "
+                f"blocking={len(recon['blocking'])} "
+                f"warnings={len(recon['warnings'])} "
+                f"unparsed={recon['unparsed_orders']}"
+            )
+
+            # Catatan: pakai sanitize_gudang_id() langsung, BUKAN clean_gid.
+            # clean_gid hanya ter-assign di dalam blok format tertentu sehingga
+            # bisa NameError pada format standar.
+            await save_qty_audit_rows(recon["audit_rows"], {
+                "tenant_id": tenant_id,
+                "gudang_id": sanitize_gudang_id(gudang_id),
+                "username": username,
+                "picker_name": picker_name,
+                "excel_filename": excel_filename,
+                "mode": qty_recon_mode,
+            })
+
+            if recon["blocking"] and qty_recon_mode == "enforce":
+                for _b in recon["blocking"][:10]:
+                    print(
+                        f"[QTY-RECON][BLOCK] order={_b['order_id']} sku={_b['sku']} "
+                        f"excel={_b['excel_qty']} pdf={_b['pdf_qty']}"
+                    )
+                raise HTTPException(
+                    status_code=409,
+                    detail=build_qty_mismatch_detail(recon["blocking"]),
+                )
+
         # AWB di PDF yang tidak ada di Excel
         # Hanya ambil dari pages yang TIDAK matched, punya primary identifier,
         # DAN bukan junk page atau continuation page (lanjutan pretelan)
@@ -8307,7 +8737,7 @@ async def process_labels_with_stats(
         is_priority_top_active = True
         special_skus = set()
         
-        if sort_by_sku_count:
+        if SKU_PRIORITY_BOTTOM_ENABLED and sort_by_sku_count:
             try:
                 features = await supabase_fetch("GET", "toolkit_feature_locks?select=feature_key,is_locked")
                 if isinstance(features, list):
@@ -8819,7 +9249,53 @@ async def process_labels_with_stats(
         
         # Bandingkan hanya primary IDs (bukan semua AWB + ID)
         unmatched_excel = excel_primary_ids - matched_canonical_ids
-        
+
+        # ====================================================================
+        # 4b. REKONSILIASI QTY: Excel vs tabel produk PDF asli
+        # ====================================================================
+        # Sama seperti /process-labels: qty Excel tidak dipercaya, PDF asli
+        # dipakai sebagai pembanding. Hanya excel_qty > pdf_qty yang memblokir.
+        qty_recon_mode = await get_qty_reconciliation_mode()
+        if qty_recon_mode != "off":
+            row_problems = validate_excel_row_quantities(awb_to_items)
+            if row_problems:
+                print(f"[QTY-RECON] {len(row_problems)} baris Excel dengan qty tidak wajar: {row_problems[:5]}")
+
+            recon = reconcile_excel_with_original_pdf(
+                awb_to_items,
+                all_pages,
+                awb_to_id_mapping,
+                qty_recon_mode,
+            )
+            print(
+                f"[QTY-RECON] mode={qty_recon_mode} "
+                f"checked={recon['checked_orders']} "
+                f"blocking={len(recon['blocking'])} "
+                f"warnings={len(recon['warnings'])} "
+                f"unparsed={recon['unparsed_orders']}"
+            )
+
+            # Sama seperti /process-labels: hindari clean_gid yang kondisional.
+            await save_qty_audit_rows(recon["audit_rows"], {
+                "tenant_id": tenant_id,
+                "gudang_id": sanitize_gudang_id(gudang_id),
+                "username": username,
+                "picker_name": picker_name,
+                "excel_filename": excel_filename,
+                "mode": qty_recon_mode,
+            })
+
+            if recon["blocking"] and qty_recon_mode == "enforce":
+                for _b in recon["blocking"][:10]:
+                    print(
+                        f"[QTY-RECON][BLOCK] order={_b['order_id']} sku={_b['sku']} "
+                        f"excel={_b['excel_qty']} pdf={_b['pdf_qty']}"
+                    )
+                raise HTTPException(
+                    status_code=409,
+                    detail=build_qty_mismatch_detail(recon["blocking"]),
+                )
+
         # AWB di PDF yang tidak ada di Excel
         # Hanya ambil dari pages yang TIDAK matched, punya primary identifier,
         # DAN bukan junk page atau continuation page (lanjutan pretelan)
@@ -10002,11 +10478,12 @@ async def toolkit_generate_packing_list(
         # Sort by priority and QTY descending
         # Fetch Priority Bottom List
         priority_skus = set()
-        try:
-            p_data = await supabase_fetch("GET", "sku_priority_bottom?select=sku")
-            priority_skus = {p['sku'].strip().upper() for p in p_data}
-        except Exception:
-            pass
+        if SKU_PRIORITY_BOTTOM_ENABLED:
+            try:
+                p_data = await supabase_fetch("GET", "sku_priority_bottom?select=sku")
+                priority_skus = {p['sku'].strip().upper() for p in p_data}
+            except Exception:
+                pass
 
         def get_priority(sku):
             return 1 if sku in priority_skus else 0

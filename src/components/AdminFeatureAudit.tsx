@@ -9,7 +9,7 @@ interface FeatureItem {
     name: string;
     description: string;
     component: string;
-    status: 'active' | 'updated' | 'vip';
+    status: 'active' | 'updated' | 'vip' | 'disabled';
     statusLabel: string;
 }
 
@@ -46,7 +46,7 @@ const FEATURE_REGISTRY: FeatureItem[] = [
     // ⚙️ Admin Control Center
     { id: 'admin-db-sku', category: 'admin', categoryLabel: 'Admin Control Center', name: 'Database SKU & Lokasi Rak', description: 'Kelola mapping ID Custom, Kode SKU, Lokasi Rak, Import/Export.', component: 'AdminSkuDatabase.tsx', status: 'active', statusLabel: 'STABIL (100%)' },
     { id: 'admin-grouping', category: 'admin', categoryLabel: 'Admin Control Center', name: 'Grouping / Packing MSKU', description: 'Konfigurasi deteksi barang campur dan aturan grouping.', component: 'AdminSkuGrouping.tsx', status: 'active', statusLabel: 'STABIL (100%)' },
-    { id: 'admin-priority', category: 'admin', categoryLabel: 'Admin Control Center', name: 'Atur Urutan Akhir', description: 'Pengaturan urutan prioritas cetak SKU akhir.', component: 'AdminSkuPriority.tsx', status: 'active', statusLabel: 'STABIL (100%)' },
+    { id: 'admin-priority', category: 'admin', categoryLabel: 'Admin Control Center', name: 'Atur Urutan Akhir', description: 'Dinonaktifkan. Urutan SKU sekarang otomatis mengikuti ID dan rak.', component: 'AdminSkuPriority.tsx', status: 'disabled', statusLabel: 'NONAKTIF' },
     { id: 'admin-label-priority', category: 'admin', categoryLabel: 'Admin Control Center', name: 'Urutan Akhir Label', description: 'Urutan khusus pencetakan label resi.', component: 'AdminLabelPriority.tsx', status: 'active', statusLabel: 'STABIL (100%)' },
     { id: 'admin-bulky', category: 'admin', categoryLabel: 'Admin Control Center', name: 'SKU Besar (Bulky)', description: 'Penanganan khusus untuk SKU berukuran besar.', component: 'AdminSkuBulky.tsx', status: 'active', statusLabel: 'STABIL (100%)' },
     { id: 'admin-formatting', category: 'admin', categoryLabel: 'Admin Control Center', name: 'Format Packing List', description: 'Aturan tata letak & pemformatan kolom packing list.', component: 'AdminSkuFormatting.tsx', status: 'active', statusLabel: 'STABIL (100%)' },
@@ -298,6 +298,8 @@ const AdminFeatureAudit: React.FC<{ showToast?: (message: string) => void }> = (
                                         ? 'bg-blue-50 text-blue-700 border-blue-200'
                                         : item.status === 'vip'
                                         ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : item.status === 'disabled'
+                                        ? 'bg-[#F4F4F5] text-[#525252] border-[#171717]/12'
                                         : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                 }`}>
                                     {item.statusLabel}

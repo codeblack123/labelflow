@@ -60,6 +60,9 @@ interface AdminProps {
 
 type AdminView = 'database' | 'grouping' | 'priority' | 'labelPriority' | 'bulky' | 'formatting' | 'labelSettings' | 'dataManager' | 'toolkitAccess' | 'menuSettings' | 'pickerAccess' | 'notifications' | 'userManager' | 'barangKhusus' | 'runningText' | 'sqlEditor' | 'networkDiagnostics' | 'skuVip' | 'skuVip10k' | 'skuVip20k' | 'skuVip50k' | 'tableCleaner' | 'featureAudit' | 'systemUpdate' | 'staffManager' | 'skuBundling' | 'pdfHistoryExtractor';
 
+// Urutan SKU sekarang otomatis mengikuti ID dan rak, jadi panel prioritas manual dinonaktifkan.
+const SKU_PRIORITY_ENABLED = false;
+
 const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMenuSettingsChanged }) => {
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [pin, setPin] = useState('');
@@ -101,7 +104,7 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
             items: [
                 { id: 'database', label: 'Database SKU', icon: Database },
                 { id: 'grouping', label: 'Grouping / Packing', icon: Layers },
-                { id: 'priority', label: 'Atur Urutan Akhir', icon: TrendingDown },
+                { id: 'priority', label: 'Atur Urutan Akhir', icon: TrendingDown, disabled: !SKU_PRIORITY_ENABLED, disabledNote: 'Nonaktif. Urutan SKU sekarang otomatis mengikuti ID dan rak.' },
                 { id: 'labelPriority', label: 'Urutan Akhir Label', icon: TrendingDown },
                 { id: 'bulky', label: 'SKU Besar (Bulky)', icon: Package },
                 { id: 'formatting', label: 'Format Packing List', icon: Settings },
@@ -139,7 +142,7 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                 { id: 'tableCleaner', label: 'Table Cleaner', icon: Trash2 },
             ]
         } : null
-    ].filter(Boolean) as { title: string, items: { id: string, label: string, icon: any }[] }[];
+    ].filter(Boolean) as { title: string, items: { id: string, label: string, icon: any, disabled?: boolean, disabledNote?: string }[] }[];
 
     useEffect(() => {
         // Check session storage for existing auth
@@ -319,6 +322,21 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                                 {category.items.map((item) => {
                                     const isActive = activeView === item.id;
                                     const Icon = item.icon;
+                                    if (item.disabled) {
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                disabled
+                                                title={item.disabledNote}
+                                                className="h-9 text-left px-2.5 rounded-lg flex items-center gap-2.5 text-[13px] font-normal text-[#737373] cursor-not-allowed"
+                                            >
+                                                <Icon size={16} strokeWidth={1.5} className="shrink-0 text-[#737373]" aria-hidden="true" />
+                                                <span className="truncate">{item.label}</span>
+                                                <span className="ml-auto shrink-0 text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#F4F4F5] text-[#525252] border border-[#171717]/8">Nonaktif</span>
+                                            </button>
+                                        );
+                                    }
                                     return (
                                         <button
                                             key={item.id}
@@ -348,9 +366,11 @@ const Admin: React.FC<AdminProps> = ({ showToast, user, activeWarehouseId, onMen
                     <div className={activeView === 'grouping' ? 'block' : 'hidden'}>
                         <AdminSkuGrouping showToast={showToast} />
                     </div>
-                    <div className={activeView === 'priority' ? 'block' : 'hidden'}>
-                        <AdminSkuPriority showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
-                    </div>
+                    {SKU_PRIORITY_ENABLED && (
+                        <div className={activeView === 'priority' ? 'block' : 'hidden'}>
+                            <AdminSkuPriority showToast={showToast} activeWarehouseId={activeWarehouseId} user={user} />
+                        </div>
+                    )}
                     <div className={activeView === 'labelPriority' ? 'block' : 'hidden'}>
                         <AdminLabelPriority showToast={showToast} />
                     </div>
