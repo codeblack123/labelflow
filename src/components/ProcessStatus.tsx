@@ -14,27 +14,34 @@ const ProcessStatusView: React.FC<ProcessStatusProps> = ({ status, progress, err
 
   return (
     <div className="mt-6 p-5 bg-white rounded-xl border border-[#171717]/10">
-      <div className="flex items-center justify-between mb-3">
+      <div className={`flex items-center justify-between ${isError ? '' : 'mb-3'}`}>
         <span className="text-[13px] font-medium text-[#171717]">
           {status === ProcessStatus.UPLOADING && 'Mengunggah file…'}
           {status === ProcessStatus.PROCESSING && 'Sedang menyesuaikan resi…'}
           {status === ProcessStatus.COMPLETED && 'Proses selesai'}
-          {status === ProcessStatus.ERROR && 'Terjadi kesalahan'}
+          {status === ProcessStatus.ERROR && 'Proses dihentikan'}
         </span>
-        <span className="font-['IBM_Plex_Mono',monospace] text-[13px] font-medium text-[#171717] tabular-nums">
-          {progress}%
-        </span>
+        {!isError && (
+          <span className="font-['IBM_Plex_Mono',monospace] text-[13px] font-medium text-[#171717] tabular-nums">
+            {progress}%
+          </span>
+        )}
       </div>
 
-      <div className="w-full bg-[#F4F4F5] rounded-md h-2 overflow-hidden">
-        <div
-          className={`h-full rounded-md ${isError ? 'bg-[#DC2626]' : 'bg-blue-600'}`}
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      {/* Saat proses berhenti, angka persen hanya menimbulkan pertanyaan
+          ("90% itu artinya berapa banyak yang sudah masuk?"). Bar dan angka
+          disembunyikan, pesan penyebabnya yang ditampilkan. */}
+      {!isError && (
+        <div className="w-full bg-[#F4F4F5] rounded-md h-2 overflow-hidden">
+          <div
+            className="h-full rounded-md bg-blue-600"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      )}
 
       {isError && (
-        <p className="mt-3 text-[13px] text-[#B91C1C] bg-[#FEF2F2] p-3 rounded-lg border border-[#DC2626]/20">
+        <p className="text-[13px] text-[#B91C1C] bg-[#FEF2F2] p-3 rounded-lg border border-[#DC2626]/20">
           {error || 'Gagal memproses file. Pastikan format file sesuai.'}
         </p>
       )}

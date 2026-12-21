@@ -18,6 +18,8 @@ import Admin from './components/Admin';
 import Toolkit from './components/Toolkit';
 import FolderErrorModal from './components/FolderErrorModal';
 import GlobalNotificationModal from './components/GlobalNotificationModal';
+import QtyMismatchModal from './components/QtyMismatchModal';
+import { describeProcessFailure, QtyMismatchPayload } from './utils/errorMessages';
 import { saveFileToDB, getFileFromDB, deleteFileFromDB, saveProcessedItemsToLocal, getProcessedItemsByOrderIds, saveHistoryToLocal, deleteHistoryFromLocal, deleteProcessedItemsByExcelFile, deleteHistoryByExcelFile, deleteProcessedItemsByOrderIds } from './utils/db';
 import { archiveBatchToR2, loginR2Session, clearR2Session, deleteR2Batch } from './utils/r2Storage';
 import LandingPage from './components/LandingPage';
@@ -767,6 +769,7 @@ const App: React.FC = () => {
     }, []);
     const [processStats, setProcessStats] = useState<ProcessStats | null>(null);
     const [duplicateData, setDuplicateData] = useState<{ count: number; items: any[]; onForceReProcess?: () => Promise<void>; } | null>(null);
+    const [qtyMismatchData, setQtyMismatchData] = useState<QtyMismatchPayload | null>(null);
     const [isCleaningDuplicates, setIsCleaningDuplicates] = useState(false);
 
     const cleanDuplicateItemsFromDB = async (items: any[]) => {
@@ -1045,6 +1048,7 @@ const App: React.FC = () => {
     const [testStatus, setTestStatus] = useState<ProcessStatus>(ProcessStatus.IDLE);
     const [testProgress, setTestProgress] = useState(0);
     const [testError, setTestError] = useState<string | undefined>();
+    const [testQtyMismatchData, setTestQtyMismatchData] = useState<QtyMismatchPayload | null>(null);
     const [testProcessStats, setTestProcessStats] = useState<ProcessStats | null>(null);
     const [testDuplicateData, setTestDuplicateData] = useState<{ count: number; items: any[]; onForceReProcess?: () => Promise<void>; } | null>(null);
     const [testIsLocked, setTestIsLocked] = useState(false);
@@ -2926,12 +2930,11 @@ const App: React.FC = () => {
                 return;
             }
 
-            if (err.response) {
-                const msg = typeof detail === 'string' ? detail : (detail?.message || err.response.statusText);
-                setError(`Backend error: ${msg}`);
-            } else {
-                setError("Gagal terhubung ke backend. Pastikan backend sudah menyala.");
-            }
+            // Qty tidak cocok bukan kerusakan server, jadi tidak dibungkus
+            // "Backend error". Modal menjelaskan item mana yang perlu diperbaiki.
+            const failure = describeProcessFailure(err);
+            setError(failure.message);
+            if (failure.qtyMismatch) setQtyMismatchData(failure.qtyMismatch);
         }
     };
 
@@ -3121,8 +3124,9 @@ const App: React.FC = () => {
             setStatus2(ProcessStatus.ERROR);
             setProgress2(0);
             setIsLocked2(false);
-            const detail = err.response?.data?.detail;
-            setError2(typeof detail === 'string' ? detail : "Gagal terhubung ke backend.");
+            const failure = describeProcessFailure(err);
+            setError2(failure.message);
+            if (failure.qtyMismatch) setQtyMismatchData(failure.qtyMismatch);
         }
     };
 
@@ -3433,8 +3437,7 @@ const App: React.FC = () => {
             console.error('[BULK PRO ERROR]', err);
             setBulkProStatus(ProcessStatus.ERROR);
             const detail = err.response?.data?.detail;
-            const errorMessage = typeof detail === 'string' ? detail : (detail?.message || '❌ Error saat memproses batch');
-            showToast(errorMessage);
+            showToast(`❌ ${describeProcessFailure(err).message}`);
         }
     };
 
@@ -3744,8 +3747,7 @@ const App: React.FC = () => {
                 return;
             }
 
-            const errorMessage = typeof detail === 'string' ? detail : (detail?.message || '❌ Error saat memproses batch');
-            showToast(errorMessage.startsWith('DATA MISMATCH') ? `⚠️ ${errorMessage}` : errorMessage);
+            showToast(`❌ ${describeProcessFailure(err).message}`);
         }
     };
 
@@ -3987,8 +3989,7 @@ const App: React.FC = () => {
                 return;
             }
 
-            const errorMessage = typeof detail === 'string' ? detail : (detail?.message || '❌ Error saat memproses batch');
-            showToast(errorMessage.startsWith('DATA MISMATCH') ? `⚠️ ${errorMessage}` : errorMessage);
+            showToast(`❌ ${describeProcessFailure(err).message}`);
         }
         } finally {
             isBulkTestProcessingRef.current = false;
@@ -4414,12 +4415,9 @@ const App: React.FC = () => {
                 return;
             }
 
-            if (err.response) {
-                const msg = typeof detail === 'string' ? detail : (detail?.message || err.response.statusText);
-                setTestError(`Backend error: ${msg}`);
-            } else {
-                setTestError("Gagal terhubung ke backend. Pastikan backend sudah menyala.");
-            }
+            const failure = describeProcessFailure(err);
+            setTestError(failure.message);
+            if (failure.qtyMismatch) setTestQtyMismatchData(failure.qtyMismatch);
         }
         } finally {
             isTestProcessingRef.current = false;
@@ -4709,8 +4707,7 @@ const App: React.FC = () => {
                 setFolderError('CONTENT_PL');
                 return;
             }
-            const errorMessage = typeof detail === 'string' ? detail : (detail?.message || '❌ Error saat memproses batch');
-            showToast(errorMessage.startsWith('DATA MISMATCH') ? `⚠️ ${errorMessage}` : errorMessage);
+            showToast(`❌ ${describeProcessFailure(err).message}`);
         }
     };
 
@@ -5021,6 +5018,18 @@ const App: React.FC = () => {
                 unmatchedPdfCount={unmatchedWarningData2?.pdfCount || 0}
                 excelAwbs={unmatchedWarningData2?.excelAwbs || []}
                 pdfAwbs={unmatchedWarningData2?.pdfAwbs || []}
+            />
+            <QtyMismatchModal
+                isOpen={!!qtyMismatchData}
+                onClose={() => setQtyMismatchData(null)}
+                mismatches={qtyMismatchData?.items || []}
+                total={qtyMismatchData?.total || 0}
+            />
+            <QtyMismatchModal
+                isOpen={!!testQtyMismatchData}
+                onClose={() => setTestQtyMismatchData(null)}
+                mismatches={testQtyMismatchData?.items || []}
+                total={testQtyMismatchData?.total || 0}
             />
             <header className="sticky top-0 z-30 border-b border-[#171717]/8 dark:border-white/[0.08] bg-white/95 dark:bg-[#141415]/95 backdrop-blur-sm text-[#171717] dark:text-[#ededed]">
                 <div className="mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 w-full max-w-full 2xl:max-w-[1600px]">
