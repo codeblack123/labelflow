@@ -557,8 +557,21 @@ async function handleFinalizeBatch(
             r2_status: validFiles.length >= 4 ? "ready" : "partial",
           }),
         }
-      ).catch(() => {})
+      )
+        .then(async (res) => {
+          if (!res.ok) {
+            const detail = await res.text().catch(() => "");
+            console.error(
+              `[finalize] PATCH label_process_history ${historyId} gagal: HTTP ${res.status} ${detail.slice(0, 300)}`
+            );
+          }
+        })
+        .catch((err) => {
+          console.error(`[finalize] PATCH label_process_history ${historyId} error jaringan:`, err);
+        })
     );
+  } else {
+    console.error("[finalize] SUPABASE_KEY tidak terpasang, r2_files/r2_status tidak disimpan");
   }
 
   return jsonResponse(
