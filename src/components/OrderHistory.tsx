@@ -35,10 +35,6 @@ import {
 
 const RETENTION_DAYS = 90;
 
-function getJakartaDateStr(dateInput: string | number | Date): string {
-    return new Date(dateInput).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-}
-
 function getRetentionCutoffDate(): Date {
     const d = new Date();
     d.setDate(d.getDate() - RETENTION_DAYS);
@@ -433,8 +429,8 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
     const handleAdminTodayCancelSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!selectedRecord || !user?.username || !adminCancelPassword) return;
-        if (getJakartaDateStr(selectedRecord.created_at) !== getJakartaDateStr(Date.now())) {
-            setAdminCancelError('Hanya batch tanggal hari ini yang dapat dibatalkan.');
+        if (Date.now() - new Date(selectedRecord.created_at).getTime() > 120 * 60 * 1000) {
+            setAdminCancelError('Batas 2 jam sejak batch diproses sudah lewat, batch ini tidak bisa dibatalkan lagi.');
             return;
         }
         setAdminCancelVerifying(true);
@@ -484,7 +480,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             } else {
                 setLoading(true);
             }
-            
+
             try {
                 // ═══ SUPABASE PATH (Primary Source of Truth) ═══
                 // Fast RPC search (skip when date/unmatched filter active or multi-search)
@@ -568,7 +564,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             query = query.ilike('excel_filename', exactMatch ? term : `%${term}%`);
                         } else {
                             useExactArraySearch = willUseExactArray;
-                            
+
                             if (useExactArraySearch) {
                                 if (searchCategory === 'pdf') {
                                     query = query.contains('pdf_filenames', [term]);
@@ -839,7 +835,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             setTimeout(() => setCopyMessage(null), 2000);
             return;
         }
-        
+
         const pdfHint = (selectedRecord?.pdf_filenames && selectedRecord.pdf_filenames.length > 0) ? selectedRecord.pdf_filenames.join(', ') : '-';
         const text = awbs.map(item => {
             if (typeof item === 'object' && item !== null) {
@@ -848,7 +844,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
             }
             return `'${item}`;
         }).join('\n');
-        
+
         navigator.clipboard.writeText(text).then(() => {
             setCopyMessage(`✓ ${awbs.length} ${label} disalin`);
             setTimeout(() => setCopyMessage(null), 2000);
@@ -1009,7 +1005,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                     const text = selectedRecord.matched_awbs?.map((item: any) => {
                                                         let parsed = item;
                                                         if (typeof item === 'string' && item.startsWith('{')) {
-                                                            try { parsed = JSON.parse(item); } catch(e) {}
+                                                            try { parsed = JSON.parse(item); } catch (e) { }
                                                         }
                                                         const isObj = typeof parsed === 'object' && parsed !== null;
                                                         const rawAwb = isObj ? parsed.awb : parsed;
@@ -1024,11 +1020,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                     setIsCopiedModalData(true);
                                                     setTimeout(() => setIsCopiedModalData(false), 2000);
                                                 }}
-                                                className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer ${
-                                                    isCopiedModalData
+                                                className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 cursor-pointer ${isCopiedModalData
                                                         ? 'bg-[#16A34A] text-white'
                                                         : 'border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717]'
-                                                }`}
+                                                    }`}
                                             >
                                                 {isCopiedModalData ? (
                                                     <>
@@ -1054,11 +1049,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                     setIsCopiedPdfModalData(true);
                                                     setTimeout(() => setIsCopiedPdfModalData(false), 2000);
                                                 }}
-                                                className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
-                                                    isCopiedPdfModalData
+                                                className={`h-9 px-3 rounded-lg text-[13px] font-medium transition-colors duration-150 inline-flex items-center gap-1.5 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${isCopiedPdfModalData
                                                         ? 'bg-[#16A34A] text-white'
                                                         : 'border border-[#171717]/12 bg-white hover:bg-[#F4F4F5] text-[#171717]'
-                                                }`}
+                                                    }`}
                                             >
                                                 <FileText size={14} strokeWidth={1.5} aria-hidden="true" />
                                                 <span>
@@ -1090,7 +1084,7 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                                 {(selectedRecord.matched_awbs || []).map((item: any, idx: number) => {
                                                     let parsed = item;
                                                     if (typeof item === 'string' && item.startsWith('{')) {
-                                                        try { parsed = JSON.parse(item); } catch(e) {}
+                                                        try { parsed = JSON.parse(item); } catch (e) { }
                                                     }
                                                     const isObj = typeof parsed === 'object' && parsed !== null;
                                                     const idPesanan = isObj ? parsed.id_pesanan : '-';
@@ -1120,8 +1114,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             const timeRemainingMs = (120 * 60 * 1000) - timeElapsed;
                             const timeRemainingMins = Math.floor(timeRemainingMs / (60 * 1000));
                             const canUserDelete = isOwner && timeRemainingMins > 0;
-                            const isSameJakartaDay = getJakartaDateStr(selectedRecord.created_at) === getJakartaDateStr(Date.now());
-                            const canSameDayCancel = Boolean(user?.username) && isSameJakartaDay && !canUserDelete && !devMode;
+                            const isPrivilegedRole = user?.role === 'main' || user?.role === 'admin' || user?.role === 'developer';
+                            const withinCancelWindow = timeRemainingMs > 0;
+                            const canSameDayCancel = Boolean(user?.username) && (isOwner || isPrivilegedRole) && withinCancelWindow && !canUserDelete && !devMode;
 
                             if (canUserDelete && !devMode) {
                                 return (
@@ -1153,9 +1148,9 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                         <div className="bg-[#FEF2F2] px-4 py-3 rounded-lg border border-[#DC2626]/20 space-y-3">
                                             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                                                 <div>
-                                                    <p className="text-[13px] font-semibold text-[#991B1B]">Batalkan batch hari ini</p>
-                                                    <p className="text-[12px] text-[#B91C1C] mt-0.5">
-                                                        Khusus batch hari ini. Menghapus riwayat, data duplikat, dan arsip R2 dengan verifikasi password.
+                                                    <p className="text-[13px] font-semibold text-[#991B1B]">Batalkan batch ini</p>
+                                                    <p className="text-[12px] text-[#B91C1C] mt-0.5 tabular-nums">
+                                                        Tersedia {timeRemainingMins} menit lagi sejak batch diproses. Menghapus riwayat, data duplikat, dan arsip R2 dengan verifikasi password.
                                                     </p>
                                                 </div>
                                                 {!showAdminCancelConfirm && (
@@ -1273,27 +1268,24 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                                 <button
                                     type="button"
                                     onClick={() => setActiveTab('matched')}
-                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
-                                        activeTab === 'matched' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
-                                    }`}
+                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${activeTab === 'matched' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
+                                        }`}
                                 >
                                     Match ({selectedRecord.matched_awbs?.length || 0})
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setActiveTab('unmatched_excel')}
-                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
-                                        activeTab === 'unmatched_excel' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
-                                    }`}
+                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${activeTab === 'unmatched_excel' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
+                                        }`}
                                 >
                                     Excel only ({selectedRecord.unmatched_excel_awbs?.length || 0})
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setActiveTab('unmatched_pdf')}
-                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${
-                                        activeTab === 'unmatched_pdf' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
-                                    }`}
+                                    className={`h-8 px-3 text-[13px] font-medium rounded-md transition-colors duration-150 font-['IBM_Plex_Mono',monospace] tabular-nums cursor-pointer ${activeTab === 'unmatched_pdf' ? 'bg-white text-[#171717] border border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]' : 'text-[#737373] hover:text-[#171717]'
+                                        }`}
                                 >
                                     PDF only ({selectedRecord.unmatched_pdf_awbs?.length || 0})
                                 </button>
@@ -1420,11 +1412,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             setHasUnmatched(prev => !prev);
                             setCurrentPage(1);
                         }}
-                        className={`h-9 px-3.5 rounded-lg text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${
-                            hasUnmatched
+                        className={`h-9 px-3.5 rounded-lg text-[13px] font-medium inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer border ${hasUnmatched
                                 ? 'bg-[#FFFBEB] text-[#B45309] border-[#D97706]/35'
                                 : 'bg-white hover:bg-[#F4F4F5] text-[#525252] hover:text-[#171717] border-[#171717]/12 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
-                        }`}
+                            }`}
                     >
                         <AlertTriangle size={15} strokeWidth={1.5} className={hasUnmatched ? 'text-[#D97706]' : 'text-[#737373]'} aria-hidden="true" />
                         <span>{hasUnmatched ? 'Filter unmatched: Aktif' : 'Hanya unmatched'}</span>
@@ -1469,11 +1460,10 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                         <button
                             type="button"
                             onClick={() => setIsMultiSearch(!isMultiSearch)}
-                            className={`h-10 px-3.5 rounded-lg text-[12px] font-medium transition-colors duration-150 border shrink-0 cursor-pointer ${
-                                isMultiSearch
+                            className={`h-10 px-3.5 rounded-lg text-[12px] font-medium transition-colors duration-150 border shrink-0 cursor-pointer ${isMultiSearch
                                     ? 'bg-blue-600 text-white border-blue-600'
                                     : 'bg-white text-[#525252] border-[#171717]/15 hover:bg-[#FAFAFA] hover:text-[#171717]'
-                            }`}
+                                }`}
                             title={isMultiSearch ? 'Pindah ke pencarian tunggal' : 'Pindah ke pencarian banyak sekaligus'}
                         >
                             {isMultiSearch ? 'Multi-ID' : 'Single'}
@@ -1548,14 +1538,12 @@ const OrderHistory: React.FC<OrderHistoryProps> = ({ user, activeWarehouseId }) 
                             className="inline-flex items-center gap-2.5 cursor-pointer select-none"
                         >
                             <span
-                                className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-150 flex items-center ${
-                                    exactMatch ? 'bg-blue-600' : 'bg-[#171717]/20'
-                                }`}
+                                className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-150 flex items-center ${exactMatch ? 'bg-blue-600' : 'bg-[#171717]/20'
+                                    }`}
                             >
                                 <span
-                                    className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${
-                                        exactMatch ? 'translate-x-4' : 'translate-x-0'
-                                    }`}
+                                    className={`w-4 h-4 rounded-full bg-white shadow-xs transition-transform duration-150 ${exactMatch ? 'translate-x-4' : 'translate-x-0'
+                                        }`}
                                 />
                             </span>
                             <span className="text-[13px] font-medium text-[#525252]">
