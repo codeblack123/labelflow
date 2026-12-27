@@ -1,8 +1,9 @@
 /**
  * "Ginee API Sync (Beta)" — UI TERISOLASI.
  *
- * Alur: filter -> Sinkronkan Pesanan (Ginee ListOrder resmi / mode simulasi)
- *       -> validasi & pilih resi -> Ambil Label AWB (PrintOrder resmi)
+ * Alur: filter -> Sinkronkan Pesanan (Ginee GetOrders V3 /openapi/v3/oms/order/list
+ *         + GetOrder V3 batch-get untuk SKU & resi; atau mode simulasi)
+ *       -> validasi & pilih resi -> Ambil Label AWB (PrintAWB V3, fallback fast-print)
  *       -> Proses & Buat Batch (N resi per PDF, urut Zona/Nomor Rak) -> ZIP.
  *
  * Semua state ada di komponen ini; tidak ada file lain di aplikasi yang

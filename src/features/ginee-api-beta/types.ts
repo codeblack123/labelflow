@@ -30,9 +30,18 @@ export interface GineeStatus {
     base_url: string;
     auth_mode: string;
     auth_modes_supported: string[];
+    api_style?: string;
     api_version: string;
-    paths: { get_orders: string; print_awb: string; print_fast_awb: string };
+    paths: {
+        get_orders: string;
+        batch_get?: string;
+        print_awb: string;
+        print_fast_awb: string;
+    };
+    print_document_type?: string;
+    print_fast_document_type?: string;
     page_size: number;
+    batch_get_chunk?: number;
     label_chunk_size: number;
     notes: string[];
 }

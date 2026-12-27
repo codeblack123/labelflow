@@ -41,13 +41,17 @@ GINEE_SECRET_KEY=xxxxxxxxxxxxxxxx
 | `GINEE_AUTH_MODE` | tidak | `ginee_hmac_base64` | Mode signature; lihat `/diagnose` |
 | `GINEE_COUNTRY` | tidak | `ID` | Header `X-Advai-Country` (`ID`/`CN`/`PH`/`VN`/`TH`/`MY`) |
 | `GINEE_BASE_URL` | tidak | `https://api.ginee.com` | Override host API Ginee |
-| `GINEE_API_STYLE` | tidak | `doc_v2` | `doc_v2` = endpoint resmi (lihat 2.2); `legacy_v3` = endpoint lama |
+| `GINEE_API_STYLE` | tidak | `oms_v3` | `oms_v3` = endpoint di daftar izin akun (lihat 2.2); `doc_v2` = doc.ginee.com; `legacy_v3` = endpoint lama |
 | `GINEE_API_VERSION` | tidak | `3.0` | Versi API (hanya dipakai mode legacy) |
-| `GINEE_GET_ORDERS_PATH` | tidak | `/openapi/order/v2/list-order` | Path daftar pesanan |
-| `GINEE_PRINT_AWB_PATH` / `GINEE_PRINT_FAST_AWB_PATH` | tidak | `/openapi/order/v1/print` | Path cetak label (gaya `legacy_v3` boleh diisi path `printAWB`/`printFastAWB`) |
-| `GINEE_PRINT_DOCUMENT_TYPE` | tidak | `LABEL` | `documentType` PrintOrder: `LABEL` / `PACKAGE` |
-| `GINEE_LIST_ORDER_EXTRA` / `GINEE_PRINT_ORDER_EXTRA` | tidak | – | JSON object tambahan untuk body request (gaya `doc_v2`) |
-| `GINEE_PAGE_SIZE` | tidak | `100` | Order per halaman (`size`, maks 100 di ListOrder) |
+| `GINEE_GET_ORDERS_PATH` | tidak | `/openapi/v3/oms/order/list` | Path daftar pesanan (GetOrders V3) |
+| `GINEE_BATCH_GET_PATH` | tidak | `/openapi/v3/oms/order/item/batch-get` | Path detail pesanan (GetOrder V3: SKU + nomor resi) |
+| `GINEE_PRINT_AWB_PATH` | tidak | `/openapi/v3/oms/order/print` | Path cetak label (PrintAWB V3, 1 orderId/request) |
+| `GINEE_PRINT_FAST_AWB_PATH` | tidak | `/openapi/v3/oms/order/fast-print` | Path cetak cepat (PrintFastAWB V3, fallback PrintAWB) |
+| `GINEE_PRINT_DOCUMENT_TYPE` | tidak | `LABEL` | `documentType` PrintAWB: `LABEL` / `PACKAGE` |
+| `GINEE_PRINT_FAST_DOCUMENT_TYPE` | tidak | `SHIPPING_LABEL` | `documentType` PrintFastAWB — Ginee hanya menerima `SHIPPING_LABEL` |
+| `GINEE_LIST_ORDER_EXTRA` / `GINEE_PRINT_ORDER_EXTRA` / `GINEE_BATCH_GET_EXTRA` | tidak | – | JSON object tambahan untuk body request |
+| `GINEE_PAGE_SIZE` | tidak | `100` | Order per halaman (`size`, maks 100 di GetOrders V3 & ListOrder v2) |
+| `GINEE_BATCH_GET_CHUNK` | tidak | `100` | Jumlah `orderIds` per panggilan batch-get (maks 100) |
 | `GINEE_LABEL_CHUNK_SIZE` | tidak | `50` | Order per chunk job label |
 | `GINEE_TIMEOUT_SECONDS` | tidak | `60` | Timeout HTTP ke Ginee |
 | `GINEE_SUPABASE_URL` / `GINEE_SUPABASE_KEY` | tidak | diambil dari `main.py` | Fallback bila kredensial Supabase main tidak terbaca |
@@ -57,7 +61,7 @@ GINEE_SECRET_KEY=xxxxxxxxxxxxxxxx
 Skema signature mengikuti dokumentasi resmi Ginee Open API (<https://doc.ginee.com/> → *Get Started*):
 
 ```
-signData  = HttpMethod + "$" + RequestUri + "$"        contoh: POST$/openapi/order/v2/list-order$
+signData  = HttpMethod + "$" + RequestUri + "$"        contoh: POST$/openapi/v3/oms/order/list$
 signature = base64(HMAC_SHA256(key=secretKey, msg=signData))
 header    = Authorization: {accessKey}:{signature}  +  X-Advai-Country: ID
 ```
@@ -68,37 +72,70 @@ jika dikirim balasannya justru `Missing request headers Authorization or X-Advai
 Mode lama (`hmac_sha256_hex`, `hmac_sha256_upper`, `hmac_sha256_base64`, `md5_plain`) hanya tersisa
 untuk kebutuhan `/diagnose`, bukan default lagi.
 
-### 2.2 Endpoint resmi Ginee + izin akses (`api_style=doc_v2`)
+### 2.2 Endpoint Ginee yang dipakai (`api_style=oms_v3`) + izin akses
 
-Dokumentasi resmi (<https://doc.ginee.com/> → *API Reference → OMS Order*) **tidak** mengenal
-endpoint `v3` (`getOrders` / `printAWB` / `printFastAWB`). Yang ada dan dipakai kode sekarang:
+Acuan gaya `oms_v3` adalah **daftar izin API di dashboard Ginee** (Open Platform → modul
+"Ginee OMS / Manajemen Pesanan"). Endpoint di daftar itu semuanya memakai prefix
+`/openapi/v3/oms/...` — ini yang benar-benar diizinkan untuk access key operator
+(baris "Waktu Otorisasi" berisi 07-11-2024 untuk 21 endpoint OMS).
 
-| Keperluan | Endpoint | Body |
+| Keperluan | Endpoint | Body (teruji langsung ke `api.ginee.com`) |
 | --- | --- | --- |
-| Daftar pesanan (ListOrder) | `POST /openapi/order/v2/list-order` | `size` (≤100), `orderStatus`, `createSince`/`createTo` **atau** `lastUpdateSince`/`lastUpdateTo` (ISO `...Z`, rentang ≤15 hari), `shopIdList`, `orderNumbers`, `channel`, `nextCursor` |
-| Cetak label (PrintOrder) | `POST /openapi/order/v1/print` | `orderId` (satu order per request) + `documentType` (`LABEL`/`PACKAGE`) |
+| Daftar pesanan (GetOrders V3) | `POST /openapi/v3/oms/order/list` | `createSince` + `createTo` (**wajib**, ISO `...Z` atau epoch detik), `size` (maks 100), `orderStatus`, `nextCursor` (string `"epochMs#orderId"`) |
+| Detail pesanan (GetOrder V3) | `POST /openapi/v3/oms/order/item/batch-get` | `orderIds` (array, teruji 100 id sekaligus) → `items[].sku`/`masterSku`, `logisticsInfos[].logisticsTrackingNumber`, `logisticsInfos[].logisticsProviderName` |
+| Cetak label (PrintAWB V3) | `POST /openapi/v3/oms/order/print` | `orderId` (1 order per request) + `documentType` (`LABEL`/`PACKAGE`) → `data.pdfUrl` |
+| Cetak cepat (PrintFastAWB V3) | `POST /openapi/v3/oms/order/fast-print` | `orderId` + `documentType` = **`SHIPPING_LABEL`** (nilai lain ditolak) → `data.pdfUrl` |
+| Info dokumen cetak (GetPrintDocInfo V3) | `GET /openapi/v3/oms/order/print-document/get?orderId=..&documentType=..` | Hanya sort code / nomor resi — **tidak** berisi PDF |
 
-Konsekuensi di kode:
+Temuan penting saat uji live (27-12-2026):
 
-* **Paging pakai cursor** — response ListOrder berbentuk
-  `{"code":"SUCCESS","data":{"content":[...],"nextCursor":[...]}}`; halaman berikutnya mengirim
-  ulang `nextCursor`, dan tidak ada `total` (progres di UI memakai jumlah halaman).
-* **Rentang tanggal wajib** — bila filter tanggal kosong, backend memakai
-  `lastUpdateSince = now-14 hari` s/d `lastUpdateTo = now`. Rentang lebih dari 15 hari dipotong otomatis.
-* **Label diambil per order** — `fetch-labels` memanggil PrintOrder satu per satu untuk order
-  dalam chunk, mengumpulkan `data.pdfUrl`; order yang gagal dilewati dan dilaporkan di log job.
-* Path lama masih bisa dipakai bila akun memang diberi akses ke sana:
-  `GINEE_API_STYLE=legacy_v3` + `GINEE_GET_ORDERS_PATH=/openapi/order/v3/getOrders`.
+* Prefix tanpa `v3` → `HTTP 404 - Not Found`. Jadi `/openapi/oms/order/list` **bukan** path
+  yang ada; yang benar `/openapi/v3/oms/order/list`.
+* `pageSize` **diabaikan** GetOrders V3; ukuran halaman diatur `size` (maks 100; `size=200`
+  dibalas `PARAMETER_ERROR`). Filter yang tidak dikenal juga diabaikan tanpa error.
+* `createSince`/`createTo` wajib: tanpa itu dibalas
+  `PARAMETER_ERROR:Invalid_time.Please add the time range condition.` Rentang >15 hari dipotong
+  otomatis oleh backend.
+* Response `list` **tidak** memuat SKU maupun nomor resi dan **tidak** ada `total` →
+  job `sync-orders` melakukan dua tahap: list (cursor) lalu `batch-get` per 100 orderId.
+  Progres di UI memakai jumlah halaman/panggilan.
+* QPS dari daftar izin: GetOrders 5, GetOrder (batch-get) 5, PrintAWB 5, PrintFastAWB 20.
+  Backend memberi jeda ±0,25 detik tiap panggilan list/batch-get/print; kalau muncul
+  `SERVICE_BUSY`, ulangi beberapa detik lagi.
+* `fetch-labels` mencoba **PrintFastAWB V3** dulu (QPS 20, `documentType` `SHIPPING_LABEL`),
+  lalu **PrintAWB V3** sebagai fallback. Urutan ini dipilih dari hasil uji live: PrintAWB V3
+  membalas `BUSINESS_ERROR` dengan `message: null` untuk order yang justru sukses di
+  PrintFastAWB V3 (`data.pdfUrl` → PDF 67 KB terunduh, label 2 halaman cocok resi `JY2721808650`).
 
-**Penting — arti dua error Ginee yang mudah tertukar** (keduanya HTTP 200, jadi bukan error HTTP):
+> **Batasan per shop (sisi dashboard Ginee, bukan kode):**
+> sebagian shop membalas `BUSINESS_ERROR: PARAMETER_ERROR:Printing does not support custom
+> templates. Please switch to the channel template` → template cetak shop itu masih
+> *Custom Template*, sedangkan cetak lewat API hanya mendukung **template channel**
+> (Ginee → Pengaturan → Template Cetak). Kondisi 27-12-2026: order dari shop TikTok tertentu
+> **sudah berhasil** dapat `pdfUrl`, order dari shop lain (Shopee SPX/SiCepat & satu shop TikTok)
+> masih kena error ini. Jadi perbaiki per shop, lalu ulangi "Ambil Label AWB".
+> `sync-orders` (data + SKU + rak + nomor resi) jalan untuk semua shop.
+
+Gaya lain masih tersedia lewat env (bila akun diberi izin ke sana):
+
+* `GINEE_API_STYLE=doc_v2` — endpoint doc.ginee.com: `POST /openapi/order/v2/list-order`
+  (body `size`, `orderStatus`, `createSince`/`createTo` atau `lastUpdateSince`/`lastUpdateTo`,
+  `shopIdList`, `orderNumbers`, `channel`, `nextCursor`) dan `POST /openapi/order/v1/print`
+  (`orderId` + `documentType`).
+* `GINEE_API_STYLE=legacy_v3` — path lama `POST /openapi/order/v3/getOrders` (`pageNo`/`pageSize`)
+  + `printAWB` / `printFastAWB` (batch `orderIds`).
+
+**Penting — arti error Ginee yang mudah tertukar** (semuanya HTTP 200, jadi bukan error HTTP):
 
 | Response | Arti | Yang harus dilakukan |
 | --- | --- | --- |
 | `{"code":"IAM_FAILED","message":"Akun tidak ditemukan"}` | Access key tidak dikenali | Cek `GINEE_ACCESS_KEY` / `GINEE_SECRET_KEY` (key salah, terhapus, atau key sandbox) |
-| `{"code":"IAM_FAILED","message":"Access denied, you have no access to this API"}` | Key **valid** tapi belum punya izin API — muncul untuk **semua** endpoint (termasuk `POST /openapi/shop/v1/list`) | Minta Ginee mengaktifkan akses Open API untuk access key ini (izin Order: ListOrder + PrintOrder). Tidak bisa diperbaiki dari sisi kode/env |
+| `{"code":"IAM_FAILED","message":"Access denied, you have no access to this API"}` | Key valid, tapi endpoint yang dipanggil **tidak ada di daftar izin akun** | Pakai endpoint yang terdaftar (gaya `oms_v3`). Cek `GET /api/ginee-v3/status` → `api_style` & `paths` |
+| `{"code":"CLIENT_ERROR","message":"HTTP 404 - Not Found"}` | Path tidak terdaftar di gateway | Perbaiki prefix: yang benar `/openapi/v3/oms/...` |
+| `{"code":"BUSINESS_ERROR","message":"...custom templates..."}` | Template cetak shop = Custom Template | Ganti ke template channel di dashboard Ginee (lihat catatan di atas) |
 
-`POST /api/ginee-v3/diagnose` menampilkan `hint` yang membedakan dua kondisi di atas
-(27-12-2026: akun operator masih kondisi kedua — key valid, izin API belum aktif).
+`POST /api/ginee-v3/diagnose` menampilkan `hint` yang membedakan kondisi di atas
+(27-12-2026: `ok: true` dengan gaya `oms_v3` — kredensial & izin sudah benar).
 
 Mapping SKU dibaca dari tabel Supabase `sku_mappings` (kolom `custom_id, sku, rak, gudang_id`),
 difilter `gudang_id` bila diisi, lalu dinormalisasi (huruf besar, tanpa karakter non-alfanumerik).

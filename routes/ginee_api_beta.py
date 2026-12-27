@@ -4,16 +4,24 @@ Router TERISOLASI untuk fitur "Ginee API Sync (Beta)".
 Semua endpoint berada di prefix /api/ginee-v3 dan hanya dipanggil oleh
 komponen frontend `src/features/ginee-api-beta/`.
 
-Alur kerja:
-  1. POST /sync-orders     -> tarik pesanan dari Ginee (ListOrder resmi
-                              POST /openapi/order/v2/list-order, paging
-                              nextCursor) atau dari generator Mock (mode
-                              simulasi). Hasil disimpan di memori (session) +
-                              mapping SKU -> ID Internal -> Nomor Rak dari
-                              Supabase.
-  2. POST /fetch-labels    -> minta Ginee mencetak label (PrintOrder resmi
-                              POST /openapi/order/v1/print, satu orderId per
-                              request, documentType LABEL) per chunk orderIds.
+Alur kerja (default GINEE_API_STYLE=oms_v3, sesuai daftar izin API akun):
+  1. POST /sync-orders     -> tarik pesanan dari Ginee:
+                              * oms_v3    : GetOrders V3 POST /openapi/v3/oms/order/list
+                                            (createSince/createTo + size + nextCursor)
+                                            lalu GetOrder V3 POST /openapi/v3/oms/order/item/batch-get
+                                            per 100 orderId untuk SKU + nomor resi.
+                              * doc_v2    : ListOrder resmi POST /openapi/order/v2/list-order
+                              * legacy_v3 : GetOrders lama POST /openapi/order/v3/getOrders
+                              atau dari generator Mock (mode simulasi). Hasil disimpan
+                              di memori (session) + mapping SKU -> ID Internal ->
+                              Nomor Rak dari Supabase.
+  2. POST /fetch-labels    -> minta Ginee mencetak label per chunk orderIds:
+                              * oms_v3    : PrintFastAWB V3 POST /openapi/v3/oms/order/fast-print
+                                            (1 orderId, documentType SHIPPING_LABEL, QPS 20)
+                                            dengan fallback PrintAWB V3
+                                            POST /openapi/v3/oms/order/print
+                                            (documentType LABEL/PACKAGE, QPS 5).
+                              * doc_v2    : PrintOrder POST /openapi/order/v1/print
   3. POST /process-batches -> unduh PDF label, cocokkan tiap halaman dengan
                               order (via AWB/Order SN/Order ID di teks halaman),
                               urutkan berdasarkan Zona/Nomor Rak, potong per
@@ -53,6 +61,10 @@ from pydantic import BaseModel
 from .ginee_v3_client import (
     AUTH_MODES,
     build_list_order_payload,
+    build_oms_batch_get_payload,
+    build_oms_fast_print_payload,
+    build_oms_list_order_payload,
+    build_oms_print_payload,
     build_orders_payload,
     build_print_awb_payload,
     build_print_order_payload,
@@ -822,8 +834,14 @@ def _list_order_time_window(
     job: Optional[dict],
     date_from_ms: Optional[int],
     date_to_ms: Optional[int],
+    style: str = "doc_v2",
 ) -> Dict[str, Optional[str]]:
-    """Susun parameter waktu ListOrder (createSince/createTo atau lastUpdateSince/To)."""
+    """Susun parameter waktu GetOrders (createSince/createTo atau lastUpdateSince/To).
+
+    `style="oms_v3"` selalu memakai jendela createSince/createTo karena
+    GetOrders V3 menolak request tanpa rentang waktu
+    ("Invalid_time.Please add the time range condition").
+    """
     now_ms = int(time.time() * 1000)
     if date_from_ms or date_to_ms:
         end_ms = date_to_ms or now_ms
@@ -853,6 +871,22 @@ def _list_order_time_window(
         return window
 
     start_ms = now_ms - LIST_ORDER_DEFAULT_LOOKBACK_DAYS * 86400 * 1000
+    if str(style or "").lower() == "oms_v3":
+        window = {
+            "create_since": ms_to_iso_utc(start_ms),
+            "create_to": ms_to_iso_utc(now_ms),
+            "last_update_since": None,
+            "last_update_to": None,
+        }
+        if job is not None:
+            _job_log(
+                job,
+                f"Tanpa filter tanggal — memakai jendela {LIST_ORDER_DEFAULT_LOOKBACK_DAYS} hari: "
+                f"createSince={window['create_since']} s/d createTo={window['create_to']}.",
+                "info",
+            )
+        return window
+
     window = {
         "create_since": None,
         "create_to": None,
@@ -867,6 +901,139 @@ def _list_order_time_window(
             "info",
         )
     return window
+
+
+async def _enrich_orders_oms(
+    cfg: Dict[str, Any],
+    job: dict,
+    raw_orders: List[dict],
+) -> List[dict]:
+    """Lengkapi order hasil GetOrders V3 dengan detail GetOrder V3 (batch-get).
+
+    Response `POST /openapi/v3/oms/order/list` hanya memuat ringkasan (tanpa
+    SKU & tanpa nomor resi). Detail diambil per 100 orderId lewat
+    `POST /openapi/v3/oms/order/item/batch-get` lalu digabung ke order
+    ringkasannya. QPS batch-get = 5, jadi tiap panggilan diberi jeda.
+    """
+    order_ids = [str(o.get("orderId")) for o in raw_orders if o.get("orderId")]
+    if not order_ids:
+        return raw_orders
+    chunk_size = max(1, min(int(cfg.get("batch_get_chunk") or 100), 100))
+    chunks = [order_ids[i:i + chunk_size] for i in range(0, len(order_ids), chunk_size)]
+    _job_log(
+        job,
+        f"Mengambil detail {len(order_ids):,} pesanan (SKU + no. resi) dalam "
+        f"{len(chunks)} panggilan batch-get ...",
+        "info",
+    )
+
+    details: Dict[str, dict] = {}
+    for idx, ids in enumerate(chunks):
+        payload = build_oms_batch_get_payload(cfg, ids)
+        try:
+            status_code, parsed, raw_text = await ginee_request(
+                cfg, cfg["batch_get_path"], payload
+            )
+        except Exception as exc:
+            _job_log(job, f"  batch-get {idx + 1}/{len(chunks)} gagal: {exc}", "warn")
+            continue
+        if not looks_like_success(status_code, parsed):
+            _job_log(
+                job,
+                f"  batch-get {idx + 1}/{len(chunks)} gagal: "
+                f"{describe_error(status_code, parsed, raw_text)}",
+                "warn",
+            )
+            continue
+        data = parsed.get("data") if isinstance(parsed, dict) else None
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get("orderId"):
+                    details[str(item["orderId"])] = item
+        _job_progress(
+            job,
+            60 + ((idx + 1) / len(chunks)) * 20,
+            f"Detail pesanan {idx + 1}/{len(chunks)}",
+        )
+        await asyncio.sleep(0.25)   # QPS batch-get = 5
+
+    merged: List[dict] = []
+    for order in raw_orders:
+        detail = details.get(str(order.get("orderId") or ""))
+        merged.append({**order, **detail} if detail else order)
+    if details:
+        _job_log(job, f"Detail diterima untuk {len(details):,} pesanan.", "ok")
+    return merged
+
+
+async def _fetch_orders_oms(
+    cfg: Dict[str, Any],
+    job: dict,
+    req: "SyncOrdersRequest",
+    page_size: int,
+    max_orders: int,
+    date_from_ms: Optional[int],
+    date_to_ms: Optional[int],
+) -> Tuple[List[dict], Optional[int], int]:
+    """Tarik pesanan lewat GetOrders V3 (POST /openapi/v3/oms/order/list).
+
+    Parameter yang teruji langsung ke Ginee:
+      createSince + createTo (wajib), size (maks 100), orderStatus,
+      nextCursor string ("epochMs#orderId").
+    """
+    window = _list_order_time_window(job, date_from_ms, date_to_ms, style="oms_v3")
+    raw_orders: List[dict] = []
+    cursor: Optional[Any] = None
+    pages = 0
+
+    while True:
+        payload = build_oms_list_order_payload(
+            cfg,
+            create_since=window["create_since"] or "",
+            create_to=window["create_to"] or "",
+            size=page_size,
+            status=req.status,
+            next_cursor=cursor,
+        )
+        try:
+            status_code, parsed, raw_text = await ginee_request(
+                cfg, cfg["get_orders_path"], payload
+            )
+        except Exception as exc:
+            raise HTTPException(502, f"Gagal menghubungi Ginee: {exc}")
+        if not looks_like_success(status_code, parsed):
+            raise HTTPException(
+                502, f"GetOrders gagal. {describe_error(status_code, parsed, raw_text)}"
+            )
+
+        page_orders, _page_total = extract_orders_page(parsed)
+        cursor = extract_next_cursor(parsed)
+        if not page_orders:
+            _job_log(job, f"Halaman {pages + 1} kosong — selesai.", "info")
+            break
+
+        raw_orders.extend(page_orders)
+        pages += 1
+        _job_progress(job, min(5 + pages * 4, 60), f"Menarik pesanan... {len(raw_orders):,}")
+        _job_log(
+            job,
+            f"Halaman {pages}: {len(page_orders):,} pesanan (terkumpul {len(raw_orders):,}; "
+            f"nextCursor={'ada' if cursor else 'tidak ada'})",
+        )
+
+        if len(raw_orders) >= max_orders:
+            _job_log(job, f"Batas maksimum {max_orders:,} pesanan tercapai.", "warn")
+            break
+        if not cursor:
+            break
+        if pages >= LIST_ORDER_MAX_PAGES:
+            _job_log(job, f"Batas {LIST_ORDER_MAX_PAGES} halaman tercapai — dihentikan.", "warn")
+            break
+        await asyncio.sleep(0.25)   # QPS GetOrders V3 = 5
+
+    raw_orders = raw_orders[:max_orders]
+    raw_orders = await _enrich_orders_oms(cfg, job, raw_orders)
+    return raw_orders, None, pages
 
 
 async def _fetch_orders_doc(
@@ -885,7 +1052,7 @@ async def _fetch_orders_doc(
     """
     window = _list_order_time_window(job, date_from_ms, date_to_ms)
     raw_orders: List[dict] = []
-    cursor: Optional[List[Any]] = None
+    cursor: Optional[Any] = None
     pages = 0
 
     while True:
@@ -1041,13 +1208,27 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
                 "Kredensial Ginee belum diset. Isi GINEE_ACCESS_KEY & GINEE_SECRET_KEY di .env, "
                 "atau pakai mode Simulasi (Mock).",
             )
-        page_size = max(1, min(int(req.page_size or cfg.get("page_size") or 100), 200))
+        api_style = (cfg.get("api_style") or "oms_v3").strip().lower()
+        # GetOrders V3 & ListOrder v2 membatasi `size` maksimal 100.
+        max_page_size = 200 if api_style == "legacy_v3" else 100
+        page_size = max(
+            1, min(int(req.page_size or cfg.get("page_size") or 100), max_page_size)
+        )
         max_orders = max(1, int(req.max_orders or 2000))
         date_from_ms = _parse_date_ms(req.date_from, end_of_day=False)
         date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
-        api_style = (cfg.get("api_style") or "doc_v2").strip().lower()
         if api_style == "legacy_v3":
             raw_orders, total, pages_done = await _fetch_orders_legacy(
+                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
+            )
+        elif api_style == "oms_v3":
+            _job_log(
+                job,
+                f"Menarik pesanan Ginee via GetOrders V3 {cfg['get_orders_path']} "
+                f"(status={req.status or 'ALL'}, maks {max_orders:,}, {page_size}/halaman) ...",
+                "info",
+            )
+            raw_orders, total, pages_done = await _fetch_orders_oms(
                 cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
             )
         else:
@@ -1175,13 +1356,87 @@ async def _request_labels_doc(
     return urls, "printOrder"
 
 
+async def _request_labels_oms(
+    cfg: dict,
+    order_ids: List[str],
+    job: Optional[dict] = None,
+) -> Tuple[List[str], str]:
+    """Cetak label gaya OMS V3: PrintFastAWB V3 dulu, fallback PrintAWB V3.
+
+    Keduanya hanya menerima SATU `orderId` per request:
+      * fast-print : documentType wajib SHIPPING_LABEL, QPS 20 → dicoba lebih dulu
+      * print      : documentType LABEL / PACKAGE, QPS 5
+    Urutan ini hasil uji live 27-12-2026: `print` membalas BUSINESS_ERROR dengan
+    message null untuk order yang justru sukses di `fast-print`, jadi fast-print
+    didahulukan supaya tidak ada panggilan sia-sia.
+    QPS PrintAWB = 5, jadi tiap order diberi jeda ±0,25 detik. Order yang gagal
+    dilewati supaya order lain tetap dapat label.
+    """
+    urls: List[str] = []
+    first_error = ""
+    source = "printAWB(oms_v3)"
+    for order_id in order_ids:
+        attempts = (
+            (
+                "printFastAWB",
+                cfg["print_fast_awb_path"],
+                build_oms_fast_print_payload(cfg, order_id),
+            ),
+            ("printAWB", cfg["print_awb_path"], build_oms_print_payload(cfg, order_id)),
+        )
+        errors: List[str] = []
+        got: List[str] = []
+        for label, path, payload in attempts:
+            try:
+                status_code, parsed, raw_text = await ginee_request(cfg, path, payload)
+            except Exception as exc:
+                errors.append(f"{label}: {exc}")
+                continue
+            if not looks_like_success(status_code, parsed):
+                # PrintAWB V3 membalas BUSINESS_ERROR dengan message null; pesan
+                # aslinya biasanya baru muncul di PrintFastAWB V3 di bawah.
+                errors.append(f"{label}: {describe_error(status_code, parsed, raw_text)}")
+                continue
+            found = collect_pdf_urls(parsed)
+            if found:
+                got = found
+                source = f"{label}(oms_v3)"
+                break
+            errors.append(f"{label}: response sukses tapi tanpa pdfUrl")
+        if got:
+            urls.extend(u for u in got if u not in urls)
+        else:
+            detail = f"{order_id} -> " + " | ".join(errors or ["tidak ada PDF"])
+            first_error = first_error or detail
+            if job is not None:
+                _job_log(job, f"  {detail}", "warn")
+        await asyncio.sleep(0.25)   # QPS PrintAWB = 5
+
+    if not urls:
+        hint = ""
+        if "custom template" in (first_error or "").lower():
+            hint = (
+                " Template cetak di dashboard Ginee masih 'Custom Template'. Cetak lewat API "
+                "hanya mendukung template channel: buka Ginee -> Pengaturan -> Template Cetak, "
+                "pilih template channel (bukan custom) untuk shop terkait, lalu ulangi."
+            )
+        raise HTTPException(
+            502,
+            f"Gagal ambil label AWB. {first_error or 'tidak ada PDF yang dihasilkan Ginee'}{hint}",
+        )
+    return urls, source
+
+
 async def _request_labels(
     cfg: dict,
     order_ids: List[str],
     job: Optional[dict] = None,
 ) -> Tuple[List[str], str]:
     """Minta Ginee mencetak label untuk `order_ids`. Return (pdf_urls, sumber)."""
-    if (cfg.get("api_style") or "doc_v2").strip().lower() != "legacy_v3":
+    style = (cfg.get("api_style") or "oms_v3").strip().lower()
+    if style == "oms_v3":
+        return await _request_labels_oms(cfg, order_ids, job)
+    if style != "legacy_v3":
         return await _request_labels_doc(cfg, order_ids, job)
 
     payload = build_print_awb_payload(cfg, order_ids)
@@ -1449,11 +1704,14 @@ async def ginee_beta_status() -> dict:
         "api_version": cfg["api_version"],
         "paths": {
             "get_orders": cfg["get_orders_path"],
+            "batch_get": cfg["batch_get_path"],
             "print_awb": cfg["print_awb_path"],
             "print_fast_awb": cfg["print_fast_awb_path"],
         },
         "print_document_type": cfg["print_document_type"],
+        "print_fast_document_type": cfg["print_fast_document_type"],
         "page_size": cfg["page_size"],
+        "batch_get_chunk": cfg["batch_get_chunk"],
         "label_chunk_size": cfg["label_chunk_size"],
         "state_store": {
             "configured": bool(state_url and state_key),
@@ -1536,13 +1794,24 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
     date_from_ms = _parse_date_ms(req.date_from)
     date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
 
-    api_style = (cfg.get("api_style") or "doc_v2").strip().lower()
+    api_style = (cfg.get("api_style") or "oms_v3").strip().lower()
     if api_style == "legacy_v3":
         payload = build_orders_payload(
             cfg, 1, 1,
             status=req.status,
             date_from_ms=date_from_ms,
             date_to_ms=date_to_ms,
+        )
+    elif api_style == "oms_v3":
+        # GetOrders V3 wajib createSince + createTo; tanpa itu Ginee membalas
+        # "Invalid_time.Please add the time range condition".
+        window = _list_order_time_window(None, date_from_ms, date_to_ms, style="oms_v3")
+        payload = build_oms_list_order_payload(
+            cfg,
+            create_since=window["create_since"] or "",
+            create_to=window["create_to"] or "",
+            size=1,
+            status=req.status,
         )
     else:
         # ListOrder resmi menolak request tanpa createSince / lastUpdateSince,
@@ -1594,14 +1863,21 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
                 "(Open Platform) untuk akun yang benar, bukan key sandbox / key yang sudah dihapus.")
     elif not suggested and denied:
         hint = ("Header & signature sudah diterima gateway (bukan 'Akun tidak ditemukan'), tapi "
-                "access key ini belum punya izin API apa pun: semua endpoint membalas "
-                "'Access denied, you have no access to this API'. Ini keputusan sisi Ginee — "
-                "minta Ginee mengaktifkan akses Open API untuk key ini (izin Order: ListOrder + "
-                "PrintOrder). Cek juga GINEE_COUNTRY sesuai region (ID/CN/PH/VN/TH/MY).")
+                "access key ini tidak punya izin ke endpoint yang dipakai sekarang "
+                "('Access denied, you have no access to this API'). Bandingkan dengan daftar "
+                "izin di dashboard Ginee -> Open Platform: endpoint yang terdaftar di sana "
+                "memakai prefix /openapi/v3/oms/... sehingga GINEE_API_STYLE=oms_v3 "
+                "(GINEE_GET_ORDERS_PATH=/openapi/v3/oms/order/list). Cek juga GINEE_COUNTRY "
+                "sesuai region (ID/CN/PH/VN/TH/MY).")
+    elif not suggested and "404" in samples:
+        hint = ("Gateway Ginee membalas HTTP 404 - Not Found: path endpoint tidak terdaftar. "
+                "Yang terdaftar di akun ini adalah prefix /openapi/v3/oms/... "
+                "(mis. /openapi/v3/oms/order/list). Set GINEE_API_STYLE=oms_v3 atau "
+                "kosongkan GINEE_GET_ORDERS_PATH supaya memakai default.")
     elif not suggested:
         hint = ("Semua mode signature ditolak. Cek GINEE_ACCESS_KEY / GINEE_SECRET_KEY, atau "
-                "override GINEE_GET_ORDERS_PATH / GINEE_API_STYLE sesuai dokumentasi resmi "
-                "(doc.ginee.com -> API Reference -> OMS Order).")
+                "sesuaikan GINEE_API_STYLE / GINEE_GET_ORDERS_PATH dengan daftar endpoint di "
+                "dashboard Ginee (oms_v3 / doc_v2 / legacy_v3).")
     return {
         "probed": True,
         "base_url": cfg["base_url"],

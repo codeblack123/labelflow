@@ -14,16 +14,29 @@ Isi modul:
   * Parser fleksibel untuk response Ginee (nama field bisa berbeda
     antar versi / channel, jadi pencarian field dibuat longgar).
 
-Endpoint default mengikuti dokumentasi resmi https://doc.ginee.com
-(API Reference -> OMS Order):
+Endpoint default mengikuti daftar izin API akun di dashboard Ginee
+(Open Platform -> daftar endpoint, modul "Ginee OMS / Manajemen Pesanan"),
+yang memakai prefix /openapi/v3/oms/:
 
-    ListOrder  : POST /openapi/order/v2/list-order   (paging pakai nextCursor)
-    PrintOrder : POST /openapi/order/v1/print        (per orderId + documentType)
+    GetOrders V3      : POST /openapi/v3/oms/order/list              (paging nextCursor)
+    GetOrder V3       : POST /openapi/v3/oms/order/item/batch-get    (detail + SKU + resi)
+    PrintAWB V3       : POST /openapi/v3/oms/order/print             (1 orderId, documentType LABEL/PACKAGE)
+    PrintFastAWB V3   : POST /openapi/v3/oms/order/fast-print        (1 orderId, documentType SHIPPING_LABEL)
 
-Tidak ada endpoint "v3" di dokumentasi resmi. Path lama
-(/openapi/order/v3/getOrders, printAWB, printFastAWB) masih bisa dipakai
-lewat GINEE_GET_ORDERS_PATH / GINEE_PRINT_*_PATH + GINEE_API_STYLE=legacy_v3
-kalau akun memang diberi akses ke endpoint tersebut.
+Catatan penting (hasil uji langsung ke api.ginee.com):
+  * Prefix "/openapi/oms/..." (tanpa v3) -> HTTP 404; yang benar
+    "/openapi/v3/oms/...".
+  * GetOrders V3 wajib createSince + createTo (epoch detik atau ISO "...Z"),
+    ukuran halaman pakai `size` (maks 100, `pageSize` diabaikan),
+    filter status pakai `orderStatus`, halaman berikutnya pakai
+    `nextCursor` (string "epochMs#orderId" dari response sebelumnya).
+  * PrintAWB V3 / PrintFastAWB V3 hanya menerima SATU `orderId` per request
+    dan membalas data.pdfUrl + data.logisticsInfos.
+
+Gaya lain tetap bisa dipilih lewat GINEE_API_STYLE:
+  doc_v2    -> endpoint di doc.ginee.com (/openapi/order/v2/list-order,
+               /openapi/order/v1/print) bila akun diberi izin ke sana.
+  legacy_v3 -> path lama (/openapi/order/v3/getOrders, printAWB, printFastAWB).
 
 Skema signature & nama path endpoint bisa dioverride lewat .env tanpa
 menyentuh kode, dan endpoint POST /api/ginee-v3/diagnose bisa dipakai
@@ -48,35 +61,52 @@ import httpx
 # ---------------------------------------------------------------------------
 DEFAULT_BASE_URL = "https://api.ginee.com"
 
-# --- Endpoint RESMI (doc.ginee.com -> API Reference -> OMS Order) ---------
+# --- Endpoint OMS V3 (daftar izin API di dashboard Ginee) -----------------
+# GetOrders V3    : POST /openapi/v3/oms/order/list
+# GetOrder V3     : POST /openapi/v3/oms/order/item/batch-get
+# PrintAWB V3     : POST /openapi/v3/oms/order/print
+# PrintFastAWB V3 : POST /openapi/v3/oms/order/fast-print
+OMS_LIST_ORDER_PATH = "/openapi/v3/oms/order/list"
+OMS_BATCH_GET_PATH = "/openapi/v3/oms/order/item/batch-get"
+OMS_PRINT_ORDER_PATH = "/openapi/v3/oms/order/print"
+OMS_PRINT_FAST_PATH = "/openapi/v3/oms/order/fast-print"
+
+# --- Endpoint doc.ginee.com -> API Reference -> OMS Order -----------------
 # ListOrder : POST /openapi/order/v2/list-order  (paging pakai nextCursor)
 # PrintOrder: POST /openapi/order/v1/print       (per orderId + documentType)
 DEFAULT_LIST_ORDER_PATH = "/openapi/order/v2/list-order"
 DEFAULT_PRINT_ORDER_PATH = "/openapi/order/v1/print"
 
-# Nama lama yang dipertahankan supaya operator bisa memilih endpoint internal
-# v3 lewat .env (GINEE_API_STYLE=legacy_v3 + GINEE_*_PATH). Endpoint ini tidak
-# tercantum di dokumentasi resmi Ginee.
+# Path lama (internal v3). Tidak tercantum di dokumentasi resmi Ginee dan
+# membalas "Access denied" bila akun tidak diberi izin ke path ini.
 LEGACY_GET_ORDERS_PATH = "/openapi/order/v3/getOrders"
 LEGACY_PRINT_AWB_PATH = "/openapi/order/v3/printAWB"
 LEGACY_PRINT_FAST_AWB_PATH = "/openapi/order/v3/printFastAWB"
 
-DEFAULT_GET_ORDERS_PATH = DEFAULT_LIST_ORDER_PATH
-DEFAULT_PRINT_AWB_PATH = DEFAULT_PRINT_ORDER_PATH
-DEFAULT_PRINT_FAST_AWB_PATH = DEFAULT_PRINT_ORDER_PATH
+# Default = OMS V3 karena hanya ini yang muncul di daftar izin akun.
+DEFAULT_GET_ORDERS_PATH = OMS_LIST_ORDER_PATH
+DEFAULT_PRINT_AWB_PATH = OMS_PRINT_ORDER_PATH
+DEFAULT_PRINT_FAST_AWB_PATH = OMS_PRINT_FAST_PATH
+DEFAULT_BATCH_GET_PATH = OMS_BATCH_GET_PATH
 
-# documentType untuk PrintOrder (Dictionary -> Document Type): LABEL / PACKAGE
+# documentType untuk PrintAWB: LABEL / PACKAGE (doc.ginee.com Dictionary).
 DEFAULT_PRINT_DOCUMENT_TYPE = "LABEL"
+# PrintFastAWB V3 hanya menerima SHIPPING_LABEL
+# ("Document Type only supports SHIPPING_LABEL").
+DEFAULT_FAST_PRINT_DOCUMENT_TYPE = "SHIPPING_LABEL"
 
 DEFAULT_API_VERSION = "3.0"
 DEFAULT_AUTH_MODE = "ginee_hmac_base64"
 DEFAULT_COUNTRY = "ID"  # X-Advai-Country: ID / CN / PH / VN / TH / MY
 
 # Gaya request/response:
-#   doc_v2    -> endpoint resmi (ListOrder v2 + PrintOrder v1), paging nextCursor
+#   oms_v3    -> endpoint yang ada di daftar izin akun (/openapi/v3/oms/...):
+#                createSince/createTo + size + nextCursor, print 1 orderId
+#   doc_v2    -> endpoint doc.ginee.com (/openapi/order/v2/list-order,
+#                /openapi/order/v1/print), paging nextCursor
 #   legacy_v3 -> endpoint lama (pageNo/pageSize + printFastAWB batch orderIds)
-API_STYLES = ("doc_v2", "legacy_v3")
-DEFAULT_API_STYLE = "doc_v2"
+API_STYLES = ("oms_v3", "doc_v2", "legacy_v3")
+DEFAULT_API_STYLE = "oms_v3"
 
 # Mode signature yang didukung (bisa dipilih lewat GINEE_AUTH_MODE,
 # atau diuji otomatis lewat endpoint /api/ginee-v3/diagnose).
@@ -188,12 +218,18 @@ def get_config() -> Dict[str, Any]:
     print_fast_awb_path = (
         os.getenv("GINEE_PRINT_FAST_AWB_PATH") or DEFAULT_PRINT_FAST_AWB_PATH
     ).strip()
+    batch_get_path = (os.getenv("GINEE_BATCH_GET_PATH") or DEFAULT_BATCH_GET_PATH).strip()
 
-    # Gaya request/response. Bila tidak diset, ditebak dari bentuk path:
-    # path ber-"v3" -> legacy_v3, selain itu -> doc_v2 (endpoint resmi).
+    # Gaya request/response. Bila GINEE_API_STYLE tidak diset, ditebak dari
+    # bentuk path: "/v3/oms/" -> oms_v3, "/v3/" lain -> legacy_v3, sisanya doc_v2.
     api_style = (os.getenv("GINEE_API_STYLE") or "").strip().lower()
     if api_style not in API_STYLES:
-        api_style = "legacy_v3" if "/v3/" in get_orders_path else DEFAULT_API_STYLE
+        if "/v3/oms/" in get_orders_path:
+            api_style = "oms_v3"
+        elif "/v3/" in get_orders_path:
+            api_style = "legacy_v3"
+        else:
+            api_style = "doc_v2"
 
     return {
         "access_key": (os.getenv("GINEE_ACCESS_KEY") or "").strip(),
@@ -208,17 +244,23 @@ def get_config() -> Dict[str, Any]:
         "get_orders_path": get_orders_path,
         "print_awb_path": print_awb_path,
         "print_fast_awb_path": print_fast_awb_path,
+        "batch_get_path": batch_get_path,
         "print_document_type": (
             os.getenv("GINEE_PRINT_DOCUMENT_TYPE") or DEFAULT_PRINT_DOCUMENT_TYPE
+        ).strip().upper(),
+        "print_fast_document_type": (
+            os.getenv("GINEE_PRINT_FAST_DOCUMENT_TYPE") or DEFAULT_FAST_PRINT_DOCUMENT_TYPE
         ).strip().upper(),
         "order_param_keys": param_keys,
         "get_orders_extra": _env_json("GINEE_GET_ORDERS_EXTRA"),
         "list_order_extra": _env_json("GINEE_LIST_ORDER_EXTRA"),
         "print_awb_extra": _env_json("GINEE_PRINT_AWB_EXTRA"),
         "print_order_extra": _env_json("GINEE_PRINT_ORDER_EXTRA"),
+        "batch_get_extra": _env_json("GINEE_BATCH_GET_EXTRA"),
         "extra_headers": _env_json("GINEE_EXTRA_HEADERS"),
         "timeout": float(os.getenv("GINEE_TIMEOUT_SECONDS") or 60),
         "page_size": int(os.getenv("GINEE_PAGE_SIZE") or 100),
+        "batch_get_chunk": int(os.getenv("GINEE_BATCH_GET_CHUNK") or 100),
         "label_chunk_size": int(os.getenv("GINEE_LABEL_CHUNK_SIZE") or 50),
     }
 
@@ -494,12 +536,18 @@ def extract_orders_page(payload: Any) -> Tuple[List[Dict[str, Any]], Optional[in
     return orders, total
 
 
-def extract_next_cursor(payload: Any) -> Optional[List[Any]]:
-    """Ambil `data.nextCursor` dari response ListOrder (None bila halaman terakhir)."""
+def extract_next_cursor(payload: Any) -> Optional[Any]:
+    """Ambil `data.nextCursor` dari response GetOrders/ListOrder.
+
+    Bentuknya bisa string ("1798012218000#SO6B2B7D...") pada OMS V3 maupun
+    list pada v2. Return None bila halaman terakhir / tidak ada cursor.
+    """
     if not isinstance(payload, dict):
         return None
     data = payload.get("data")
     cursor = _dig(data, "nextCursor") if isinstance(data, dict) else None
+    if isinstance(cursor, str) and cursor.strip():
+        return cursor.strip()
     if isinstance(cursor, list) and cursor:
         return cursor
     return None
@@ -538,25 +586,44 @@ def _normalize_items(raw: Dict[str, Any]) -> List[Dict[str, Any]]:
     return items
 
 
+def _first_logistics(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Entri pertama `logisticsInfos` (OMS V3: resi + nama kurir ada di sini)."""
+    infos = raw.get("logisticsInfos")
+    if isinstance(infos, list):
+        for info in infos:
+            if isinstance(info, dict):
+                return info
+    if isinstance(infos, dict):
+        return infos
+    return {}
+
+
 def normalize_order(raw: Dict[str, Any]) -> Dict[str, Any]:
     """Menyeragamkan field order Ginee menjadi bentuk bersih yang dipakai UI."""
+    logistics = _first_logistics(raw)
     order_id = _pick(raw, [
         "orderId", "order_id", "id", "orderNo", "orderSn",
     ]) or ""
     order_sn = _pick(raw, [
         "orderSn", "order_sn", "orderNumber", "channelOrderNo", "channelOrderId",
-        "externalOrderId", "orderNo", "orderCode",
+        "externalOrderSn", "externalOrderId", "orderNo", "orderCode",
     ]) or order_id
     tracking = _pick(raw, [
         "trackingNumber", "trackingNo", "awbNumber", "awbNo", "awb",
         "lastMileTrackingNumber", "shippingTrackingNumber",
         "shipment.trackingNumber", "logistics.trackingNumber",
         "package.trackingNumber",
+    ]) or _pick(logistics, [
+        "logisticsTrackingNumber", "trackingNumber", "waybillNumber",
+        "invoiceNumber", "lastMileTrackingNumber",
     ]) or ""
     courier = _pick(raw, [
         "courierName", "courier", "logisticsName", "logisticsProvider",
         "expressCompany", "shippingCarrier", "carrierName", "carrier",
         "shipment.courierName", "logistics.courierName", "channelLogisticsName",
+    ]) or _pick(logistics, [
+        "logisticsProviderName", "logisticsProvider", "logisticsName",
+        "courierName", "shippingType",
     ]) or ""
     shop_name = _pick(raw, [
         "shopName", "storeName", "shop.name", "store.name", "channel.shopName",
@@ -716,6 +783,111 @@ def build_print_order_payload(
             document_type
             or cfg.get("print_document_type")
             or DEFAULT_PRINT_DOCUMENT_TYPE
+        ),
+    }
+    extra = cfg.get("print_order_extra") or {}
+    if isinstance(extra, dict):
+        payload.update(extra)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Builder payload OMS V3 (daftar izin API di dashboard Ginee)
+#   GetOrders V3    POST /openapi/v3/oms/order/list
+#   GetOrder V3     POST /openapi/v3/oms/order/item/batch-get
+#   PrintAWB V3     POST /openapi/v3/oms/order/print
+#   PrintFastAWB V3 POST /openapi/v3/oms/order/fast-print
+# Semua nama parameter di bawah sudah diuji langsung ke api.ginee.com.
+# ---------------------------------------------------------------------------
+OMS_LIST_MAX_SIZE = 100          # size=200 -> "size must be greater th..." (ditolak)
+
+
+def build_oms_list_order_payload(
+    cfg: Dict[str, Any],
+    create_since: str,
+    create_to: str,
+    size: int = 100,
+    status: Optional[str] = None,
+    next_cursor: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Body GetOrders V3.
+
+    * `createSince` + `createTo` WAJIB (epoch detik atau ISO "YYYY-MM-DDTHH:MM:SSZ").
+      Tanpa itu Ginee membalas: "PARAMETER_ERROR:Invalid_time.Please add the
+      time range condition."
+    * Ukuran halaman = `size` (maks 100); `pageSize` diabaikan Ginee.
+    * Filter status = `orderStatus` (mis. READY_TO_SHIP).
+    * Halaman berikutnya = `nextCursor` (string "epochMs#orderId" dari
+      response halaman sebelumnya).
+    """
+    payload: Dict[str, Any] = {
+        "createSince": create_since,
+        "createTo": create_to,
+        "size": max(1, min(int(size or OMS_LIST_MAX_SIZE), OMS_LIST_MAX_SIZE)),
+    }
+    if status and str(status).upper() not in ("ALL", "*", ""):
+        payload["orderStatus"] = str(status).upper()
+    if next_cursor:
+        payload["nextCursor"] = str(next_cursor)
+    extra = cfg.get("list_order_extra") or {}
+    if isinstance(extra, dict):
+        payload.update(extra)
+    return payload
+
+
+def build_oms_batch_get_payload(
+    cfg: Dict[str, Any],
+    order_ids: List[str],
+) -> Dict[str, Any]:
+    """Body GetOrder V3 (`orderIds` array; teruji 100 id sekaligus).
+
+    Response `data` berisi order lengkap: `items[].sku` / `masterSku`,
+    `logisticsInfos[].logisticsTrackingNumber` + `logisticsProviderName`,
+    `printInfo`, `customerInfo`, dan seterusnya. Endpoint `list` saja tidak
+    memuat SKU maupun nomor resi.
+    """
+    payload: Dict[str, Any] = {"orderIds": [str(x) for x in order_ids]}
+    extra = cfg.get("batch_get_extra") or {}
+    if isinstance(extra, dict):
+        payload.update(extra)
+    return payload
+
+
+def build_oms_print_payload(
+    cfg: Dict[str, Any],
+    order_id: str,
+    document_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Body PrintAWB V3 — SATU orderId per request, `documentType` LABEL/PACKAGE.
+
+    Response sukses: data.pdfUrl + data.logisticsInfos.
+    """
+    payload: Dict[str, Any] = {
+        "orderId": str(order_id),
+        "documentType": (
+            document_type
+            or cfg.get("print_document_type")
+            or DEFAULT_PRINT_DOCUMENT_TYPE
+        ),
+    }
+    extra = cfg.get("print_order_extra") or {}
+    if isinstance(extra, dict):
+        payload.update(extra)
+    return payload
+
+
+def build_oms_fast_print_payload(
+    cfg: Dict[str, Any],
+    order_id: str,
+) -> Dict[str, Any]:
+    """Body PrintFastAWB V3 — SATU orderId, documentType wajib SHIPPING_LABEL.
+
+    Ginee membalas "Document Type only supports SHIPPING_LABEL" untuk nilai lain.
+    """
+    payload: Dict[str, Any] = {
+        "orderId": str(order_id),
+        "documentType": (
+            cfg.get("print_fast_document_type") or DEFAULT_FAST_PRINT_DOCUMENT_TYPE
         ),
     }
     extra = cfg.get("print_order_extra") or {}
