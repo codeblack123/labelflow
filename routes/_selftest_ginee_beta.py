@@ -111,6 +111,25 @@ async def main() -> int:
 
         logs = job["logs"]
         print(f"[8] log terakhir   -> {logs[-1]['msg'] if logs else '-'}")
+
+        hist = (await client.get("/api/ginee-v3/history?limit=5")).json()
+        note = (hist.get("message") or "ok")[:90]
+        print(f"[9] GET /history   -> configured={hist.get('configured')}, "
+              f"items={len(hist.get('items') or [])}, note={note}")
+
+        detail_resp = await client.get(f"/api/ginee-v3/history/{session_id}")
+        if detail_resp.status_code == 200:
+            detail = detail_resp.json()
+            saved = detail.get("orders") or []
+            idx = sorted({o.get("batch_index") for o in saved
+                          if o.get("batch_index") is not None})
+            print(f"[10] GET /history/{session_id} -> orders={len(saved)}, batch_index={idx}, "
+                  f"status={detail['session'].get('status')}")
+            assert len(saved) == len(orders), "jumlah order di riwayat harus sama dengan sesi"
+            assert idx == [1, 2, 3], "batch_index hasil Proses Batch harus 1..3"
+        else:
+            print(f"[10] GET /history/{session_id} -> HTTP {detail_resp.status_code} "
+                  f"(state store belum siap, dilewati)")
         print("\nSEMUA TAHAP SELF-TEST BERHASIL.")
     return 0
 

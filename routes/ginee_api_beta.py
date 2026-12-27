@@ -17,6 +17,9 @@ Alur kerja:
                               N resi (default 50) lalu bungkus jadi ZIP.
   4. GET  /jobs/{job_id}   -> progress + log live.
   5. GET  /batches/{sid}/zip dan /batches/{sid}/{index} -> unduh hasil.
+  6. Riwayat sinkronisasi (opsional) ditulis ke Supabase VPS lewat
+     GINEE_STATE_SUPABASE_URL / GINEE_STATE_SUPABASE_KEY (lihat
+     `setup_ginee_sync_tables.sql`) dan bisa dibaca lewat GET /history.
 
 Menghapus fitur ini = hapus folder `routes/` dan `src/features/ginee-api-beta/`.
 main.py hanya memuat router ini di dalam blok try/except, jadi aplikasi tetap
@@ -35,7 +38,7 @@ import tempfile
 import time
 import uuid
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import fitz  # PyMuPDF
@@ -54,6 +57,7 @@ from .ginee_v3_client import (
     get_config,
     ginee_request,
     is_configured,
+    load_local_env,
     looks_like_success,
     mask_secret,
     normalize_order,
@@ -255,6 +259,252 @@ async def _fetch_sku_map(gudang_id: str) -> Tuple[Dict[str, dict], str]:
         return out, f"Gagal ambil mapping SKU: {exc}"
     label = f" (gudang {gid})" if gid else " (semua gudang)"
     return out, f"{len(out):,} mapping SKU dimuat{label}."
+
+
+# ---------------------------------------------------------------------------
+# Riwayat sinkronisasi -> Supabase VPS (tabel ginee_beta_sync_sessions / _orders)
+# Prefix `ginee_beta_` dipakai supaya tidak bentrok dengan tabel Ginee milik
+# project lain di VPS yang sama (ginee_orders, ginee_outbounds, dll).
+# Kredensial dibaca dari `.env.ginee`:
+#   GINEE_STATE_SUPABASE_URL  (mis. https://<vps-supabase>)
+#   GINEE_STATE_SUPABASE_KEY  (anon key VPS)
+# Kalau tidak diisi / gagal, sinkronisasi tetap jalan (hanya tidak ada riwayat).
+# ---------------------------------------------------------------------------
+STATE_SESSIONS_TABLE = "ginee_beta_sync_sessions"
+STATE_ORDERS_TABLE = "ginee_beta_sync_orders"
+_STATE_CHUNK = 500
+
+
+def _state_creds() -> Tuple[str, str]:
+    """Kredensial Supabase VPS khusus tabel riwayat Ginee."""
+    load_local_env()
+    url = (os.getenv("GINEE_STATE_SUPABASE_URL") or "").strip().rstrip("/")
+    key = (os.getenv("GINEE_STATE_SUPABASE_KEY") or "").strip()
+    return url, key
+
+
+def _state_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _state_request(
+    method: str,
+    path: str,
+    *,
+    params: Optional[Dict[str, str]] = None,
+    body: Any = None,
+    prefer: Optional[str] = None,
+) -> Tuple[bool, Any, str]:
+    """Panggil PostgREST Supabase VPS. Return (ok, data, pesan_error)."""
+    url, key = _state_creds()
+    if not url or not key:
+        return False, None, (
+            "State store belum dikonfigurasi "
+            "(GINEE_STATE_SUPABASE_URL / GINEE_STATE_SUPABASE_KEY di .env.ginee)."
+        )
+    headers = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            resp = await client.request(
+                method,
+                f"{url}/rest/v1/{path}",
+                headers=headers,
+                params=params or None,
+                json=body,
+            )
+    except Exception as exc:
+        return False, None, f"State store tidak bisa dihubungi: {exc}"
+    if resp.status_code >= 400:
+        return False, None, f"State store HTTP {resp.status_code}: {resp.text[:200]}"
+    data: Any = None
+    if resp.text:
+        try:
+            data = resp.json()
+        except Exception:
+            data = resp.text
+    return True, data, ""
+
+
+def _session_row(
+    session_id: str,
+    req: "SyncOrdersRequest",
+    *,
+    total: int,
+    reported_total: Optional[int],
+    pages_fetched: int,
+    mapped: int,
+    with_rak: int,
+    with_tracking: int,
+    sku_map_size: int,
+) -> dict:
+    return {
+        "session_id": session_id,
+        "mode": (req.mode or "live").strip().lower(),
+        "status_name": req.status or "",
+        "date_from": req.date_from or "",
+        "date_to": req.date_to or "",
+        "gudang_id": req.gudang_id or "",
+        "total_orders": int(total or 0),
+        "reported_total": int(reported_total) if reported_total else None,
+        "pages_fetched": int(pages_fetched or 0),
+        "mapped": int(mapped or 0),
+        "with_rak": int(with_rak or 0),
+        "with_tracking": int(with_tracking or 0),
+        "sku_map_size": int(sku_map_size or 0),
+        "status": "synced",
+        "batches": [],
+        "updated_at": _state_now(),
+    }
+
+
+def _order_rows(
+    session_id: str,
+    orders: List[dict],
+    batch_map: Optional[Dict[str, int]] = None,
+) -> List[dict]:
+    rows: List[dict] = []
+    stamp = _state_now()
+    for order in orders:
+        oid = str(order.get("orderId") or "")
+        if not oid:
+            continue
+        rows.append({
+            "session_id": session_id,
+            "order_id": oid,
+            "order_sn": str(order.get("orderSn") or ""),
+            "status": str(order.get("status") or ""),
+            "courier": str(order.get("courier") or ""),
+            "shop_name": str(order.get("shopName") or ""),
+            "tracking_number": str(order.get("trackingNumber") or ""),
+            "sku": str(order.get("skus") or ""),
+            "internal_id": str(order.get("internal_id") or ""),
+            "rak": str(order.get("rak") or ""),
+            "qty_total": int(order.get("qty_total") or 0),
+            "mapped": bool(order.get("mapped")),
+            "batch_index": (batch_map or {}).get(oid),
+            "raw": order,
+            "updated_at": stamp,
+        })
+    return rows
+
+
+async def _state_save_orders(
+    session_id: str,
+    orders: List[dict],
+    batch_map: Optional[Dict[str, int]] = None,
+) -> Tuple[int, str]:
+    """Upsert pesanan ke Supabase VPS per 500 baris. Return (jumlah_tersimpan, error)."""
+    rows = _order_rows(session_id, orders, batch_map)
+    saved = 0
+    for start in range(0, len(rows), _STATE_CHUNK):
+        chunk = rows[start:start + _STATE_CHUNK]
+        ok, _, err = await _state_request(
+            "POST", STATE_ORDERS_TABLE,
+            params={"on_conflict": "session_id,order_id"},
+            body=chunk,
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        if not ok:
+            return saved, err
+        saved += len(chunk)
+    return saved, ""
+
+
+async def _state_save_sync(
+    job: dict,
+    session_id: str,
+    req: "SyncOrdersRequest",
+    orders: List[dict],
+    *,
+    total: int,
+    reported_total: Optional[int],
+    pages_fetched: int,
+    mapped: int,
+    with_rak: int,
+    with_tracking: int,
+    sku_map_size: int,
+) -> None:
+    """Best-effort simpan sesi + pesanan hasil sync. Tidak pernah raise."""
+    try:
+        if not all(_state_creds()):
+            _job_log(job, "Riwayat sinkronisasi dilewati (state store belum diset).", "info")
+            return
+        row = _session_row(
+            session_id, req,
+            total=total, reported_total=reported_total, pages_fetched=pages_fetched,
+            mapped=mapped, with_rak=with_rak, with_tracking=with_tracking,
+            sku_map_size=sku_map_size,
+        )
+        ok, _, err = await _state_request(
+            "POST", STATE_SESSIONS_TABLE,
+            params={"on_conflict": "session_id"},
+            body=[row],
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        if not ok:
+            _job_log(job, f"Riwayat sesi tidak tersimpan: {err}", "warn")
+            return
+        saved, err = await _state_save_orders(session_id, orders)
+        if err:
+            _job_log(job, f"Riwayat pesanan berhenti di {saved:,} baris: {err}", "warn")
+        else:
+            _job_log(job, f"Riwayat sinkronisasi tersimpan di Supabase ({saved:,} pesanan).", "ok")
+    except Exception as exc:  # pragma: no cover - defensif
+        _job_log(job, f"Gagal menulis riwayat sinkronisasi: {exc}", "warn")
+
+
+async def _state_mark(
+    job: dict,
+    session_id: str,
+    status: str,
+    batches: Optional[List[dict]] = None,
+) -> None:
+    """Update status sesi (labeled / batched) + ringkasan batch di Supabase VPS."""
+    try:
+        if not all(_state_creds()):
+            return
+        payload: Dict[str, Any] = {"status": status, "updated_at": _state_now()}
+        if batches is not None:
+            payload["batches"] = batches
+        ok, _, err = await _state_request(
+            "PATCH", STATE_SESSIONS_TABLE,
+            params={"session_id": f"eq.{session_id}"},
+            body=payload,
+            prefer="return=minimal",
+        )
+        if not ok:
+            _job_log(job, f"Gagal memperbarui riwayat sesi: {err}", "warn")
+    except Exception as exc:  # pragma: no cover - defensif
+        _job_log(job, f"Gagal memperbarui riwayat sesi: {exc}", "warn")
+
+
+async def _state_save_batches(job: dict, session: dict) -> None:
+    """Simpan ringkasan batch + batch_index tiap pesanan ke Supabase VPS."""
+    try:
+        if not all(_state_creds()):
+            return
+        session_id = str(session.get("id") or "")
+        batches: List[dict] = list(session.get("batches") or [])
+        batch_map: Dict[str, int] = {}
+        for batch in batches:
+            for oid in batch.get("order_ids") or []:
+                batch_map[str(oid)] = int(batch.get("index") or 0)
+        await _state_mark(job, session_id, "batched", batches)
+        orders = list((session.get("orders") or {}).values())
+        if orders:
+            saved, err = await _state_save_orders(session_id, orders, batch_map)
+            if err:
+                _job_log(job, f"Batch index tidak tersimpan penuh ({saved:,} baris): {err}", "warn")
+            else:
+                _job_log(job, f"Ringkasan {len(batches)} batch tersimpan di Supabase.", "ok")
+    except Exception as exc:  # pragma: no cover - defensif
+        _job_log(job, f"Gagal menyimpan ringkasan batch: {exc}", "warn")
 
 
 def _apply_mapping(orders: List[dict], sku_map: Dict[str, dict]) -> None:
@@ -489,6 +739,7 @@ def _write_batches(
             "rak_to": raks[-1] if raks else "",
             "order_sns": [str(o.get("orderSn") or "") for o in chunk],
             "trackings": [str(o.get("trackingNumber") or "") for o in chunk],
+            "order_ids": [str(o.get("orderId") or "") for o in chunk],
         })
         files.append(path)
         if job is not None:
@@ -679,6 +930,12 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
         "ok",
     )
     _job_progress(job, 95, "Menyimpan sesi...")
+    await _state_save_sync(
+        job, session_id, req, unique_orders,
+        total=len(unique_orders), reported_total=total, pages_fetched=pages_done,
+        mapped=mapped, with_rak=with_rak, with_tracking=with_tracking,
+        sku_map_size=len(sku_map),
+    )
     return {
         "session_id": session_id,
         "mode": mode,
@@ -774,6 +1031,7 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
             await asyncio.sleep(0.05)
 
     session["label_chunks"] = chunk_store
+    await _state_mark(job, req.session_id, "labeled")
     return {
         "session_id": req.session_id,
         "mode": mode,
@@ -884,6 +1142,8 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
     total_pages = sum(int(b["pages"]) for b in batches)
     _job_log(job, f"{len(batches)} file batch dibuat ({total_pages:,} halaman).", "ok")
 
+    await _state_save_batches(job, session)
+
     return {
         "session_id": req.session_id,
         "mode": mode,
@@ -952,6 +1212,7 @@ class DiagnoseRequest(BaseModel):
 @router.get("/status")
 async def ginee_beta_status() -> dict:
     cfg = get_config()
+    state_url, state_key = _state_creds()
     return {
         "configured": is_configured(cfg),
         "access_key": mask_secret(cfg["access_key"]),
@@ -968,11 +1229,67 @@ async def ginee_beta_status() -> dict:
         },
         "page_size": cfg["page_size"],
         "label_chunk_size": cfg["label_chunk_size"],
+        "state_store": {
+            "configured": bool(state_url and state_key),
+            "url": state_url,
+            "key_set": bool(state_key),
+            "tables": {"sessions": STATE_SESSIONS_TABLE, "orders": STATE_ORDERS_TABLE},
+            "env": "GINEE_STATE_SUPABASE_URL / GINEE_STATE_SUPABASE_KEY (.env.ginee)",
+            "schema_file": "setup_ginee_sync_tables.sql",
+        },
         "notes": [
             "Kredensial hanya dibaca backend dari .env / .env.ginee (GINEE_ACCESS_KEY / GINEE_SECRET_KEY).",
             "Mode Simulasi (Mock) tetap bisa dipakai tanpa kredensial Ginee.",
+            "Riwayat sinkronisasi ditulis ke Supabase VPS (tabel ginee_beta_sync_sessions / ginee_beta_sync_orders) bila state store diset.",
         ],
     }
+
+
+@router.get("/history")
+async def ginee_beta_history(limit: int = 20) -> dict:
+    """Daftar sesi sinkronisasi terakhir (dibaca dari Supabase VPS)."""
+    url, key = _state_creds()
+    if not url or not key:
+        return {
+            "configured": False,
+            "items": [],
+            "message": (
+                "State store belum diset. Isi GINEE_STATE_SUPABASE_URL & "
+                "GINEE_STATE_SUPABASE_KEY di .env.ginee lalu jalankan setup_ginee_sync_tables.sql."
+            ),
+        }
+    limit = max(1, min(int(limit or 20), 100))
+    ok, data, err = await _state_request(
+        "GET", STATE_SESSIONS_TABLE,
+        params={"select": "*", "order": "created_at.desc", "limit": str(limit)},
+    )
+    if not ok:
+        return {"configured": True, "items": [], "message": err}
+    return {"configured": True, "items": data or [], "message": ""}
+
+
+@router.get("/history/{session_id}")
+async def ginee_beta_history_detail(session_id: str) -> dict:
+    """Detail satu sesi sinkronisasi + daftar pesanannya (dari Supabase VPS)."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        raise HTTPException(400, "session_id wajib diisi.")
+    ok, data, err = await _state_request(
+        "GET", STATE_SESSIONS_TABLE,
+        params={"select": "*", "session_id": f"eq.{sid}", "limit": "1"},
+    )
+    if not ok:
+        raise HTTPException(502, err)
+    session = (data or [None])[0] if isinstance(data, list) else None
+    if not session:
+        raise HTTPException(404, "Riwayat sesi tidak ditemukan di Supabase.")
+    ok, orders, err = await _state_request(
+        "GET", STATE_ORDERS_TABLE,
+        params={"select": "*", "session_id": f"eq.{sid}", "order": "order_sn.asc", "limit": "5000"},
+    )
+    if not ok:
+        raise HTTPException(502, err)
+    return {"session": session, "orders": orders or []}
 
 
 @router.post("/diagnose")

@@ -46,6 +46,8 @@ GINEE_SECRET_KEY=xxxxxxxxxxxxxxxx
 | `GINEE_LABEL_CHUNK_SIZE` | tidak | `50` | Order per panggilan PrintFastAWB |
 | `GINEE_TIMEOUT_SECONDS` | tidak | `60` | Timeout HTTP ke Ginee |
 | `GINEE_SUPABASE_URL` / `GINEE_SUPABASE_KEY` | tidak | diambil dari `main.py` | Fallback bila kredensial Supabase main tidak terbaca |
+| `GINEE_STATE_SUPABASE_URL` | tidak | – | Supabase VPS untuk **riwayat sinkronisasi** (tabel `ginee_beta_sync_sessions` / `ginee_beta_sync_orders`) |
+| `GINEE_STATE_SUPABASE_KEY` | tidak | – | Anon key Supabase VPS yang sama |
 
 Skema signature mengikuti dokumentasi resmi Ginee Open API (<https://doc.ginee.com/> → *Get Started*):
 
@@ -61,6 +63,53 @@ untuk kebutuhan `/diagnose`, bukan default lagi.
 Mapping SKU dibaca dari tabel Supabase `sku_mappings` (kolom `custom_id, sku, rak, gudang_id`),
 difilter `gudang_id` bila diisi, lalu dinormalisasi (huruf besar, tanpa karakter non-alfanumerik).
 
+### 2.1 Riwayat sinkronisasi di Supabase VPS
+
+Sesi Ginee tetap hidup di memori (`_SESSIONS`, TTL 3 jam) supaya cepat, tapi **ringkasannya
+ditulis ke Supabase VPS** agar tidak hilang saat backend restart / sesi kedaluwarsa:
+
+```dotenv
+# .env.ginee  (tidak ikut git)
+GINEE_STATE_SUPABASE_URL=https://<supabase-vps-anda>
+GINEE_STATE_SUPABASE_KEY=<anon key VPS>
+```
+
+| Tabel | Isi |
+| --- | --- |
+| `ginee_beta_sync_sessions` | 1 baris per klik **Sinkronkan Pesanan**: `session_id`, `mode`, filter (`status_name`, `date_from`, `date_to`, `gudang_id`), `total_orders`, `reported_total`, `pages_fetched`, `mapped`, `with_rak`, `with_tracking`, `sku_map_size`, `status` (`synced` → `labeled` → `batched`), `batches` (JSON ringkasan batch) |
+| `ginee_beta_sync_orders` | 1 baris per pesanan: `order_id`, `order_sn`, `status`, `courier`, `shop_name`, `tracking_number`, `sku`, `internal_id`, `rak`, `qty_total`, `mapped`, `batch_index`, `raw` (objek order asli) |
+
+> Prefix `ginee_beta_` dipakai karena VPS Supabase-nya dipakai bersama project lain yang sudah punya
+> tabel `ginee_orders`, `ginee_outbounds`, `ginee_credentials`, `ginee_scan_kirim_history`
+> (lihat juga konvensi `gudang5_*` dan `kalindosby_*` di DB yang sama). Nama lama `ginee_sync_*`
+> sudah di-rename 27-12-2026; blok **6. MIGRASI NAMA LAMA** di file SQL melakukan rename
+> tabel + constraint + index + sequence secara otomatis bila masih ada DB yang memakai nama lama.
+
+Skema + grant + index ada di **`setup_ginee_sync_tables.sql`** (root project) — jalankan **sekali**
+(di VPS ini sudah dijalankan 27-12-2026). Tiga cara:
+
+1. **SQL Editor Studio** — tempel isi file → Run.
+2. **psql** — `psql "<connection string VPS>" -f setup_ginee_sync_tables.sql`.
+3. **Endpoint pg-meta Studio** — dipakai di VPS ini karena Studio-nya hasil `next export`
+   (`"nextExport": true` di `__NEXT_DATA__`), sehingga SQL Editor browser tidak bisa
+   mengirim query (`/api/pg-meta/...` → 404). Endpoint yang hidup:
+
+   ```
+   POST https://<host-vps>/api/platform/pg-meta/default/query
+   Basic auth : user dashboard (default self-hosted: supabase / this_password_is_insecure_and_should_be_updated)
+   Body       : {"query": "<satu statement SQL>"}       -> 200 [] bila sukses
+   ```
+
+   Kirim **satu statement per request** (multi-statement gagal dengan error validasi zod).
+
+Verifikasi cepat dengan anon key: `GET <host-vps>/rest/v1/ginee_beta_sync_sessions?limit=1` → `200 []`
+(sebelumnya `404` dengan `"code":"PGRST205"`). Kalau tabel sudah dibuat tapi REST masih 404,
+jalankan `notify pgrst, 'reload schema'` agar PostgREST membangun ulang schema cache.
+
+Sifatnya *best-effort*: kalau `GINEE_STATE_SUPABASE_URL/KEY` kosong atau tabel belum dibuat,
+job sinkronisasi **tetap sukses** dan hanya menulis peringatan di log
+(`Riwayat sesi tidak tersimpan: State store HTTP 404 ...`).
+
 ## 3. Endpoint backend (`routes/ginee_api_beta.py`, prefix `/api/ginee-v3`)
 
 | Method | Path | Fungsi |
@@ -73,6 +122,8 @@ difilter `gudang_id` bila diisi, lalu dinormalisasi (huruf besar, tanpa karakter
 | GET | `/jobs/{job_id}` | Polling status/progress/log/hasil |
 | GET | `/batches/{session_id}/zip` | Unduh ZIP semua batch |
 | GET | `/batches/{session_id}/{batch_index}` | Unduh PDF batch (`?inline=1` untuk preview) |
+| GET | `/history?limit=20` | Daftar sesi sinkronisasi terakhir dari Supabase VPS (butuh state store) |
+| GET | `/history/{session_id}` | Detail 1 sesi + seluruh pesanannya dari Supabase VPS |
 
 Hasil batch & ZIP disimpan di `%TEMP%/labelflow_ginee_beta/<session_id>_<acak>`,
 sesi/job dibersihkan otomatis setelah 3 jam.
@@ -84,7 +135,16 @@ python -c "import py_compile; py_compile.compile(r'routes/ginee_api_beta.py', do
 python routes/_selftest_ginee_beta.py
 ```
 
-Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/50/20 resi, 120 halaman) → ZIP + PDF.
+Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/50/20 resi, 120 halaman) → ZIP + PDF,
+lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap).
+
+Kalau state store aktif, self-test **menulis sesi `mode='mock'` ke Supabase VPS** — bersihkan dengan:
+
+```sql
+delete from public.ginee_beta_sync_sessions where mode = 'mock';   -- ginee_beta_sync_orders ikut terhapus (ON DELETE CASCADE)
+```
+
+atau lewat REST anon: `DELETE <host-vps>/rest/v1/ginee_beta_sync_sessions?mode=eq.mock`.
 
 ## 5. Cara mencabut fitur (rollback bersih)
 
@@ -130,10 +190,18 @@ Backend yang dipakai aplikasi online bukan folder ini, melainkan folder operator
    ```dotenv
    GINEE_ACCESS_KEY=xxxxxxxxxxxxxxxx
    GINEE_SECRET_KEY=xxxxxxxxxxxxxxxx
+
+   # Riwayat sinkronisasi -> Supabase VPS (opsional, tapi disarankan)
+   GINEE_STATE_SUPABASE_URL=https://<supabase-vps-anda>
+   GINEE_STATE_SUPABASE_KEY=<anon key VPS>
    ```
 
    `get_config()` membaca ulang `.env` / `.env.ginee` di **setiap request**, jadi kredensial
    langsung terpakai tanpa restart backend.
+
+   Pastikan tabel riwayat sudah ada di Supabase VPS: jalankan `setup_ginee_sync_tables.sql`
+   (sekali saja). Cek kesiapan lewat `GET /api/ginee-v3/status` → blok `state_store`
+   (`configured: true`) dan `GET /api/ginee-v3/history` → `{"configured": true, "items": [...]}`.
 
 Penting: `update_backend.bat` hanya menyalin `main.py`. Karena `main.py` kini meng-import
 paket `routes/`, deploy manual **wajib** menyertakan folder `routes/`; kalau tidak, blok guard
