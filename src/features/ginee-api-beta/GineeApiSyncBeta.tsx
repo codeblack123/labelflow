@@ -12,7 +12,11 @@
  * menampilkan status Ginee + status cetak label (Sudah / Belum dicetak) per
  * nomor, dan dengan centang "Langsung ambil label PDF" sekaligus mencetak label
  * + membuat batch PDF/ZIP lewat sesi baru (tombol Ambil Label / Proses Batch
- * tetap bisa dipakai).
+ * tetap bisa dipakai). Status disisir memakai nilai asli Ginee (READY_TO_SHIP,
+ * PAID, SHIPPING, PENDING_PAYMENT, CANCELLED, ALL); bila masih ada nomor yang
+ * belum ketemu, backend otomatis menyisir ulang dengan ALL. Pesanan yang belum
+ * diproses (PAID / belum ada No. Resi) dilewati saat cetak label otomatis dan
+ * dilaporkan lewat `label_error`.
  *
  * Semua state ada di komponen ini; tidak ada file lain di aplikasi yang
  * bergantung padanya selain pendaftaran satu entri menu di App.tsx.
@@ -115,7 +119,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     // ------------------------------------------------------------------
     const [lookupText, setLookupText] = useState('');
     const [lookupStatus, setLookupStatus] = useState('READY_TO_SHIP');
-    const [lookupMax, setLookupMax] = useState(3000);
+    const [lookupMax, setLookupMax] = useState(7000);
     const [lookupAuto, setLookupAuto] = useState(true);
     const [lookupResult, setLookupResult] = useState<LookupOrdersResult | null>(null);
 
@@ -221,7 +225,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                 date_from: dateFrom || undefined,
                 date_to: dateTo || undefined,
                 gudang_id: (gudangId || activeWarehouse || '').trim() || undefined,
-                max_orders: Number(lookupMax) || 3000,
+                max_orders: Number(lookupMax) || 7000,
                 auto_labels: lookupAuto,
                 batch_size: Number(batchSize) || 50,
                 chunk_size: Number(chunkSize) || 50,
@@ -604,8 +608,13 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             <span className="font-mono">SPXID06557357147C</span>) — satu per baris, boleh
                             dipisah koma/spasi, satuan atau massal (mis. 50 nomor sekaligus). Pencarian
                             menyisir pesanan pada rentang <b>Tanggal Dari/Sampai</b> di atas, lalu
-                            menampilkan status Ginee (mis. READY_TO_SHIP) dan status cetak label
-                            (sudah / belum dicetak). Order ID Ginee (SO...) juga bisa dicari.
+                            menampilkan status Ginee (READY_TO_SHIP / PAID / SHIPPING / …) dan status
+                            cetak label (sudah / belum dicetak). Order ID Ginee (SO...) juga bisa
+                            dicari. Bila dengan status terpilih masih ada nomor yang belum ketemu,
+                            penyisiran <b>otomatis diulang dengan Semua Status</b> (mis. pesanan yang
+                            masih <b>PAID</b> tidak masuk filter READY_TO_SHIP). Pesanan yang belum
+                            diproses (PAID / belum ada No. Resi) tetap ditampilkan, tetapi labelnya
+                            baru bisa dicetak setelah diproses di Ginee.
                         </p>
                     </div>
                 </div>
@@ -622,9 +631,14 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                         <select
                             value={lookupStatus}
                             onChange={(e) => setLookupStatus(e.target.value)}
+                            title="Status Ginee yang disisir. Bila masih ada nomor yang belum ketemu, otomatis disisir ulang dengan Semua Status."
                             className="rounded-lg border border-gray-200 px-3 py-2 text-sm bg-white"
                         >
                             <option value="READY_TO_SHIP">READY_TO_SHIP (Siap Dikirim)</option>
+                            <option value="PAID">PAID (Sudah Dibayar, belum diproses)</option>
+                            <option value="SHIPPING">SHIPPING (Dalam Pengiriman)</option>
+                            <option value="PENDING_PAYMENT">PENDING_PAYMENT (Belum Bayar)</option>
+                            <option value="CANCELLED">CANCELLED (Dibatalkan)</option>
                             <option value="ALL">Semua Status</option>
                         </select>
                     </Field>
@@ -634,6 +648,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             min={1}
                             value={lookupMax}
                             onChange={(e) => setLookupMax(Number(e.target.value))}
+                            title="Batas jumlah pesanan yang disisir (satu hari sibuk bisa lebih dari 6.000 pesanan untuk semua status)"
                             className="w-32 rounded-lg border border-gray-200 px-3 py-2 text-sm"
                         />
                     </Field>
@@ -669,7 +684,9 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             </b>{' '}
                             dari {fmt(lookupResult.keywords_total)} nomor ketemu •{' '}
                             {fmt(lookupResult.matched_count)} pesanan unik • disisir{' '}
-                            {fmt(lookupResult.scanned_orders)} pesanan • sesi{' '}
+                            {fmt(lookupResult.scanned_orders)} pesanan (status{' '}
+                            {lookupResult.status_used}
+                            {lookupResult.status_fallback ? ', otomatis disisir ulang' : ''}) • sesi{' '}
                             <span className="font-mono">{lookupResult.session_id}</span>
                         </div>
                         {lookupResult.not_found.length > 0 && (
@@ -679,7 +696,11 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                                     {lookupResult.not_found.slice(0, 20).join(', ')}
                                     {lookupResult.not_found.length > 20 ? ' ...' : ''}
                                 </span>
-                                . Pastikan rentang Tanggal Dari/Sampai mencakup tanggal pesanan dibuat,
+                                .{' '}
+                                {lookupResult.status_fallback
+                                    ? 'Sudah otomatis disisir ulang dengan Semua Status. '
+                                    : ''}
+                                Pastikan rentang Tanggal Dari/Sampai mencakup tanggal pesanan dibuat,
                                 atau naikkan Maks. pesanan disisir.
                             </div>
                         )}
@@ -1054,7 +1075,14 @@ const LookupTable: React.FC<{ results: LookupRow[] }> = ({ results }) => (
                             </td>
                             <td className="p-2 font-mono text-xs text-gray-800">{r.orderSn || '-'}</td>
                             <td className="p-2 font-mono text-xs text-gray-800">
-                                {r.trackingNumber || '-'}
+                                {r.trackingNumber || (
+                                    <span
+                                        className="font-sans text-gray-400"
+                                        title="Belum ada No. Resi — pesanan belum diproses di Ginee"
+                                    >
+                                        belum ada
+                                    </span>
+                                )}
                             </td>
                             <td className="p-2 text-xs text-gray-700">{r.courier || '-'}</td>
                             <td className="p-2 text-xs text-gray-700">{r.status || '-'}</td>

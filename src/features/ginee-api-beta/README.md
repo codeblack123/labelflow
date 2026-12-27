@@ -143,12 +143,31 @@ mencocokkan lokal**:
   `batch-get` (`PRINTED` → badge *Sudah dicetak*, `NOT_PRINTED` → *Belum dicetak*).
   `normalize_order` kini juga mengisi `labelPrintStatus`, `labelPrintTime`, `channel`,
   `externalOrderSn`, `packageId` untuk semua order.
-* Volume (27-12-2026): ±930 pesanan `READY_TO_SHIP` per hari (10 halaman ≈ 11 dtk), sedangkan
-  `ALL` >5.000 pesanan per hari → penyisiran berhenti di `max_orders` (default 3000) dan UI
-  memberi peringatan. Karena itu **Status disisir** default `READY_TO_SHIP`; sebaiknya
-  `Tanggal Dari/Sampai` dipersempit ke tanggal pesanan dibuat.
-  Catatan: `orderStatus=SHIPPED`/`DELIVERED` pada endpoint ini membalas 0 pesanan (filter status
-  yang benar-benar jalan: `READY_TO_SHIP`), jadi pilih `ALL` bila pesanan sudah berstatus lain.
+* **Nilai `orderStatus` yang benar-benar ada di Ginee** (hasil sisir `ALL` 27-12-2026: 6.367
+  pesanan): `SHIPPING` 3.970, `PAID` 1.536, `CANCELLED` 494, `PENDING_PAYMENT` 252,
+  `READY_TO_SHIP` 115 (turun dari 344 pada sore hari karena pesanan berjalan ke `SHIPPING`).
+  `SHIPPED`/`DELIVERED` bukan nilai yang dikenali → 0 pesanan. Dropdown UI memakai daftar ini.
+* **Urutan daftar = terlama dulu** (`createAt` menaik), jadi bila penyisiran berhenti di
+  `max_orders` berarti pesanan **paling baru** yang belum tersisir. Default `max_orders` 7.000
+  (UI & backend) supaya satu hari `ALL` (±6.400) tetap tercakup; `ALL` satu hari penuh ≈ 64
+  halaman ≈ 65 dtk, sedangkan `READY_TO_SHIP` ±100–350 pesanan → 1–4 halaman ≈ 5–10 dtk.
+* **Fallback otomatis ke `ALL`**: bila filter status ≠ `ALL` dan masih ada nomor yang belum
+  ketemu (setelah cocok No. Pesanan/Order ID), job otomatis menyisir ulang dengan `ALL`
+  (batas `LOOKUP_FALLBACK_MAX_ORDERS = 10.000`), menggabungkan kedua sisiran, lalu mencocokkan
+  lagi — log-nya jelas (`… menyisir ulang dengan Semua Status (ALL, maks 10.000 pesanan) ...`).
+  Hasil job memuat `status_used` (`ALL` setelah fallback) dan `status_fallback: true`; UI
+  menampilkannya di baris ringkasan (`disisir 6.367 pesanan (status ALL, otomatis disisir ulang)`).
+* **Kasus nyata 27-12-2026 (dasar fallback ini)**: 10 nomor yang dicari (Shopee `2612271QW7X7X2`,
+  `2612271P4VKME2`, `2612271VGE4M3K`, `2612271QSB1KTP`, `2612271QAG33VP`, `2612271U7MJF9J`,
+  `2612271TQPC91X` + TikTok `588059121072375261`, `588061039414577086`, `588060317638821267`)
+  **semuanya ada** di Ginee, dibuat 15:09–17:16 WIB, tapi berstatus **`PAID`** (sudah dibayar,
+  belum diproses) sehingga 0/10 ketemu saat menyisir `READY_TO_SHIP`. Dengan `ALL`: 10/10 ketemu.
+* **Pesanan `PAID`/`PENDING_PAYMENT` belum punya No. Resi** (`logisticsTrackingNumber` null/`""`,
+  `printInfo.labelPrintStatus: NOT_PRINTED`, `packageId` sudah ada). Karena itu `auto_labels`
+  melewati pesanan berstatus `PENDING_PAYMENT`/`PAID` atau tanpa No. Resi, lalu menulis
+  penjelasannya di `label_error` ("… belum diproses di Ginee … label tidak bisa dicetak sebelum
+  pesanannya diproses. Pesanan lain tetap dicetak."); order lain yang bisa dicetak tetap
+  diproses. Di tabel UI kolom No. Resi menampilkan `belum ada` (abu-abu) untuk kasus ini.
 * Uji live di server operator: `ALL` 27-12 (3000 pesanan) → ketemu lewat No. Pesanan, No. Resi,
   dan Order ID Ginee (53 dtk); `READY_TO_SHIP` 23-12 (1 pesanan) → 5,6 dtk, label `NOT_PRINTED`;
   TikTok `588005704163230859` (2 nomor: No. Pesanan + resi `JY2721808650`) dengan `auto_labels`

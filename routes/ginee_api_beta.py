@@ -875,6 +875,29 @@ LIST_ORDER_DEFAULT_LOOKBACK_DAYS = 14
 LIST_ORDER_MAX_RANGE_DAYS = 15
 LIST_ORDER_MAX_PAGES = 300
 
+# Job lookup: batas pesanan yang disisir. GetOrders V3 hanya bisa disisir urut
+# waktu (terlama dulu) dan satu hari sibuk bisa >6.000 pesanan untuk semua
+# status (27-12-2026: ALL 6.367 vs READY_TO_SHIP 115-344), jadi default 7.000
+# dipilih supaya satu hari penuh tetap tercakup. Bila saat menyisir dengan
+# status tertentu masih ada nomor yang belum ketemu, job otomatis menyisir
+# ulang dengan status ALL memakai batas LOOKUP_FALLBACK_MAX_ORDERS.
+LOOKUP_MAX_ORDERS_DEFAULT = 7000
+LOOKUP_FALLBACK_MAX_ORDERS = 10000
+# Status yang belum diproses di Ginee sehingga belum punya No. Resi/AWB —
+# label tidak bisa dicetak sebelum pesanan diproses.
+LOOKUP_UNPRINTABLE_STATUSES = ("PENDING_PAYMENT", "PAID")
+
+
+class _StatusOverride:
+    """Bungkus request dengan `status` lain tanpa mengubah objek aslinya."""
+
+    def __init__(self, base: Any, status: str):
+        self._base = base
+        self.status = status
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._base, name)
+
 
 def _list_order_time_window(
     job: Optional[dict],
@@ -1466,13 +1489,18 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     Alur live (oms_v3):
       1. Sisir GetOrders V3 pada rentang Tanggal Dari/Sampai (tanpa batch-get).
       2. Cocokkan kata kunci ke orderId / No. Pesanan marketplace / No. paket.
-      3. Bila masih ada yang belum ketemu -> batch-get semua pesanan tersisir
+      3. Bila masih ada yang belum ketemu DAN filter status bukan ALL -> sisir
+         ulang otomatis dengan Semua Status (batas LOOKUP_FALLBACK_MAX_ORDERS).
+         Contoh nyata 27-12-2026: 10 nomor yang dicari semuanya berstatus PAID
+         sehingga 0 ketemu saat menyisir READY_TO_SHIP.
+      4. Bila masih ada yang belum ketemu -> batch-get semua pesanan tersisir
          lalu cocokkan ke No. Resi (logisticsInfos[].logisticsTrackingNumber).
-      4. Bila sudah ketemu tanpa batch-get -> ambil detail order yang ketemu
+      5. Bila sudah ketemu tanpa batch-get -> ambil detail order yang ketemu
          saja untuk SKU, No. Resi, dan status cetak label (printInfo).
-      5. Buat sesi berisi order yang ketemu (bisa dipakai Ambil Label AWB /
+      6. Buat sesi berisi order yang ketemu (bisa dipakai Ambil Label AWB /
          Proses Batch seperti biasa). Dengan `auto_labels` kedua job itu
-         dijalankan langsung di sini.
+         dijalankan langsung di sini — kecuali order yang belum diproses
+         (PAID / PENDING_PAYMENT) atau belum punya No. Resi.
     """
     mode = (req.mode or "live").strip().lower()
     keywords = _lookup_keywords(req)
@@ -1502,6 +1530,8 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     rows: List[dict] = []
     unresolved: List[str] = []
     by_id: Dict[str, dict] = {}
+    status_used = (req.status or "ALL").strip() or "ALL"
+    status_fallback = False            # True bila otomatis disisir ulang dengan ALL
 
     if mode == "mock":
         _job_log(
@@ -1530,34 +1560,39 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         page_size = max(
             1, min(int(req.page_size or cfg.get("page_size") or 100), max_page_size)
         )
-        max_orders = max(1, int(req.max_orders or 3000))
+        max_orders = max(1, int(req.max_orders or LOOKUP_MAX_ORDERS_DEFAULT))
         date_from_ms = _parse_date_ms(req.date_from, end_of_day=False)
         date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
+
+        async def _scan(status_value: str, cap: int) -> Tuple[List[dict], int]:
+            """Sisir satu jendela tanggal dengan filter status tertentu."""
+            scan_req = _StatusOverride(req, status_value)
+            if api_style == "legacy_v3":
+                r_orders, _t, r_pages = await _fetch_orders_legacy(
+                    cfg, job, scan_req, page_size, cap, date_from_ms, date_to_ms
+                )
+            elif api_style == "oms_v3":
+                r_orders, _t, r_pages = await _fetch_orders_oms(
+                    cfg, job, scan_req, page_size, cap, date_from_ms, date_to_ms,
+                    enrich=False,
+                )
+            else:
+                r_orders, _t, r_pages = await _fetch_orders_doc(
+                    cfg, job, scan_req, page_size, cap, date_from_ms, date_to_ms
+                )
+            return [x for x in r_orders if isinstance(x, dict)], r_pages
+
         _job_log(
             job,
-            f"Menyisir pesanan Ginee (status={req.status or 'ALL'}, maks {max_orders:,}, "
+            f"Menyisir pesanan Ginee (status={status_used}, maks {max_orders:,}, "
             f"{page_size}/halaman) untuk dicocokkan dengan daftar nomor ...",
             "info",
         )
-        if api_style == "legacy_v3":
-            raw_orders, _total, scanned_pages = await _fetch_orders_legacy(
-                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
-            )
-        elif api_style == "oms_v3":
-            raw_orders, _total, scanned_pages = await _fetch_orders_oms(
-                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms,
-                enrich=False,
-            )
-        else:
-            raw_orders, _total, scanned_pages = await _fetch_orders_doc(
-                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
-            )
+        raw_orders, scanned_pages = await _scan(status_used, max_orders)
 
-        scanned = [normalize_order(x) for x in raw_orders if isinstance(x, dict)]
+        scanned = [normalize_order(x) for x in raw_orders]
         raw_by_id = {
-            str(x.get("orderId") or ""): x
-            for x in raw_orders
-            if isinstance(x, dict) and x.get("orderId")
+            str(x.get("orderId") or ""): x for x in raw_orders if x.get("orderId")
         }
         _job_log(job, f"{len(scanned):,} pesanan disisir dari {scanned_pages} halaman.", "info")
         if len(raw_orders) >= max_orders:
@@ -1577,6 +1612,50 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
             f"{len(unresolved):,} belum.",
             "info",
         )
+
+        # Status selain ALL bisa menyembunyikan pesanan yang dicari: 27-12-2026
+        # 10 nomor berstatus PAID (sudah dibayar, belum diproses) tidak masuk
+        # filter READY_TO_SHIP sehingga hasilnya 0. Bila masih ada yang belum
+        # ketemu, sisir ulang otomatis dengan Semua Status (batas lebih besar).
+        if unresolved and status_used.upper() != "ALL":
+            fb_cap = max(max_orders, LOOKUP_FALLBACK_MAX_ORDERS)
+            _job_log(
+                job,
+                f"Status {status_used}: {len(rows):,} dari {len(keywords):,} nomor ketemu — "
+                f"menyisir ulang dengan Semua Status (ALL, maks {fb_cap:,} pesanan) ...",
+                "warn",
+            )
+            fb_orders, fb_pages = await _scan("ALL", fb_cap)
+            status_fallback = True
+            scanned_pages += fb_pages
+            _job_log(
+                job,
+                f"Semua Status: {len(fb_orders):,} pesanan disisir dari {fb_pages} halaman.",
+                "info",
+            )
+            if fb_orders and len(fb_orders) >= fb_cap:
+                _job_log(
+                    job,
+                    f"Penyisiran Semua Status berhenti di batas {fb_cap:,} pesanan — bila ada "
+                    f"nomor yang belum ketemu, persempit Tanggal Dari/Sampai.",
+                    "warn",
+                )
+            merged_scan: Dict[str, dict] = {}
+            for x in list(raw_orders) + list(fb_orders):
+                if x.get("orderId"):
+                    merged_scan.setdefault(str(x["orderId"]), x)
+            raw_orders = list(merged_scan.values())
+            raw_by_id = dict(merged_scan)
+            scanned = [normalize_order(x) for x in raw_orders]
+            status_used = "ALL"
+            index = _lookup_build_index(scanned)
+            rows, unresolved = _lookup_resolve(keywords, index)
+            _job_log(
+                job,
+                f"Setelah menyisir Semua Status: {len(rows):,} kata kunci ketemu, "
+                f"{len(unresolved):,} belum.",
+                "info",
+            )
 
         # No. Resi & No. paket tidak ada di response ListOrder V3 -> ambil detail
         # semua pesanan tersisir (batch-get per 100) lalu cocokkan ulang.
@@ -1699,26 +1778,49 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     batch_result: Optional[dict] = None
     label_error = ""
     matched_ids = [o["orderId"] for o in matched_orders]
-    if req.auto_labels and matched_ids:
-        _job_log(job, f"Langsung ambil label AWB untuk {len(matched_ids):,} pesanan ...", "info")
+
+    # Pesanan yang belum diproses di Ginee (PAID / PENDING_PAYMENT) atau belum
+    # punya No. Resi tidak bisa dicetak labelnya — lewati dan beri penjelasan
+    # supaya tidak muncul error cetak yang membingungkan.
+    unprintable = [
+        o for o in matched_orders
+        if str(o.get("status") or "").upper() in LOOKUP_UNPRINTABLE_STATUSES
+        or not str(o.get("trackingNumber") or "").strip()
+    ]
+    unprintable_ids = {o["orderId"] for o in unprintable}
+    labelable_ids = [oid for oid in matched_ids if oid not in unprintable_ids]
+    if unprintable and req.auto_labels:
+        unprintable_statuses = sorted({
+            str(o.get("status") or "-").upper() for o in unprintable
+        })
+        note = (
+            f"{len(unprintable):,} pesanan belum diproses di Ginee "
+            f"(status {', '.join(unprintable_statuses)}) sehingga belum punya No. Resi — "
+            f"label tidak bisa dicetak sebelum pesanannya diproses. Pesanan lain tetap dicetak."
+        )
+        label_error = note
+        _job_log(job, note, "warn")
+
+    if req.auto_labels and labelable_ids:
+        _job_log(job, f"Langsung ambil label AWB untuk {len(labelable_ids):,} pesanan ...", "info")
         try:
             label_result = await _fetch_labels_runner(
                 job,
                 FetchLabelsRequest(
-                    session_id=session_id, order_ids=matched_ids,
+                    session_id=session_id, order_ids=labelable_ids,
                     mode=mode, chunk_size=req.chunk_size,
                 ),
             )
             batch_result = await _process_batches_runner(
                 job,
                 ProcessBatchesRequest(
-                    session_id=session_id, order_ids=matched_ids,
+                    session_id=session_id, order_ids=labelable_ids,
                     batch_size=req.batch_size, mode=mode,
                 ),
             )
         except HTTPException as exc:
-            label_error = str(exc.detail)
-            _job_log(job, f"Ambil label otomatis gagal: {label_error}", "warn")
+            label_error = (label_error + " " + str(exc.detail)).strip()
+            _job_log(job, f"Ambil label otomatis gagal: {exc.detail}", "warn")
 
     return {
         "session_id": session_id,
@@ -1733,6 +1835,8 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         "sku_map_size": len(sku_map),
         "keywords_total": len(keywords),
         "matched_count": len(matched_orders),
+        "status_used": status_used,
+        "status_fallback": status_fallback,
         "results": results,
         "not_found": unresolved,
         "orders": matched_orders,
@@ -2135,13 +2239,17 @@ class LookupOrdersRequest(BaseModel):
     keywords: Optional[List[str]] = None   # satu nomor per elemen
     raw_text: Optional[str] = None         # alternatif: tempelan bebas (baris/koma/spasi)
     mode: str = "live"
-    status: Optional[str] = "ALL"          # filter status saat menyisir (ALL = semua)
+    # Filter status saat menyisir. Nilai asli Ginee: PENDING_PAYMENT, PAID,
+    # READY_TO_SHIP, SHIPPING, CANCELLED (SHIPPED/DELIVERED -> 0 hasil).
+    # ALL = semua status; bila status selain ALL masih menyisakan nomor yang
+    # belum ketemu, job otomatis menyisir ulang dengan ALL.
+    status: Optional[str] = "ALL"
     date_from: Optional[str] = None
     date_to: Optional[str] = None
     shops: Optional[List[str]] = None
     courier: Optional[str] = None
     gudang_id: Optional[str] = None
-    max_orders: int = 3000                 # ±930 pesanan/hari utk status READY_TO_SHIP
+    max_orders: int = LOOKUP_MAX_ORDERS_DEFAULT   # 1 hari ALL bisa >6.000 pesanan
     page_size: Optional[int] = None
     auto_labels: bool = False              # True = langsung cetak label + batch PDF
     batch_size: int = 50

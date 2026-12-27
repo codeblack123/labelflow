@@ -185,6 +185,10 @@ export interface LookupOrdersResult extends SyncOrdersResult {
     scanned_orders: number;
     keywords_total: number;
     matched_count: number;
+    /** Status yang benar-benar dipakai saat menyisir (mis. ALL setelah fallback). */
+    status_used: string;
+    /** True bila otomatis disisir ulang dengan Semua Status karena masih ada yang belum ketemu. */
+    status_fallback: boolean;
     results: LookupRow[];
     not_found: string[];
     auto_labels: boolean;
