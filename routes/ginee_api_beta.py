@@ -957,6 +957,7 @@ async def ginee_beta_status() -> dict:
         "access_key": mask_secret(cfg["access_key"]),
         "secret_key_set": bool(cfg["secret_key"]),
         "base_url": cfg["base_url"],
+        "country": cfg["country"],
         "auth_mode": cfg["auth_mode"],
         "auth_modes_supported": list(AUTH_MODES),
         "api_version": cfg["api_version"],
@@ -968,7 +969,7 @@ async def ginee_beta_status() -> dict:
         "page_size": cfg["page_size"],
         "label_chunk_size": cfg["label_chunk_size"],
         "notes": [
-            "Kredensial hanya dibaca backend dari .env (GINEE_ACCESS_KEY / GINEE_SECRET_KEY).",
+            "Kredensial hanya dibaca backend dari .env / .env.ginee (GINEE_ACCESS_KEY / GINEE_SECRET_KEY).",
             "Mode Simulasi (Mock) tetap bisa dipakai tanpa kredensial Ginee.",
         ],
     }
@@ -1023,8 +1024,18 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
             })
 
     hint = ""
+    denied = any(
+        "no access to this api" in (r.get("sample") or "").lower()
+        or "access denied" in (r.get("sample") or "").lower()
+        for r in results
+    )
     if suggested and suggested != cfg["auth_mode"]:
         hint = f"Set GINEE_AUTH_MODE={suggested} di .env lalu restart backend."
+    elif not suggested and denied:
+        hint = ("Format header diterima gateway, tapi Ginee menolak akses "
+                "('Access denied, you have no access to this API'). Cek di dashboard Ginee: "
+                "Open API aktif untuk akun ini, access key masih berlaku, whitelist IP bila diatur, "
+                "dan GINEE_COUNTRY sesuai region (ID/CN/PH/VN/TH/MY).")
     elif not suggested:
         hint = ("Semua mode signature ditolak. Cek GINEE_ACCESS_KEY / GINEE_SECRET_KEY, "
                 "atau override GINEE_GET_ORDERS_PATH sesuai dokumentasi Ginee terbaru.")

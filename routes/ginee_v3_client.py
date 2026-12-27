@@ -6,9 +6,10 @@ Tidak ada fitur lain di aplikasi ini yang mengimpor modul ini.
 
 Isi modul:
   * Pembacaan konfigurasi dari environment variable:
-      GINEE_ACCESS_KEY, GINEE_SECRET_KEY, GINEE_BASE_URL
+      GINEE_ACCESS_KEY, GINEE_SECRET_KEY, GINEE_BASE_URL, GINEE_COUNTRY
       (+ beberapa override opsional, lihat get_config()).
-  * Helper signature autentikasi Ginee V3 (HMAC-SHA256).
+  * Helper signature autentikasi Ginee Open API (skema resmi doc.ginee.com:
+    base64(HMAC_SHA256(secretKey, "POST$/path$")) di header Authorization).
   * HTTP client tipis (httpx) untuk memanggil endpoint Ginee.
   * Parser fleksibel untuk response Ginee (nama field bisa berbeda
     antar versi / channel, jadi pencarian field dibuat longgar).
@@ -27,23 +28,32 @@ import json
 import os
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 import httpx
 
 # ---------------------------------------------------------------------------
 # Default konfigurasi
 # ---------------------------------------------------------------------------
-DEFAULT_BASE_URL = "https://openapi.ginee.com"
+DEFAULT_BASE_URL = "https://api.ginee.com"
 DEFAULT_GET_ORDERS_PATH = "/openapi/order/v3/getOrders"
 DEFAULT_PRINT_AWB_PATH = "/openapi/order/v3/printAWB"
 DEFAULT_PRINT_FAST_AWB_PATH = "/openapi/order/v3/printFastAWB"
 DEFAULT_API_VERSION = "3.0"
-DEFAULT_AUTH_MODE = "hmac_sha256_hex"
+DEFAULT_AUTH_MODE = "ginee_hmac_base64"
+DEFAULT_COUNTRY = "ID"  # X-Advai-Country: ID / CN / PH / VN / TH / MY
 
 # Mode signature yang didukung (bisa dipilih lewat GINEE_AUTH_MODE,
 # atau diuji otomatis lewat endpoint /api/ginee-v3/diagnose).
 AUTH_MODES = (
-    "hmac_sha256_hex",     # HMAC-SHA256(secretKey, accessKey + timestamp + body) -> hex lowercase
+    # Skema RESMI Ginee Open API (doc.ginee.com -> Get Started):
+    #   signData  = HttpMethod + "$" + RequestUri + "$"
+    #               contoh: POST$/openapi/order/v3/getOrders$
+    #   signature = base64(HMAC_SHA256(secretKey, signData))
+    #   header    = Authorization: {accessKey}:{signature}
+    #               X-Advai-Country: ID
+    "ginee_hmac_base64",
+    "hmac_sha256_hex",     # legacy: HMAC-SHA256(secretKey, accessKey + timestamp + body) -> hex lowercase
     "hmac_sha256_upper",   # sama seperti di atas, tapi hex UPPERCASE
     "hmac_sha256_base64",  # sama seperti di atas, tapi base64
     "md5_plain",           # MD5(accessKey + secretKey + timestamp) -> hex lowercase
@@ -82,30 +92,34 @@ def _project_root() -> str:
 
 
 def load_local_env() -> None:
-    """Memuat file `.env` di root project (khusus key berawalan GINEE_).
+    """Memuat file `.env` dan `.env.ginee` di root project (khusus key GINEE_*).
 
+    `.env.ginee` dibaca terakhir dan tidak ikut git (ada di .gitignore), jadi
+    kredensial Ginee bisa disimpan terpisah dari `.env` yang ter-commit.
     Sengaja tidak memakai python-dotenv supaya tidak menambah dependency dan
     tidak menyentuh variabel milik fitur lain.
     """
-    env_path = os.path.join(_project_root(), ".env")
-    if not os.path.isfile(env_path):
-        return
-    try:
-        with open(env_path, "r", encoding="utf-8-sig") as fh:
-            for raw_line in fh:
-                line = raw_line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, value = line.split("=", 1)
-                key = key.strip()
-                if not key.upper().startswith("GINEE_"):
-                    continue
-                value = value.strip().strip('"').strip("'")
-                if not value:
-                    continue
-                os.environ[key] = value
-    except Exception as exc:  # pragma: no cover - hanya log
-        print(f"[GINEE BETA] Gagal membaca .env: {exc}")
+    root = _project_root()
+    for name in (".env", ".env.ginee"):
+        env_path = os.path.join(root, name)
+        if not os.path.isfile(env_path):
+            continue
+        try:
+            with open(env_path, "r", encoding="utf-8-sig") as fh:
+                for raw_line in fh:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    key, value = line.split("=", 1)
+                    key = key.strip()
+                    if not key.upper().startswith("GINEE_"):
+                        continue
+                    value = value.strip().strip('"').strip("'")
+                    if not value:
+                        continue
+                    os.environ[key] = value
+        except Exception as exc:  # pragma: no cover - hanya log
+            print(f"[GINEE BETA] Gagal membaca {name}: {exc}")
 
 
 def _env_json(name: str) -> Dict[str, Any]:
@@ -133,6 +147,7 @@ def get_config() -> Dict[str, Any]:
         "access_key": (os.getenv("GINEE_ACCESS_KEY") or "").strip(),
         "secret_key": (os.getenv("GINEE_SECRET_KEY") or "").strip(),
         "base_url": (os.getenv("GINEE_BASE_URL") or DEFAULT_BASE_URL).strip().rstrip("/"),
+        "country": (os.getenv("GINEE_COUNTRY") or DEFAULT_COUNTRY).strip().upper(),
         "auth_mode": auth_mode,
         "api_version": (os.getenv("GINEE_API_VERSION") or DEFAULT_API_VERSION).strip(),
         "signature_header": (os.getenv("GINEE_SIGNATURE_HEADER") or "signature").strip(),
@@ -177,9 +192,11 @@ def _timestamp(cfg: Dict[str, Any]) -> str:
 def build_signature(secret_key: str, message: str, mode: str) -> str:
     """Membuat signature sesuai `mode`.
 
-    Mode default `hmac_sha256_hex`:
-        signature = HMAC_SHA256(key=secretKey, msg=accessKey + timestamp + body)
-        dikodekan sebagai hex lowercase.
+    Mode default `ginee_hmac_base64` (skema resmi di doc.ginee.com):
+        signature = base64(HMAC_SHA256(key=secretKey, msg=signData))
+        signData  = HttpMethod + "$" + RequestUri + "$"
+
+    Mode legacy `hmac_sha256_hex` dkk. dipertahankan hanya untuk diagnose.
     """
     secret = (secret_key or "").encode("utf-8")
     msg = (message or "").encode("utf-8")
@@ -188,24 +205,57 @@ def build_signature(secret_key: str, message: str, mode: str) -> str:
         return hashlib.md5((message or "").encode("utf-8")).hexdigest()
 
     digest = hmac.new(secret, msg, hashlib.sha256).digest()
-    if mode == "hmac_sha256_base64":
+    if mode in ("hmac_sha256_base64", "ginee_hmac_base64"):
         return base64.b64encode(digest).decode("ascii")
     if mode == "hmac_sha256_upper":
         return digest.hex().upper()
     return digest.hex()
 
 
+def _sign_path(path: str) -> str:
+    """Ambil bagian path (tanpa host & query) untuk ditandatangani."""
+    raw = (path or "/").strip()
+    if raw.lower().startswith(("http://", "https://")):
+        raw = urlsplit(raw).path or "/"
+    raw = raw.split("?", 1)[0] or "/"
+    if not raw.startswith("/"):
+        raw = "/" + raw
+    return raw
+
+
+def build_sign_data(method: str, path: str) -> str:
+    """signData resmi Ginee: `POST$/openapi/order/v3/getOrders$`."""
+    return f"{str(method or 'POST').upper()}${_sign_path(path)}$"
+
+
 def build_auth_headers(
     cfg: Dict[str, Any],
     body_str: str,
     mode: Optional[str] = None,
+    method: str = "POST",
+    path: str = "/",
 ) -> Dict[str, str]:
-    """Header autentikasi Ginee Open API V3."""
+    """Header autentikasi Ginee Open API."""
     mode = (mode or cfg["auth_mode"]).lower()
     access_key = cfg["access_key"]
     secret_key = cfg["secret_key"]
-    ts = _timestamp(cfg)
+    extra = cfg.get("extra_headers") or {}
 
+    if mode == "ginee_hmac_base64":
+        # Skema resmi Ginee Open API (Get Started).
+        signature = build_signature(secret_key, build_sign_data(method, path), mode)
+        headers = {
+            "Content-Type": "application/json",
+            "X-Advai-Country": cfg.get("country") or DEFAULT_COUNTRY,
+            "Authorization": f"{access_key}:{signature}",
+        }
+        if isinstance(extra, dict):
+            for k, v in extra.items():
+                headers[str(k)] = str(v)
+        return headers
+
+    # --- Mode legacy (hanya untuk diagnose) ---
+    ts = _timestamp(cfg)
     if mode == "md5_plain":
         message = f"{access_key}{secret_key}{ts}"
     else:
@@ -220,7 +270,6 @@ def build_auth_headers(
         cfg.get("signature_header") or "signature": signature,
         "version": str(cfg.get("api_version") or DEFAULT_API_VERSION),
     }
-    extra = cfg.get("extra_headers") or {}
     if isinstance(extra, dict):
         for k, v in extra.items():
             headers[str(k)] = str(v)
@@ -244,7 +293,9 @@ async def ginee_request(
         url = path
     else:
         url = f"{cfg['base_url']}/{path.lstrip('/')}"
-    headers = build_auth_headers(cfg, body_str, mode=auth_mode)
+    headers = build_auth_headers(
+        cfg, body_str, mode=auth_mode, method=method, path=path
+    )
 
     async with httpx.AsyncClient(timeout=timeout or cfg.get("timeout", 60)) as client:
         response = await client.request(

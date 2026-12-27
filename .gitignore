@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Kredensial lokal (Ginee API Sync Beta) - jangan ikut git
+.env.ginee
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
