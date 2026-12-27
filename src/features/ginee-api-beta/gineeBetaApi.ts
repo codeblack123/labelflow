@@ -10,6 +10,8 @@ import type {
     FetchLabelsResult,
     GineeStatus,
     Job,
+    LookupOrdersPayload,
+    LookupOrdersResult,
     ProcessBatchesResult,
     SyncOrdersPayload,
     SyncOrdersResult,
@@ -62,6 +64,7 @@ export const gineeBetaApi = {
     diagnose: (body: { date_from?: string; date_to?: string; status?: string; probe?: boolean }) =>
         post<DiagnoseResult>('/diagnose', body),
     syncOrders: (body: SyncOrdersPayload) => post<{ job_id: string }>('/sync-orders', body),
+    lookupOrders: (body: LookupOrdersPayload) => post<{ job_id: string }>('/lookup-orders', body),
     fetchLabels: (body: {
         session_id: string;
         order_ids: string[];
@@ -103,4 +106,4 @@ export async function waitForJob(jobId: string, opts: WaitJobOptions = {}): Prom
     }
 }
 
-export type { SyncOrdersResult, FetchLabelsResult, ProcessBatchesResult };
+export type { SyncOrdersResult, FetchLabelsResult, ProcessBatchesResult, LookupOrdersResult };

@@ -130,6 +130,46 @@ async def main() -> int:
         else:
             print(f"[10] GET /history/{session_id} -> HTTP {detail_resp.status_code} "
                   f"(state store belum siap, dilewati)")
+
+        # ------------------------------------------------------------------
+        # Job lookup (mode simulasi): cari dari daftar No. Pesanan / No. Resi
+        # ------------------------------------------------------------------
+        resp = await client.post("/api/ginee-v3/lookup-orders", json={
+            "mode": "mock",
+            "raw_text": "INV/2026/000001\n26122703C71R2Q, SPXID06557357147C",
+            "auto_labels": True,
+            "batch_size": 50,
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"lookup-orders gagal: {job.get('error')}"
+        result = job["result"]
+        print(f"[11] lookup-orders -> {result['matched_count']}/{result['keywords_total']} "
+              f"nomor ketemu, tidak ditemukan={len(result['not_found'])}, "
+              f"sesi={result['session_id']}")
+        assert result["keywords_total"] == 3, "3 kata kunci harus terbaca dari raw_text"
+        assert result["matched_count"] == 3, "semua kata kunci harus ketemu di mode mock"
+        assert not result["not_found"], "tidak boleh ada yang tidak ditemukan di mode mock"
+        for row in result["results"]:
+            assert row["labelPrintStatus"] in ("PRINTED", "NOT_PRINTED"), \
+                "status cetak label harus terisi"
+        batch_result = result["batch_result"]
+        assert batch_result, "auto_labels harus menghasilkan batch PDF"
+        assert batch_result["total_pages"] == 3, "3 nomor = 3 halaman label"
+        assert not result["label_error"], f"label_error: {result['label_error']}"
+
+        zip_resp = await client.get(batch_result["zip_url"])
+        zip_resp.raise_for_status()
+        assert zip_resp.content[:2] == b"PK", "ZIP hasil lookup tidak valid"
+        print(f"[12] lookup ZIP    -> {len(zip_resp.content):,} bytes, "
+              f"{batch_result['total_batches']} batch / {batch_result['total_pages']} halaman")
+
+        resp = await client.post("/api/ginee-v3/lookup-orders", json={"mode": "mock", "keywords": []})
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "error", "daftar kosong harus ditolak"
+        print(f"[13] lookup kosong -> ditolak: {str(job.get('error'))[:60]}")
+
         print("\nSEMUA TAHAP SELF-TEST BERHASIL.")
     return 0
 

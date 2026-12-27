@@ -3,8 +3,16 @@
  *
  * Alur: filter -> Sinkronkan Pesanan (Ginee GetOrders V3 /openapi/v3/oms/order/list
  *         + GetOrder V3 batch-get untuk SKU & resi; atau mode simulasi)
- *       -> validasi & pilih resi -> Ambil Label AWB (PrintAWB V3, fallback fast-print)
+ *       -> validasi & pilih resi -> Ambil Label AWB (PrintFastAWB V3 dulu, fallback PrintAWB V3)
  *       -> Proses & Buat Batch (N resi per PDF, urut Zona/Nomor Rak) -> ZIP.
+ *
+ * Jalur kedua: "Cari & Ambil Label dari Daftar No. Pesanan / No. Resi" (job
+ * lookup-orders) — tempel daftar No. Pesanan marketplace dan/atau No. Resi
+ * (AWB), satu per baris atau dipisah koma, satuan atau massal. Hasilnya
+ * menampilkan status Ginee + status cetak label (Sudah / Belum dicetak) per
+ * nomor, dan dengan centang "Langsung ambil label PDF" sekaligus mencetak label
+ * + membuat batch PDF/ZIP lewat sesi baru (tombol Ambil Label / Proses Batch
+ * tetap bisa dipakai).
  *
  * Semua state ada di komponen ini; tidak ada file lain di aplikasi yang
  * bergantung padanya selain pendaftaran satu entri menu di App.tsx.
@@ -31,6 +39,8 @@ import type {
     GineeStatus,
     Job,
     JobLog,
+    LookupOrdersResult,
+    LookupRow,
     ProcessBatchesResult,
     SyncOrdersResult,
 } from './types';
@@ -101,10 +111,19 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     const [chunkSize, setChunkSize] = useState(50);
 
     // ------------------------------------------------------------------
+    // Cari dari daftar No. Pesanan / No. Resi (lookup)
+    // ------------------------------------------------------------------
+    const [lookupText, setLookupText] = useState('');
+    const [lookupStatus, setLookupStatus] = useState('READY_TO_SHIP');
+    const [lookupMax, setLookupMax] = useState(3000);
+    const [lookupAuto, setLookupAuto] = useState(true);
+    const [lookupResult, setLookupResult] = useState<LookupOrdersResult | null>(null);
+
+    // ------------------------------------------------------------------
     // Hasil proses
     // ------------------------------------------------------------------
     const [job, setJob] = useState<Job | null>(null);
-    const [running, setRunning] = useState<'' | 'sync' | 'labels' | 'batches'>('');
+    const [running, setRunning] = useState<'' | 'sync' | 'lookup' | 'labels' | 'batches'>('');
     const [errorMsg, setErrorMsg] = useState('');
     const [sessionId, setSessionId] = useState('');
     const [syncResult, setSyncResult] = useState<SyncOrdersResult | null>(null);
@@ -123,7 +142,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
 
     const runJob = useCallback(
         async (
-            kind: 'sync' | 'labels' | 'batches',
+            kind: 'sync' | 'lookup' | 'labels' | 'batches',
             start: () => Promise<{ job_id: string }>,
         ): Promise<Job | null> => {
             setRunning(kind);
@@ -184,6 +203,51 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
         setBatchResult(null);
         notify(`${fmt(result.total)} pesanan ditarik dari Ginee.`);
     }, [runJob, effectiveMode, orderStatus, dateFrom, dateTo, gudangId, activeWarehouse, maxOrders, mockCount, notify]);
+
+    const handleLookup = useCallback(async () => {
+        const text = lookupText.trim();
+        if (!text) {
+            notify('Tempel dulu daftar No. Pesanan / No. Resi.');
+            return;
+        }
+        setBatchResult(null);
+        setLabelNote('');
+        setLookupResult(null);
+        const finished = await runJob('lookup', () =>
+            gineeBetaApi.lookupOrders({
+                raw_text: text,
+                mode: effectiveMode,
+                status: lookupStatus,
+                date_from: dateFrom || undefined,
+                date_to: dateTo || undefined,
+                gudang_id: (gudangId || activeWarehouse || '').trim() || undefined,
+                max_orders: Number(lookupMax) || 3000,
+                auto_labels: lookupAuto,
+                batch_size: Number(batchSize) || 50,
+                chunk_size: Number(chunkSize) || 50,
+            }),
+        );
+        const result = finished?.result as LookupOrdersResult | undefined;
+        if (!finished || finished.status !== 'done' || !result) {
+            setLookupResult(null);
+            return;
+        }
+        setLookupResult(result);
+        setSyncResult(result);
+        setSessionId(result.session_id);
+        setOrders(result.orders || []);
+        setSelected(new Set((result.orders || []).map((o) => o.orderId)));
+        setSearch('');
+        setMapFilter('all');
+        if (result.batch_result) setBatchResult(result.batch_result);
+        notify(
+            `${fmt(result.keywords_total - result.not_found.length)} dari ` +
+            `${fmt(result.keywords_total)} nomor ketemu.`,
+        );
+    }, [
+        lookupText, lookupStatus, lookupMax, lookupAuto, effectiveMode, dateFrom, dateTo,
+        gudangId, activeWarehouse, batchSize, chunkSize, runJob, notify,
+    ]);
 
     const handleDiagnose = useCallback(async () => {
         setDiagnosing(true);
@@ -525,6 +589,111 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                     </div>
                 )}
             </div>
+            {/* Cari dari daftar No. Pesanan / No. Resi */}
+            <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                <div className="flex items-start gap-2">
+                    <FiSearch className="w-4 h-4 text-indigo-600 mt-0.5 flex-shrink-0" />
+                    <div>
+                        <h2 className="text-sm font-bold text-gray-900">
+                            Cari &amp; Ambil Label dari Daftar No. Pesanan / No. Resi
+                        </h2>
+                        <p className="text-xs text-gray-500 leading-relaxed">
+                            Tempel <b>No. Pesanan marketplace</b> (mis.{' '}
+                            <span className="font-mono">26122703C71R2Q</span>) atau{' '}
+                            <b>No. Resi / AWB</b> (mis.{' '}
+                            <span className="font-mono">SPXID06557357147C</span>) — satu per baris, boleh
+                            dipisah koma/spasi, satuan atau massal (mis. 50 nomor sekaligus). Pencarian
+                            menyisir pesanan pada rentang <b>Tanggal Dari/Sampai</b> di atas, lalu
+                            menampilkan status Ginee (mis. READY_TO_SHIP) dan status cetak label
+                            (sudah / belum dicetak). Order ID Ginee (SO...) juga bisa dicari.
+                        </p>
+                    </div>
+                </div>
+                <textarea
+                    value={lookupText}
+                    onChange={(e) => setLookupText(e.target.value)}
+                    rows={4}
+                    spellCheck={false}
+                    placeholder={'26122703C71R2Q\n261223N34435QP\nSPXID06557357147C\n3405959957010432145'}
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm font-mono"
+                />
+                <div className="flex flex-wrap items-end gap-3">
+                    <Field label="Status disisir">
+                        <select
+                            value={lookupStatus}
+                            onChange={(e) => setLookupStatus(e.target.value)}
+                            className="rounded-lg border border-gray-200 px-3 py-2 text-sm bg-white"
+                        >
+                            <option value="READY_TO_SHIP">READY_TO_SHIP (Siap Dikirim)</option>
+                            <option value="ALL">Semua Status</option>
+                        </select>
+                    </Field>
+                    <Field label="Maks. pesanan disisir">
+                        <input
+                            type="number"
+                            min={1}
+                            value={lookupMax}
+                            onChange={(e) => setLookupMax(Number(e.target.value))}
+                            className="w-32 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                        />
+                    </Field>
+                    <label className="flex items-center gap-2 text-sm text-gray-700 pb-2">
+                        <input
+                            type="checkbox"
+                            checked={lookupAuto}
+                            onChange={(e) => setLookupAuto(e.target.checked)}
+                            className="w-4 h-4 accent-indigo-600"
+                        />
+                        Langsung ambil label PDF setelah ketemu
+                    </label>
+                    <button
+                        type="button"
+                        onClick={() => void handleLookup()}
+                        disabled={busy || (mode === 'live' && !status?.configured)}
+                        title={
+                            mode === 'live' && !status?.configured
+                                ? 'Kredensial Ginee belum diisi di .env'
+                                : 'Cari nomor di Ginee lalu ambil label PDF-nya'
+                        }
+                        className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2"
+                    >
+                        <FiSearch className="w-4 h-4" />
+                        {running === 'lookup' ? 'Mencari & mengambil label...' : 'Cari & Ambil Label'}
+                    </button>
+                </div>
+                {lookupResult && (
+                    <div className="space-y-2">
+                        <div className="text-xs text-gray-600">
+                            <b className="text-gray-900">
+                                {fmt(lookupResult.keywords_total - lookupResult.not_found.length)}
+                            </b>{' '}
+                            dari {fmt(lookupResult.keywords_total)} nomor ketemu •{' '}
+                            {fmt(lookupResult.matched_count)} pesanan unik • disisir{' '}
+                            {fmt(lookupResult.scanned_orders)} pesanan • sesi{' '}
+                            <span className="font-mono">{lookupResult.session_id}</span>
+                        </div>
+                        {lookupResult.not_found.length > 0 && (
+                            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 break-words">
+                                <b>{fmt(lookupResult.not_found.length)} nomor tidak ditemukan:</b>{' '}
+                                <span className="font-mono">
+                                    {lookupResult.not_found.slice(0, 20).join(', ')}
+                                    {lookupResult.not_found.length > 20 ? ' ...' : ''}
+                                </span>
+                                . Pastikan rentang Tanggal Dari/Sampai mencakup tanggal pesanan dibuat,
+                                atau naikkan Maks. pesanan disisir.
+                            </div>
+                        )}
+                        {lookupResult.label_error && (
+                            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 break-words">
+                                {lookupResult.label_error}
+                            </div>
+                        )}
+                        {lookupResult.results.length > 0 && (
+                            <LookupTable results={lookupResult.results} />
+                        )}
+                    </div>
+                )}
+            </div>
             {/* Progres & log */}
             {job && (
                 <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
@@ -847,6 +1016,70 @@ const BatchCard: React.FC<{ batch: BatchFile }> = ({ batch }) => (
                 <FiDownload className="w-3.5 h-3.5" /> Download
             </a>
         </div>
+    </div>
+);
+
+/** Jenis pencocokan (matched_by dari backend) -> label yang mudah dibaca. */
+const MATCH_LABELS: Record<string, string> = {
+    orderSn: 'No. Pesanan',
+    orderId: 'Order ID Ginee',
+    tracking: 'No. Resi',
+    package: 'No. Paket',
+    mock: 'Simulasi',
+};
+
+const LookupTable: React.FC<{ results: LookupRow[] }> = ({ results }) => (
+    <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-gray-100 rounded-lg">
+        <table className="w-full text-sm">
+            <thead className="bg-gray-50 sticky top-0 z-10">
+                <tr className="text-left text-xs uppercase tracking-wide text-gray-500">
+                    <th className="p-2">Nomor Dicari</th>
+                    <th className="p-2">Cocok via</th>
+                    <th className="p-2">No. Pesanan</th>
+                    <th className="p-2">No. Resi</th>
+                    <th className="p-2">Kurir</th>
+                    <th className="p-2">Status Ginee</th>
+                    <th className="p-2">Label</th>
+                    <th className="p-2">Rak</th>
+                </tr>
+            </thead>
+            <tbody>
+                {results.map((r, idx) => {
+                    const printed = (r.labelPrintStatus || '').toUpperCase() === 'PRINTED';
+                    return (
+                        <tr key={`${r.keyword}-${idx}`} className="border-t border-gray-100">
+                            <td className="p-2 font-mono text-xs text-gray-800">{r.keyword}</td>
+                            <td className="p-2 text-xs text-gray-600">
+                                {MATCH_LABELS[r.matched_by] || r.matched_by || '-'}
+                            </td>
+                            <td className="p-2 font-mono text-xs text-gray-800">{r.orderSn || '-'}</td>
+                            <td className="p-2 font-mono text-xs text-gray-800">
+                                {r.trackingNumber || '-'}
+                            </td>
+                            <td className="p-2 text-xs text-gray-700">{r.courier || '-'}</td>
+                            <td className="p-2 text-xs text-gray-700">{r.status || '-'}</td>
+                            <td className="p-2">
+                                {r.labelPrintStatus ? (
+                                    <span
+                                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                                            printed
+                                                ? 'bg-emerald-100 text-emerald-700'
+                                                : 'bg-amber-100 text-amber-700'
+                                        }`}
+                                        title={r.labelPrintTime || ''}
+                                    >
+                                        {printed ? 'Sudah dicetak' : 'Belum dicetak'}
+                                    </span>
+                                ) : (
+                                    <span className="text-xs text-gray-400">-</span>
+                                )}
+                            </td>
+                            <td className="p-2 text-xs font-semibold text-gray-900">{r.rak || '-'}</td>
+                        </tr>
+                    );
+                })}
+            </tbody>
+        </table>
     </div>
 );
 

@@ -634,6 +634,24 @@ def normalize_order(raw: Dict[str, Any]) -> Dict[str, Any]:
         "orderRemark", "customerNote",
     ]) or ""
     status = _pick(raw, ["orderStatus", "status", "statusName", "orderStatusName"]) or ""
+    # OMS V3 (batch-get) menaruh status cetak label di `printInfo`:
+    #   labelPrintStatus = PRINTED / NOT_PRINTED, labelPrintTime = ISO datetime.
+    print_info = raw.get("printInfo") if isinstance(raw.get("printInfo"), dict) else {}
+    label_status = _pick(print_info, [
+        "labelPrintStatus", "labelStatus", "printStatus", "waybillPrintStatus",
+    ]) or ""
+    label_time = _pick(print_info, [
+        "labelPrintTime", "labelPrintAt", "printTime",
+    ]) or ""
+    channel = _pick(raw, [
+        "channelId", "channel", "channelCode", "channelName", "platform",
+    ]) or ""
+    external_sn = _pick(raw, [
+        "externalOrderSn", "externalOrderId", "channelOrderNo", "externalOrderNo",
+    ]) or ""
+    package_id = _pick(logistics, [
+        "packageId", "packageNo", "logisticsId", "logisticsNo",
+    ]) or ""
 
     return {
         "orderId": str(order_id),
@@ -644,6 +662,11 @@ def normalize_order(raw: Dict[str, Any]) -> Dict[str, Any]:
         "status": str(status),
         "note": str(note),
         "items": _normalize_items(raw),
+        "channel": str(channel),              # SHOPEE_ID / TIKTOK_ID / ...
+        "externalOrderSn": str(external_sn),  # No. pesanan di marketplace
+        "packageId": str(package_id),         # No. paket Ginee (OFG...)
+        "labelPrintStatus": str(label_status),
+        "labelPrintTime": str(label_time),
     }
 
 

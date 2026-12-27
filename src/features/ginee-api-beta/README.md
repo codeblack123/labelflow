@@ -15,9 +15,16 @@ Menu: **Ginee API Sync (Beta)** (`?menu=gineeApiBeta`).
 2. **Filter** — status pesanan (default `READY_TO_SHIP`), tanggal dari/sampai, ID gudang (opsional), maks. pesanan (live), jumlah pesanan (mock), resi per file batch, order per chunk label.
 3. **Sumber data** — `Ginee Live` (butuh kredensial) atau `Simulasi (Mock)` (tanpa kredensial, pipeline sama).
 4. **Sinkronkan Pesanan** → job `sync-orders` → tabel pesanan (Order SN, Resi, Kurir, SKU, Qty, ID Internal, Nomor Rak, status mapping).
-5. Pilih/centang pesanan (cari, filter mapping, pilih semua yang tampil).
-6. **Ambil Label AWB** → job `fetch-labels` (opsional di mode mock).
-7. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
+5. **Cari & Ambil Label dari Daftar No. Pesanan / No. Resi** → job `lookup-orders`
+   (lihat 2.3): tempel **No. Pesanan marketplace** dan/atau **No. Resi (AWB)** — satuan atau massal
+   (mis. 50 nomor, satu per baris atau dipisah koma/spasi). Tabel hasil menampilkan status Ginee
+   (mis. `READY_TO_SHIP`) + badge **Sudah dicetak / Belum dicetak**, nomor yang tidak ditemukan
+   dilaporkan terpisah. Bila opsi *"Langsung ambil label PDF setelah ketemu"* dicentang, job ini
+   sekaligus mencetak label dan membuat batch PDF + ZIP. Hasilnya membuat sesi baru, jadi tombol
+   **Ambil Label AWB** / **Proses & Buat Batch** tetap bisa dipakai seperti biasa.
+6. Pilih/centang pesanan (cari, filter mapping, pilih semua yang tampil).
+7. **Ambil Label AWB** → job `fetch-labels` (opsional di mode mock).
+8. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
 
 Urutan resi di dalam batch mengikuti **Zona/Nomor Rak** (natural sort), lalu ID Internal, lalu Order SN.
 Batch kosong (pesanan tanpa halaman label) dilaporkan di panel “tidak mendapat halaman label”.
@@ -116,6 +123,43 @@ Temuan penting saat uji live (27-12-2026):
 > masih kena error ini. Jadi perbaiki per shop, lalu ulangi "Ambil Label AWB".
 > `sync-orders` (data + SKU + rak + nomor resi) jalan untuk semua shop.
 
+### 2.3 Cari berdasarkan No. Pesanan / No. Resi (job `lookup-orders`)
+
+Hasil uji live 27-12-2026: `POST /openapi/v3/oms/order/list` **tidak** punya filter No. Pesanan
+maupun No. Resi — `orderSn`, `orderSnList`, `orderIds`, `orderIdList`, `searchText`, `keyword`,
+`trackingNumber`, `logisticsTrackingNumber`, `trackingNoList` semuanya diabaikan (response tetap
+berisi pesanan acak sesuai urutan waktu). Yang dihormati hanya `createSince`/`createTo` dan
+`orderStatus`. Karena itu job `lookup-orders` bekerja dengan **menyisir jendela tanggal lalu
+mencocokkan lokal**:
+
+| Tahap | Sumber | Field yang dipakai |
+| --- | --- | --- |
+| 1. Sisir daftar | `POST /openapi/v3/oms/order/list` (`enrich=False`, tanpa batch-get) | `orderId`, `externalOrderSn` (No. Pesanan marketplace), `orderStatus` |
+| 2. Cocokkan | – | No. Pesanan marketplace (`externalOrderSn`) / Order ID Ginee (`SO...`) |
+| 3. Masih ada yang belum ketemu | `POST /openapi/v3/oms/order/item/batch-get` untuk **semua** pesanan tersisir | `logisticsInfos[].logisticsTrackingNumber` (No. Resi/AWB), `logisticsInfos[].packageId` (No. Paket `OFG...`) |
+| 4. Sudah ketemu dari daftar | `batch-get` **hanya** untuk order yang ketemu | SKU, No. Resi, `printInfo.labelPrintStatus` (`PRINTED`/`NOT_PRINTED`) + `printInfo.labelPrintTime` |
+
+* Kolom **"Label telah dicetak / belum dicetak"** di Ginee = `printInfo.labelPrintStatus` dari
+  `batch-get` (`PRINTED` → badge *Sudah dicetak*, `NOT_PRINTED` → *Belum dicetak*).
+  `normalize_order` kini juga mengisi `labelPrintStatus`, `labelPrintTime`, `channel`,
+  `externalOrderSn`, `packageId` untuk semua order.
+* Volume (27-12-2026): ±930 pesanan `READY_TO_SHIP` per hari (10 halaman ≈ 11 dtk), sedangkan
+  `ALL` >5.000 pesanan per hari → penyisiran berhenti di `max_orders` (default 3000) dan UI
+  memberi peringatan. Karena itu **Status disisir** default `READY_TO_SHIP`; sebaiknya
+  `Tanggal Dari/Sampai` dipersempit ke tanggal pesanan dibuat.
+  Catatan: `orderStatus=SHIPPED`/`DELIVERED` pada endpoint ini membalas 0 pesanan (filter status
+  yang benar-benar jalan: `READY_TO_SHIP`), jadi pilih `ALL` bila pesanan sudah berstatus lain.
+* Uji live di server operator: `ALL` 27-12 (3000 pesanan) → ketemu lewat No. Pesanan, No. Resi,
+  dan Order ID Ginee (53 dtk); `READY_TO_SHIP` 23-12 (1 pesanan) → 5,6 dtk, label `NOT_PRINTED`;
+  TikTok `588005704163230859` (2 nomor: No. Pesanan + resi `JY2721808650`) dengan `auto_labels`
+  → 41,9 dtk → `printFastAWB(oms_v3)` → 1 batch 2 halaman rak B13 → ZIP 64 KB.
+* `auto_labels=true` menjalankan `fetch-labels` lalu `process-batches` di dalam job yang sama.
+  Bila pencetakan gagal (mis. template cetak shop masih *Custom Template*), job tetap **selesai**,
+  errornya ditaruh di `label_error` + panel kuning di UI, dan daftar pesanan yang ketemu tetap
+  bisa dipakai untuk "Proses & Buat Batch" atau diulang setelah template shop diperbaiki.
+* Mode `mock` membuat satu pesanan dummy per nomor (semua dianggap ketemu) supaya alurnya bisa
+  diuji tanpa kredensial — lihat tahap `[11]`–`[13]` di `routes/_selftest_ginee_beta.py`.
+
 Gaya lain masih tersedia lewat env (bila akun diberi izin ke sana):
 
 * `GINEE_API_STYLE=doc_v2` — endpoint doc.ginee.com: `POST /openapi/order/v2/list-order`
@@ -194,6 +238,7 @@ job sinkronisasi **tetap sukses** dan hanya menulis peringatan di log
 | GET | `/status` | Status konfigurasi (tanpa membocorkan secret) |
 | POST | `/diagnose` | Uji semua mode signature, sarankan `GINEE_AUTH_MODE` |
 | POST | `/sync-orders` | Mulai job tarik pesanan → `{ job_id }` |
+| POST | `/lookup-orders` | Mulai job cari dari daftar No. Pesanan / No. Resi (opsional `auto_labels` → langsung label + batch PDF) → `{ job_id }` |
 | POST | `/fetch-labels` | Mulai job ambil PDF label per chunk → `{ job_id }` |
 | POST | `/process-batches` | Mulai job potong PDF jadi N resi/file + ZIP → `{ job_id }` |
 | GET | `/jobs/{job_id}` | Polling status/progress/log/hasil |
@@ -213,7 +258,9 @@ python routes/_selftest_ginee_beta.py
 ```
 
 Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/50/20 resi, 120 halaman) → ZIP + PDF,
-lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap).
+lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap),
+lalu `[11]`–`[13]` job `lookup-orders`: 3 nomor dari teks tempelan → ketemu 3/3 → `auto_labels` → 1 batch 3 halaman
+→ ZIP, dan daftar kosong ditolak.
 
 Kalau state store aktif, self-test **menulis sesi `mode='mock'` ke Supabase VPS** — bersihkan dengan:
 
@@ -243,7 +290,7 @@ menu tersebut diabaikan karena `MENU_DEFINITIONS['gineeApiBeta']` tidak ada.
 | File | Peran |
 | --- | --- |
 | `index.ts` | Pintu masuk / re-export untuk `App.tsx` |
-| `GineeApiSyncBeta.tsx` | Seluruh UI fitur (satu komponen + 3 subkomponen lokal) |
+| `GineeApiSyncBeta.tsx` | Seluruh UI fitur (satu komponen + 4 subkomponen lokal: `InfoChip`, `Field`, `BatchCard`, `LookupTable`) |
 | `gineeBetaApi.ts` | Klien HTTP + `waitForJob` + `absBetaUrl` |
 | `types.ts` | Tipe payload backend |
 

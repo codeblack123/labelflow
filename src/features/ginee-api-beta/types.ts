@@ -84,6 +84,16 @@ export interface GineeOrder {
     skus: string;
     qty_total: number;
     mapped: boolean;
+    /** SHOPEE_ID / TIKTOK_ID / ... (OMS V3: channelId) */
+    channel?: string;
+    /** No. pesanan marketplace (OMS V3: externalOrderSn) */
+    externalOrderSn?: string;
+    /** No. paket Ginee (OFG...) */
+    packageId?: string;
+    /** PRINTED / NOT_PRINTED (OMS V3: printInfo.labelPrintStatus) */
+    labelPrintStatus?: string;
+    /** Waktu cetak label terakhir (ISO) */
+    labelPrintTime?: string;
 }
 
 export interface SyncOrdersResult {
@@ -149,4 +159,50 @@ export interface SyncOrdersPayload {
     max_orders: number;
     mock_count?: number;
     page_size?: number;
+}
+
+/** Satu baris laporan hasil pencarian (per nomor yang dicari). */
+export interface LookupRow {
+    keyword: string;
+    matched_by: string;
+    orderId: string;
+    orderSn: string;
+    trackingNumber: string;
+    courier: string;
+    shopName: string;
+    channel: string;
+    status: string;
+    labelPrintStatus: string;
+    labelPrintTime: string;
+    rak: string;
+    internal_id: string;
+    skus: string;
+    qty_total: number;
+    mapped: boolean;
+}
+
+export interface LookupOrdersResult extends SyncOrdersResult {
+    scanned_orders: number;
+    keywords_total: number;
+    matched_count: number;
+    results: LookupRow[];
+    not_found: string[];
+    auto_labels: boolean;
+    label_error: string;
+    label_result: FetchLabelsResult | null;
+    batch_result: ProcessBatchesResult | null;
+}
+
+export interface LookupOrdersPayload {
+    keywords?: string[];
+    raw_text?: string;
+    mode: 'live' | 'mock';
+    status?: string;
+    date_from?: string;
+    date_to?: string;
+    gudang_id?: string;
+    max_orders?: number;
+    auto_labels?: boolean;
+    batch_size?: number;
+    chunk_size?: number;
 }

@@ -26,9 +26,15 @@ Alur kerja (default GINEE_API_STYLE=oms_v3, sesuai daftar izin API akun):
                               order (via AWB/Order SN/Order ID di teks halaman),
                               urutkan berdasarkan Zona/Nomor Rak, potong per
                               N resi (default 50) lalu bungkus jadi ZIP.
-  4. GET  /jobs/{job_id}   -> progress + log live.
-  5. GET  /batches/{sid}/zip dan /batches/{sid}/{index} -> unduh hasil.
-  6. Riwayat sinkronisasi (opsional) ditulis ke Supabase VPS lewat
+  4. POST /lookup-orders   -> cari pesanan dari daftar No. Pesanan marketplace /
+                              No. Resi (AWB) / Order ID Ginee — satuan atau
+                              massal (mis. 50 nomor). Melaporkan status pesanan +
+                              status cetak label (PRINTED / NOT_PRINTED) per
+                              nomor, membuat sesi baru, dan dengan `auto_labels`
+                              langsung mencetak label + batch PDF.
+  5. GET  /jobs/{job_id}   -> progress + log live.
+  6. GET  /batches/{sid}/zip dan /batches/{sid}/{index} -> unduh hasil.
+  7. Riwayat sinkronisasi (opsional) ditulis ke Supabase VPS lewat
      GINEE_STATE_SUPABASE_URL / GINEE_STATE_SUPABASE_KEY (lihat
      `setup_ginee_sync_tables.sql`) dan bisa dibaca lewat GET /history.
 
@@ -595,6 +601,7 @@ def _mock_orders(
                 "name": f"Produk {sku}",
                 "qty": rnd.choice([1, 1, 1, 2, 3]),
             })
+        printed = rnd.random() < 0.5
         orders.append({
             "orderId": str(base + i),
             "orderSn": f"INV/{year}/{i + 1:06d}",
@@ -604,6 +611,45 @@ def _mock_orders(
             "status": status or "READY_TO_SHIP",
             "note": rnd.choice(_MOCK_NOTES),
             "items": items,
+            "channel": rnd.choice(["SHOPEE_ID", "TIKTOK_ID"]),
+            "externalOrderSn": f"INV/{year}/{i + 1:06d}",
+            "packageId": f"OFG{base + i}",
+            "labelPrintStatus": "PRINTED" if printed else "NOT_PRINTED",
+            "labelPrintTime": "2026-12-27T02:31:36.622Z" if printed else "",
+        })
+    return orders
+
+
+def _mock_lookup_orders(
+    keywords: List[str],
+    sku_map: Dict[str, dict],
+) -> List[dict]:
+    """Pesanan dummy untuk job lookup mode SIMULASI: satu pesanan per kata kunci."""
+    rnd = random.Random()
+    if sku_map:
+        pool = [str(v.get("sku") or k) for k, v in sku_map.items()]
+    else:
+        pool = [f"MOCK-SKU-{i:04d}" for i in range(1, 41)]
+    base = 300000000000 + rnd.randint(0, 99999999)
+    orders: List[dict] = []
+    for i, keyword in enumerate(keywords):
+        courier_name, prefix = rnd.choice(_MOCK_COURIERS)
+        sku = rnd.choice(pool)
+        printed = rnd.random() < 0.5
+        orders.append({
+            "orderId": str(base + i),
+            "orderSn": str(keyword),
+            "trackingNumber": f"{prefix}{rnd.randint(1000000000, 9999999999)}",
+            "courier": courier_name,
+            "shopName": rnd.choice(_MOCK_SHOPS),
+            "status": rnd.choice(["READY_TO_SHIP", "READY_TO_SHIP", "SHIPPING"]),
+            "note": rnd.choice(_MOCK_NOTES),
+            "items": [{"sku": sku, "name": f"Produk {sku}", "qty": rnd.choice([1, 1, 2])}],
+            "channel": rnd.choice(["SHOPEE_ID", "TIKTOK_ID"]),
+            "externalOrderSn": str(keyword),
+            "packageId": f"OFG{base + i}",
+            "labelPrintStatus": "PRINTED" if printed else "NOT_PRINTED",
+            "labelPrintTime": "2026-12-27T02:31:36.622Z" if printed else "",
         })
     return orders
 
@@ -969,17 +1015,21 @@ async def _enrich_orders_oms(
 async def _fetch_orders_oms(
     cfg: Dict[str, Any],
     job: dict,
-    req: "SyncOrdersRequest",
+    req: Any,
     page_size: int,
     max_orders: int,
     date_from_ms: Optional[int],
     date_to_ms: Optional[int],
+    enrich: bool = True,
 ) -> Tuple[List[dict], Optional[int], int]:
     """Tarik pesanan lewat GetOrders V3 (POST /openapi/v3/oms/order/list).
 
     Parameter yang teruji langsung ke Ginee:
       createSince + createTo (wajib), size (maks 100), orderStatus,
       nextCursor string ("epochMs#orderId").
+
+    `enrich=False` mengembalikan baris ringkas saja (tanpa batch-get) — dipakai
+    job lookup yang memilih sendiri pesanan mana yang perlu diambil detailnya.
     """
     window = _list_order_time_window(job, date_from_ms, date_to_ms, style="oms_v3")
     raw_orders: List[dict] = []
@@ -1032,7 +1082,8 @@ async def _fetch_orders_oms(
         await asyncio.sleep(0.25)   # QPS GetOrders V3 = 5
 
     raw_orders = raw_orders[:max_orders]
-    raw_orders = await _enrich_orders_oms(cfg, job, raw_orders)
+    if enrich:
+        raw_orders = await _enrich_orders_oms(cfg, job, raw_orders)
     return raw_orders, None, pages
 
 
@@ -1295,6 +1346,400 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
         "with_tracking": with_tracking,
         "sku_map_size": len(sku_map),
         "orders": unique_orders,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Job 4: Cari pesanan dari daftar No. Pesanan / No. Resi (lookup)
+#
+# Hasil uji live 27-12-2026: POST /openapi/v3/oms/order/list TIDAK punya filter
+# No. Pesanan / No. Resi (orderSn, orderSnList, orderIds, searchText,
+# trackingNumber, ... semua diabaikan). Jadi pencarian dilakukan dengan
+# menyisir jendela createSince/createTo lalu mencocokkan lokal:
+#   * ListOrder V3  -> orderId, externalOrderSn (No. Pesanan marketplace),
+#                      externalOrderId, orderStatus
+#   * batch-get     -> logisticsInfos[].logisticsTrackingNumber (No. Resi/AWB),
+#                      packageId (No. paket), printInfo.labelPrintStatus
+#                      (PRINTED / NOT_PRINTED) + labelPrintTime
+# ---------------------------------------------------------------------------
+_LOOKUP_KEYWORD_SPLIT_RE = re.compile(r"[\s,;|\t]+")
+_LOOKUP_MAX_KEYWORDS = 2000
+
+# Field order yang dipakai sebagai kunci pencocokan -> label jenis cocok.
+_LOOKUP_KEY_FIELDS = (
+    ("orderSn", "orderSn"),               # No. Pesanan marketplace (externalOrderSn)
+    ("externalOrderSn", "orderSn"),
+    ("orderId", "orderId"),               # Order ID Ginee (SO...)
+    ("trackingNumber", "tracking"),       # No. Resi / AWB ekspedisi
+    ("packageId", "package"),             # No. Paket Ginee (OFG...)
+)
+
+
+def _lookup_keywords(req: "LookupOrdersRequest") -> List[str]:
+    """Gabungkan `keywords` + `raw_text` menjadi daftar unik (urutan dipertahankan)."""
+    pieces: List[str] = [str(x) for x in (req.keywords or [])]
+    if req.raw_text:
+        pieces.extend(_LOOKUP_KEYWORD_SPLIT_RE.split(str(req.raw_text)))
+    out: List[str] = []
+    seen: set = set()
+    for piece in pieces:
+        text = str(piece or "").strip().strip("\"'")
+        if not text:
+            continue
+        norm = _norm_text(text)
+        if len(norm) < 4 or norm in seen:
+            continue
+        seen.add(norm)
+        out.append(text)
+        if len(out) >= _LOOKUP_MAX_KEYWORDS:
+            break
+    return out
+
+
+def _lookup_order_keys(order: dict) -> List[Tuple[str, str]]:
+    """Kunci (ternormalisasi) milik satu order -> [(kunci, jenis_cocok), ...]."""
+    keys: List[Tuple[str, str]] = []
+    seen: set = set()
+    for field, kind in _LOOKUP_KEY_FIELDS:
+        norm = _norm_text(order.get(field))
+        if len(norm) < 6 or norm in seen:
+            continue
+        seen.add(norm)
+        keys.append((norm, kind))
+    return keys
+
+
+def _lookup_build_index(orders: List[dict]) -> Dict[str, Tuple[str, str]]:
+    """Peta kunci ternormalisasi -> (orderId, jenis_cocok)."""
+    index: Dict[str, Tuple[str, str]] = {}
+    for order in orders:
+        oid = str(order.get("orderId") or "")
+        if not oid:
+            continue
+        for norm, kind in _lookup_order_keys(order):
+            index.setdefault(norm, (oid, kind))
+    return index
+
+
+def _lookup_resolve(
+    keywords: List[str],
+    index: Dict[str, Tuple[str, str]],
+) -> Tuple[List[dict], List[str]]:
+    """Cocokkan tiap kata kunci ke index. Return (baris_ketemu, kata_kunci_belum)."""
+    rows: List[dict] = []
+    unresolved: List[str] = []
+    for keyword in keywords:
+        hit = index.get(_norm_text(keyword))
+        if hit:
+            rows.append({"keyword": keyword, "orderId": hit[0], "matched_by": hit[1]})
+        else:
+            unresolved.append(keyword)
+    return rows, unresolved
+
+
+def _lookup_row(keyword: str, matched_by: str, order: Optional[dict]) -> dict:
+    """Satu baris laporan hasil pencarian untuk satu kata kunci."""
+    order = order or {}
+    return {
+        "keyword": keyword,
+        "matched_by": matched_by,
+        "orderId": str(order.get("orderId") or ""),
+        "orderSn": str(order.get("orderSn") or ""),
+        "trackingNumber": str(order.get("trackingNumber") or ""),
+        "courier": str(order.get("courier") or ""),
+        "shopName": str(order.get("shopName") or ""),
+        "channel": str(order.get("channel") or ""),
+        "status": str(order.get("status") or ""),
+        "labelPrintStatus": str(order.get("labelPrintStatus") or ""),
+        "labelPrintTime": str(order.get("labelPrintTime") or ""),
+        "rak": str(order.get("rak") or ""),
+        "internal_id": str(order.get("internal_id") or ""),
+        "skus": str(order.get("skus") or ""),
+        "qty_total": int(order.get("qty_total") or 0),
+        "mapped": bool(order.get("mapped")),
+    }
+
+
+async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
+    """Cari pesanan dari daftar No. Pesanan / No. Resi lalu (opsional) cetak label.
+
+    Alur live (oms_v3):
+      1. Sisir GetOrders V3 pada rentang Tanggal Dari/Sampai (tanpa batch-get).
+      2. Cocokkan kata kunci ke orderId / No. Pesanan marketplace / No. paket.
+      3. Bila masih ada yang belum ketemu -> batch-get semua pesanan tersisir
+         lalu cocokkan ke No. Resi (logisticsInfos[].logisticsTrackingNumber).
+      4. Bila sudah ketemu tanpa batch-get -> ambil detail order yang ketemu
+         saja untuk SKU, No. Resi, dan status cetak label (printInfo).
+      5. Buat sesi berisi order yang ketemu (bisa dipakai Ambil Label AWB /
+         Proses Batch seperti biasa). Dengan `auto_labels` kedua job itu
+         dijalankan langsung di sini.
+    """
+    mode = (req.mode or "live").strip().lower()
+    keywords = _lookup_keywords(req)
+    if not keywords:
+        raise HTTPException(
+            400,
+            "Daftar No. Pesanan / No. Resi kosong. Tempel minimal satu nomor "
+            "(satu per baris, boleh dipisah koma atau spasi).",
+        )
+
+    _job_progress(job, 2, "Menyiapkan pencarian...")
+    _job_log(
+        job,
+        f"{len(keywords):,} kata kunci akan dicari sebagai No. Pesanan marketplace, "
+        f"Order ID Ginee, atau No. Resi (AWB).",
+        "info",
+    )
+
+    sku_map, map_note = await _fetch_sku_map(req.gudang_id or "")
+    _job_log(job, map_note, "info" if sku_map else "warn")
+
+    api_style = "oms_v3"
+    scanned: List[dict] = []           # order ternormalisasi hasil sisir
+    raw_by_id: Dict[str, dict] = {}    # orderId -> order mentah (sebelum detail)
+    scanned_pages = 0
+    enriched = False
+    rows: List[dict] = []
+    unresolved: List[str] = []
+    by_id: Dict[str, dict] = {}
+
+    if mode == "mock":
+        _job_log(
+            job,
+            f"Mode SIMULASI: membuat {len(keywords):,} pesanan dummy untuk kata kunci ini.",
+            "info",
+        )
+        scanned = _mock_lookup_orders(keywords, sku_map)
+        _apply_mapping(scanned, sku_map)
+        rows = [
+            {"keyword": kw, "orderId": o["orderId"], "matched_by": "mock"}
+            for kw, o in zip(keywords, scanned)
+        ]
+        by_id = {str(o.get("orderId") or ""): o for o in scanned}
+        _job_progress(job, 70, "Menyusun hasil pencarian...")
+    else:
+        cfg = get_config()
+        if not is_configured(cfg):
+            raise HTTPException(
+                400,
+                "Kredensial Ginee belum diset. Isi GINEE_ACCESS_KEY & GINEE_SECRET_KEY di .env, "
+                "atau pakai mode Simulasi (Mock).",
+            )
+        api_style = (cfg.get("api_style") or "oms_v3").strip().lower()
+        max_page_size = 200 if api_style == "legacy_v3" else 100
+        page_size = max(
+            1, min(int(req.page_size or cfg.get("page_size") or 100), max_page_size)
+        )
+        max_orders = max(1, int(req.max_orders or 3000))
+        date_from_ms = _parse_date_ms(req.date_from, end_of_day=False)
+        date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
+        _job_log(
+            job,
+            f"Menyisir pesanan Ginee (status={req.status or 'ALL'}, maks {max_orders:,}, "
+            f"{page_size}/halaman) untuk dicocokkan dengan daftar nomor ...",
+            "info",
+        )
+        if api_style == "legacy_v3":
+            raw_orders, _total, scanned_pages = await _fetch_orders_legacy(
+                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
+            )
+        elif api_style == "oms_v3":
+            raw_orders, _total, scanned_pages = await _fetch_orders_oms(
+                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms,
+                enrich=False,
+            )
+        else:
+            raw_orders, _total, scanned_pages = await _fetch_orders_doc(
+                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
+            )
+
+        scanned = [normalize_order(x) for x in raw_orders if isinstance(x, dict)]
+        raw_by_id = {
+            str(x.get("orderId") or ""): x
+            for x in raw_orders
+            if isinstance(x, dict) and x.get("orderId")
+        }
+        _job_log(job, f"{len(scanned):,} pesanan disisir dari {scanned_pages} halaman.", "info")
+        if len(raw_orders) >= max_orders:
+            _job_log(
+                job,
+                f"Penyisiran berhenti di batas {max_orders:,} pesanan — bila ada nomor yang "
+                f"belum ketemu, persempit Tanggal Dari/Sampai, naikkan Maks. pesanan, atau "
+                f"pakai Status disisir yang lebih sempit.",
+                "warn",
+            )
+
+        index = _lookup_build_index(scanned)
+        rows, unresolved = _lookup_resolve(keywords, index)
+        _job_log(
+            job,
+            f"Cocok dari daftar pesanan: {len(rows):,} kata kunci ketemu, "
+            f"{len(unresolved):,} belum.",
+            "info",
+        )
+
+        # No. Resi & No. paket tidak ada di response ListOrder V3 -> ambil detail
+        # semua pesanan tersisir (batch-get per 100) lalu cocokkan ulang.
+        if unresolved and api_style == "oms_v3" and raw_orders:
+            _job_log(
+                job,
+                f"{len(unresolved):,} kata kunci belum ketemu — mencocokkan No. Resi "
+                f"lewat batch-get ...",
+                "info",
+            )
+            merged = await _enrich_orders_oms(cfg, job, raw_orders)
+            enriched = True
+            scanned = [normalize_order(x) for x in merged if isinstance(x, dict)]
+            raw_by_id = {
+                str(x.get("orderId") or ""): x
+                for x in merged
+                if isinstance(x, dict) and x.get("orderId")
+            }
+            index = _lookup_build_index(scanned)
+            rows, unresolved = _lookup_resolve(keywords, index)
+            _job_log(
+                job,
+                f"Setelah cocok No. Resi: {len(rows):,} kata kunci ketemu, "
+                f"{len(unresolved):,} belum.",
+                "info",
+            )
+
+        # Semua sudah ketemu dari daftar -> ambil detail hanya untuk order tersebut
+        # supaya kolom No. Resi & status cetak label ikut terisi.
+        if rows and api_style == "oms_v3" and not enriched:
+            wanted: List[str] = []
+            for row in rows:
+                if row["orderId"] not in wanted:
+                    wanted.append(row["orderId"])
+            need = [raw_by_id[oid] for oid in wanted if oid in raw_by_id]
+            if need:
+                _job_log(
+                    job,
+                    f"Mengambil detail {len(need):,} pesanan (SKU, No. Resi, status cetak label) ...",
+                    "info",
+                )
+                merged = await _enrich_orders_oms(cfg, job, need)
+                detail_by_id = {
+                    str(x.get("orderId") or ""): normalize_order(x)
+                    for x in merged
+                    if isinstance(x, dict) and x.get("orderId")
+                }
+                scanned = [
+                    detail_by_id.get(str(o.get("orderId") or ""), o) for o in scanned
+                ]
+                index = _lookup_build_index(scanned)
+                rows, unresolved = _lookup_resolve(keywords, index)
+
+        by_id = {str(o.get("orderId") or ""): o for o in scanned}
+        _job_progress(job, 75, "Menyusun hasil pencarian...")
+
+    matched_orders: List[dict] = []
+    seen_ids: set = set()
+    for row in rows:
+        oid = str(row["orderId"])
+        order = by_id.get(oid)
+        if not order or oid in seen_ids:
+            continue
+        seen_ids.add(oid)
+        matched_orders.append(dict(order))
+    _apply_mapping(matched_orders, sku_map)
+    final_by_id = {str(o.get("orderId") or ""): o for o in matched_orders}
+    results = [
+        _lookup_row(
+            row["keyword"],
+            row["matched_by"],
+            final_by_id.get(str(row["orderId"])) or by_id.get(str(row["orderId"])),
+        )
+        for row in rows
+    ]
+
+    session_id = uuid.uuid4().hex[:12]
+    _SESSIONS[session_id] = {
+        "id": session_id,
+        "created": _now(),
+        "mode": mode,
+        "orders": {o["orderId"]: o for o in matched_orders},
+        "label_chunks": {},
+        "output_dir": None,
+        "batches": [],
+        "sku_map_size": len(sku_map),
+    }
+
+    mapped = sum(1 for o in matched_orders if o.get("mapped"))
+    with_rak = sum(1 for o in matched_orders if o.get("rak"))
+    with_tracking = sum(1 for o in matched_orders if o.get("trackingNumber"))
+    printed = sum(
+        1 for o in matched_orders
+        if str(o.get("labelPrintStatus") or "").upper() == "PRINTED"
+    )
+    _job_log(
+        job,
+        f"{len(matched_orders):,} pesanan cocok dari {len(keywords):,} kata kunci — "
+        f"{printed:,} label sudah dicetak, {len(matched_orders) - printed:,} belum; "
+        f"{len(unresolved):,} kata kunci tidak ditemukan.",
+        "ok" if matched_orders else "warn",
+    )
+    if unresolved:
+        preview = ", ".join(unresolved[:20])
+        _job_log(
+            job,
+            f"Tidak ditemukan: {preview}{' ...' if len(unresolved) > 20 else ''}",
+            "warn",
+        )
+
+    _job_progress(job, 80, "Menyimpan sesi...")
+    await _state_save_sync(
+        job, session_id, req, matched_orders,
+        total=len(matched_orders), reported_total=None, pages_fetched=scanned_pages,
+        mapped=mapped, with_rak=with_rak, with_tracking=with_tracking,
+        sku_map_size=len(sku_map),
+    )
+
+    label_result: Optional[dict] = None
+    batch_result: Optional[dict] = None
+    label_error = ""
+    matched_ids = [o["orderId"] for o in matched_orders]
+    if req.auto_labels and matched_ids:
+        _job_log(job, f"Langsung ambil label AWB untuk {len(matched_ids):,} pesanan ...", "info")
+        try:
+            label_result = await _fetch_labels_runner(
+                job,
+                FetchLabelsRequest(
+                    session_id=session_id, order_ids=matched_ids,
+                    mode=mode, chunk_size=req.chunk_size,
+                ),
+            )
+            batch_result = await _process_batches_runner(
+                job,
+                ProcessBatchesRequest(
+                    session_id=session_id, order_ids=matched_ids,
+                    batch_size=req.batch_size, mode=mode,
+                ),
+            )
+        except HTTPException as exc:
+            label_error = str(exc.detail)
+            _job_log(job, f"Ambil label otomatis gagal: {label_error}", "warn")
+
+    return {
+        "session_id": session_id,
+        "mode": mode,
+        "total": len(matched_orders),
+        "reported_total": None,
+        "pages_fetched": scanned_pages,
+        "scanned_orders": len(scanned),
+        "mapped": mapped,
+        "with_rak": with_rak,
+        "with_tracking": with_tracking,
+        "sku_map_size": len(sku_map),
+        "keywords_total": len(keywords),
+        "matched_count": len(matched_orders),
+        "results": results,
+        "not_found": unresolved,
+        "orders": matched_orders,
+        "auto_labels": bool(req.auto_labels),
+        "label_error": label_error,
+        "label_result": label_result,
+        "batch_result": batch_result,
     }
 
 
@@ -1685,6 +2130,24 @@ class DiagnoseRequest(BaseModel):
     probe: bool = True
 
 
+class LookupOrdersRequest(BaseModel):
+    """Daftar No. Pesanan marketplace / No. Resi (AWB) / Order ID Ginee."""
+    keywords: Optional[List[str]] = None   # satu nomor per elemen
+    raw_text: Optional[str] = None         # alternatif: tempelan bebas (baris/koma/spasi)
+    mode: str = "live"
+    status: Optional[str] = "ALL"          # filter status saat menyisir (ALL = semua)
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    shops: Optional[List[str]] = None
+    courier: Optional[str] = None
+    gudang_id: Optional[str] = None
+    max_orders: int = 3000                 # ±930 pesanan/hari utk status READY_TO_SHIP
+    page_size: Optional[int] = None
+    auto_labels: bool = False              # True = langsung cetak label + batch PDF
+    batch_size: int = 50
+    chunk_size: Optional[int] = None
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -1895,6 +2358,20 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
 async def ginee_beta_sync_orders(req: SyncOrdersRequest) -> dict:
     _prune_state()
     job = _start_job("sync-orders", None, lambda j: _sync_orders_runner(j, req))
+    return {"job_id": job["id"], "kind": job["kind"]}
+
+
+@router.post("/lookup-orders")
+async def ginee_beta_lookup_orders(req: LookupOrdersRequest) -> dict:
+    """Cari pesanan dari daftar No. Pesanan / No. Resi, opsional langsung cetak label.
+
+    Mendukung satu nomor maupun massal (mis. 50 No. Pesanan sekaligus). Hasilnya
+    memuat status pesanan + status cetak label (PRINTED / NOT_PRINTED) per nomor,
+    dan membuat sesi baru sehingga bisa dilanjutkan ke Ambil Label AWB / Proses
+    Batch seperti alur Sinkronkan Pesanan.
+    """
+    _prune_state()
+    job = _start_job("lookup-orders", None, lambda j: _lookup_orders_runner(j, req))
     return {"job_id": job["id"], "kind": job["kind"]}
 
 
