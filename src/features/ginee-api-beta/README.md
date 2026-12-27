@@ -255,6 +255,11 @@ Backend yang dipakai aplikasi online bukan folder ini, melainkan folder operator
 
 1. Copy 4 file dari `routes\` ke `<folder operator>\routes\`:
    `__init__.py`, `ginee_api_beta.py`, `ginee_v3_client.py`, `_selftest_ginee_beta.py`.
+   Minimal setelah perubahan gaya `oms_v3`: `ginee_v3_client.py` + `ginee_api_beta.py`.
+   **Cek wajib setelah deploy:** `GET /api/ginee-v3/status` harus menampilkan
+   `"api_style": "oms_v3"` dan `paths.batch_get = "/openapi/v3/oms/order/item/batch-get"`.
+   Kalau masih `doc_v2`, folder operator belum tersalin (error yang muncul:
+   `ListOrder gagal. HTTP 200: Access denied, you have no access to this API`).
 2. Sisipkan blok `try/except` bertanda `[GINEE BETA]` (13 baris, sama persis dengan yang ada
    di `main.py` folder ini) **sebelum** baris `if __name__ == "__main__":` di `<folder operator>\main.py`.
 3. Tidak perlu restart bila backend operator dijalankan dengan `--reload` — uvicorn otomatis
