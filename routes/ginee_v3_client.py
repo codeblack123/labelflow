@@ -1,5 +1,5 @@
 """
-Ginee Open API V3 client (MODUL TERISOLASI).
+Ginee Open API client (MODUL TERISOLASI).
 
 Hanya dipakai oleh `routes/ginee_api_beta.py` (menu "Ginee API Sync (Beta)").
 Tidak ada fitur lain di aplikasi ini yang mengimpor modul ini.
@@ -13,6 +13,17 @@ Isi modul:
   * HTTP client tipis (httpx) untuk memanggil endpoint Ginee.
   * Parser fleksibel untuk response Ginee (nama field bisa berbeda
     antar versi / channel, jadi pencarian field dibuat longgar).
+
+Endpoint default mengikuti dokumentasi resmi https://doc.ginee.com
+(API Reference -> OMS Order):
+
+    ListOrder  : POST /openapi/order/v2/list-order   (paging pakai nextCursor)
+    PrintOrder : POST /openapi/order/v1/print        (per orderId + documentType)
+
+Tidak ada endpoint "v3" di dokumentasi resmi. Path lama
+(/openapi/order/v3/getOrders, printAWB, printFastAWB) masih bisa dipakai
+lewat GINEE_GET_ORDERS_PATH / GINEE_PRINT_*_PATH + GINEE_API_STYLE=legacy_v3
+kalau akun memang diberi akses ke endpoint tersebut.
 
 Skema signature & nama path endpoint bisa dioverride lewat .env tanpa
 menyentuh kode, dan endpoint POST /api/ginee-v3/diagnose bisa dipakai
@@ -36,22 +47,47 @@ import httpx
 # Default konfigurasi
 # ---------------------------------------------------------------------------
 DEFAULT_BASE_URL = "https://api.ginee.com"
-DEFAULT_GET_ORDERS_PATH = "/openapi/order/v3/getOrders"
-DEFAULT_PRINT_AWB_PATH = "/openapi/order/v3/printAWB"
-DEFAULT_PRINT_FAST_AWB_PATH = "/openapi/order/v3/printFastAWB"
+
+# --- Endpoint RESMI (doc.ginee.com -> API Reference -> OMS Order) ---------
+# ListOrder : POST /openapi/order/v2/list-order  (paging pakai nextCursor)
+# PrintOrder: POST /openapi/order/v1/print       (per orderId + documentType)
+DEFAULT_LIST_ORDER_PATH = "/openapi/order/v2/list-order"
+DEFAULT_PRINT_ORDER_PATH = "/openapi/order/v1/print"
+
+# Nama lama yang dipertahankan supaya operator bisa memilih endpoint internal
+# v3 lewat .env (GINEE_API_STYLE=legacy_v3 + GINEE_*_PATH). Endpoint ini tidak
+# tercantum di dokumentasi resmi Ginee.
+LEGACY_GET_ORDERS_PATH = "/openapi/order/v3/getOrders"
+LEGACY_PRINT_AWB_PATH = "/openapi/order/v3/printAWB"
+LEGACY_PRINT_FAST_AWB_PATH = "/openapi/order/v3/printFastAWB"
+
+DEFAULT_GET_ORDERS_PATH = DEFAULT_LIST_ORDER_PATH
+DEFAULT_PRINT_AWB_PATH = DEFAULT_PRINT_ORDER_PATH
+DEFAULT_PRINT_FAST_AWB_PATH = DEFAULT_PRINT_ORDER_PATH
+
+# documentType untuk PrintOrder (Dictionary -> Document Type): LABEL / PACKAGE
+DEFAULT_PRINT_DOCUMENT_TYPE = "LABEL"
+
 DEFAULT_API_VERSION = "3.0"
 DEFAULT_AUTH_MODE = "ginee_hmac_base64"
 DEFAULT_COUNTRY = "ID"  # X-Advai-Country: ID / CN / PH / VN / TH / MY
+
+# Gaya request/response:
+#   doc_v2    -> endpoint resmi (ListOrder v2 + PrintOrder v1), paging nextCursor
+#   legacy_v3 -> endpoint lama (pageNo/pageSize + printFastAWB batch orderIds)
+API_STYLES = ("doc_v2", "legacy_v3")
+DEFAULT_API_STYLE = "doc_v2"
 
 # Mode signature yang didukung (bisa dipilih lewat GINEE_AUTH_MODE,
 # atau diuji otomatis lewat endpoint /api/ginee-v3/diagnose).
 AUTH_MODES = (
     # Skema RESMI Ginee Open API (doc.ginee.com -> Get Started):
     #   signData  = HttpMethod + "$" + RequestUri + "$"
-    #               contoh: POST$/openapi/order/v3/getOrders$
+    #               contoh: POST$/openapi/order/v2/list-order$
     #   signature = base64(HMAC_SHA256(secretKey, signData))
     #   header    = Authorization: {accessKey}:{signature}
     #               X-Advai-Country: ID
+    #   (header X-Advai-Date sudah dihapus Ginee sejak changelog 2021-01-01)
     "ginee_hmac_base64",
     "hmac_sha256_hex",     # legacy: HMAC-SHA256(secretKey, accessKey + timestamp + body) -> hex lowercase
     "hmac_sha256_upper",   # sama seperti di atas, tapi hex UPPERCASE
@@ -59,8 +95,10 @@ AUTH_MODES = (
     "md5_plain",           # MD5(accessKey + secretKey + timestamp) -> hex lowercase
 )
 
-# Nama key parameter request GetOrders V3. Bisa dioverride total lewat
-# env GINEE_ORDER_PARAM_KEYS (JSON object dengan nama key yang sama).
+# Nama key parameter request untuk gaya `legacy_v3` (pageNo/pageSize).
+# Bisa dioverride total lewat env GINEE_ORDER_PARAM_KEYS (JSON object dengan
+# nama key yang sama). Untuk gaya `doc_v2` nama key mengikuti dokumentasi
+# resmi (size / orderStatus / createSince / nextCursor / ...).
 DEFAULT_ORDER_PARAM_KEYS = {
     "page": "pageNo",
     "page_size": "pageSize",
@@ -143,23 +181,41 @@ def get_config() -> Dict[str, Any]:
     param_keys = dict(DEFAULT_ORDER_PARAM_KEYS)
     param_keys.update(_env_json("GINEE_ORDER_PARAM_KEYS"))
 
+    get_orders_path = (
+        os.getenv("GINEE_GET_ORDERS_PATH") or DEFAULT_GET_ORDERS_PATH
+    ).strip()
+    print_awb_path = (os.getenv("GINEE_PRINT_AWB_PATH") or DEFAULT_PRINT_AWB_PATH).strip()
+    print_fast_awb_path = (
+        os.getenv("GINEE_PRINT_FAST_AWB_PATH") or DEFAULT_PRINT_FAST_AWB_PATH
+    ).strip()
+
+    # Gaya request/response. Bila tidak diset, ditebak dari bentuk path:
+    # path ber-"v3" -> legacy_v3, selain itu -> doc_v2 (endpoint resmi).
+    api_style = (os.getenv("GINEE_API_STYLE") or "").strip().lower()
+    if api_style not in API_STYLES:
+        api_style = "legacy_v3" if "/v3/" in get_orders_path else DEFAULT_API_STYLE
+
     return {
         "access_key": (os.getenv("GINEE_ACCESS_KEY") or "").strip(),
         "secret_key": (os.getenv("GINEE_SECRET_KEY") or "").strip(),
         "base_url": (os.getenv("GINEE_BASE_URL") or DEFAULT_BASE_URL).strip().rstrip("/"),
         "country": (os.getenv("GINEE_COUNTRY") or DEFAULT_COUNTRY).strip().upper(),
         "auth_mode": auth_mode,
+        "api_style": api_style,
         "api_version": (os.getenv("GINEE_API_VERSION") or DEFAULT_API_VERSION).strip(),
         "signature_header": (os.getenv("GINEE_SIGNATURE_HEADER") or "signature").strip(),
         "timestamp_unit": (os.getenv("GINEE_TIMESTAMP_UNIT") or "ms").strip().lower(),
-        "get_orders_path": (os.getenv("GINEE_GET_ORDERS_PATH") or DEFAULT_GET_ORDERS_PATH).strip(),
-        "print_awb_path": (os.getenv("GINEE_PRINT_AWB_PATH") or DEFAULT_PRINT_AWB_PATH).strip(),
-        "print_fast_awb_path": (
-            os.getenv("GINEE_PRINT_FAST_AWB_PATH") or DEFAULT_PRINT_FAST_AWB_PATH
-        ).strip(),
+        "get_orders_path": get_orders_path,
+        "print_awb_path": print_awb_path,
+        "print_fast_awb_path": print_fast_awb_path,
+        "print_document_type": (
+            os.getenv("GINEE_PRINT_DOCUMENT_TYPE") or DEFAULT_PRINT_DOCUMENT_TYPE
+        ).strip().upper(),
         "order_param_keys": param_keys,
         "get_orders_extra": _env_json("GINEE_GET_ORDERS_EXTRA"),
+        "list_order_extra": _env_json("GINEE_LIST_ORDER_EXTRA"),
         "print_awb_extra": _env_json("GINEE_PRINT_AWB_EXTRA"),
+        "print_order_extra": _env_json("GINEE_PRINT_ORDER_EXTRA"),
         "extra_headers": _env_json("GINEE_EXTRA_HEADERS"),
         "timeout": float(os.getenv("GINEE_TIMEOUT_SECONDS") or 60),
         "page_size": int(os.getenv("GINEE_PAGE_SIZE") or 100),
@@ -224,7 +280,7 @@ def _sign_path(path: str) -> str:
 
 
 def build_sign_data(method: str, path: str) -> str:
-    """signData resmi Ginee: `POST$/openapi/order/v3/getOrders$`."""
+    """signData resmi Ginee: `POST$/openapi/order/v2/list-order$`."""
     return f"{str(method or 'POST').upper()}${_sign_path(path)}$"
 
 
@@ -432,10 +488,21 @@ def _find_int(node: Any, keys: Iterable[str], depth: int = 0) -> Optional[int]:
 
 
 def extract_orders_page(payload: Any) -> Tuple[List[Dict[str, Any]], Optional[int]]:
-    """Ambil (list_order_mentah, total) dari response GetOrders V3."""
+    """Ambil (list_order_mentah, total) dari response ListOrder/GetOrders."""
     orders = _find_list_of_dicts(payload) or []
     total = _find_int(payload, _TOTAL_KEYS)
     return orders, total
+
+
+def extract_next_cursor(payload: Any) -> Optional[List[Any]]:
+    """Ambil `data.nextCursor` dari response ListOrder (None bila halaman terakhir)."""
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    cursor = _dig(data, "nextCursor") if isinstance(data, dict) else None
+    if isinstance(cursor, list) and cursor:
+        return cursor
+    return None
 
 
 
@@ -576,3 +643,82 @@ def build_print_awb_payload(cfg: Dict[str, Any], order_ids: List[str]) -> Dict[s
         payload.update(extra)
     return payload
 
+
+
+# ---------------------------------------------------------------------------
+# Builder payload ENDPOINT RESMI (doc.ginee.com -> OMS Order)
+# ---------------------------------------------------------------------------
+def ms_to_iso_utc(ms: int) -> str:
+    """Epoch milidetik -> 'YYYY-MM-DDTHH:MM:SSZ' (format waktu yang dipakai Ginee)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(ms) / 1000.0))
+
+
+def build_list_order_payload(
+    cfg: Dict[str, Any],
+    size: int = 100,
+    status: Optional[str] = None,
+    create_since: Optional[str] = None,
+    create_to: Optional[str] = None,
+    last_update_since: Optional[str] = None,
+    last_update_to: Optional[str] = None,
+    shop_ids: Optional[List[str]] = None,
+    order_numbers: Optional[List[str]] = None,
+    channel: Optional[str] = None,
+    next_cursor: Optional[List[Any]] = None,
+) -> Dict[str, Any]:
+    """Body untuk POST /openapi/order/v2/list-order (ListOrder).
+
+    Aturan dokumentasi resmi:
+      * `size` maksimal 100.
+      * Wajib ada salah satu dari `createSince` atau `lastUpdateSince`.
+      * Rentang createSince..createTo / lastUpdateSince..lastUpdateTo maksimal
+        15 hari.
+      * Halaman berikutnya diambil dengan mengirim ulang `nextCursor` dari
+        response halaman sebelumnya.
+    """
+    payload: Dict[str, Any] = {"size": max(1, min(int(size or 100), 100))}
+    if status and str(status).upper() not in ("ALL", "*", ""):
+        payload["orderStatus"] = str(status).upper()
+    if create_since:
+        payload["createSince"] = create_since
+    if create_to:
+        payload["createTo"] = create_to
+    if last_update_since:
+        payload["lastUpdateSince"] = last_update_since
+    if last_update_to:
+        payload["lastUpdateTo"] = last_update_to
+    if shop_ids:
+        payload["shopIdList"] = [str(x) for x in shop_ids]
+    if order_numbers:
+        payload["orderNumbers"] = [str(x) for x in order_numbers]
+    if channel:
+        payload["channel"] = str(channel)
+    if next_cursor:
+        payload["nextCursor"] = next_cursor
+    extra = cfg.get("list_order_extra") or {}
+    if isinstance(extra, dict):
+        payload.update(extra)
+    return payload
+
+
+def build_print_order_payload(
+    cfg: Dict[str, Any],
+    order_id: str,
+    document_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Body untuk POST /openapi/order/v1/print (PrintOrder, satu orderId).
+
+    documentType mengikuti Dictionary -> Document Type: LABEL / PACKAGE.
+    """
+    payload: Dict[str, Any] = {
+        "orderId": str(order_id),
+        "documentType": (
+            document_type
+            or cfg.get("print_document_type")
+            or DEFAULT_PRINT_DOCUMENT_TYPE
+        ),
+    }
+    extra = cfg.get("print_order_extra") or {}
+    if isinstance(extra, dict):
+        payload.update(extra)
+    return payload

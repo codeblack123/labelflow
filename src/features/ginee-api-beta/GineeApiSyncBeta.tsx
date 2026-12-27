@@ -1,8 +1,8 @@
 /**
  * "Ginee API Sync (Beta)" — UI TERISOLASI.
  *
- * Alur: filter -> Sinkronkan Pesanan (Ginee GetOrders V3 / mode simulasi)
- *       -> validasi & pilih resi -> Ambil Label AWB (PrintFastAWB V3)
+ * Alur: filter -> Sinkronkan Pesanan (Ginee ListOrder resmi / mode simulasi)
+ *       -> validasi & pilih resi -> Ambil Label AWB (PrintOrder resmi)
  *       -> Proses & Buat Batch (N resi per PDF, urut Zona/Nomor Rak) -> ZIP.
  *
  * Semua state ada di komponen ini; tidak ada file lain di aplikasi yang
@@ -319,7 +319,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             </span>
                         </div>
                         <p className="text-sm text-gray-500">
-                            Tarik pesanan Ginee Open API V3, petakan SKU ke ID Internal &amp; Nomor Rak,
+                            Tarik pesanan Ginee Open API, petakan SKU ke ID Internal &amp; Nomor Rak,
                             lalu pecah label AWB per N resi.
                         </p>
                     </div>

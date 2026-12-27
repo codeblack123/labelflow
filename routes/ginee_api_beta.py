@@ -5,12 +5,15 @@ Semua endpoint berada di prefix /api/ginee-v3 dan hanya dipanggil oleh
 komponen frontend `src/features/ginee-api-beta/`.
 
 Alur kerja:
-  1. POST /sync-orders     -> tarik pesanan dari Ginee (GetOrders V3, auto paging)
-                              atau dari generator Mock (mode simulasi).
-                              Hasil disimpan di memori (session) + mapping
-                              SKU -> ID Internal -> Nomor Rak dari Supabase.
-  2. POST /fetch-labels    -> minta Ginee mencetak label (PrintFastAWB V3,
-                              fallback ke PrintAWB V3) per chunk orderIds.
+  1. POST /sync-orders     -> tarik pesanan dari Ginee (ListOrder resmi
+                              POST /openapi/order/v2/list-order, paging
+                              nextCursor) atau dari generator Mock (mode
+                              simulasi). Hasil disimpan di memori (session) +
+                              mapping SKU -> ID Internal -> Nomor Rak dari
+                              Supabase.
+  2. POST /fetch-labels    -> minta Ginee mencetak label (PrintOrder resmi
+                              POST /openapi/order/v1/print, satu orderId per
+                              request, documentType LABEL) per chunk orderIds.
   3. POST /process-batches -> unduh PDF label, cocokkan tiap halaman dengan
                               order (via AWB/Order SN/Order ID di teks halaman),
                               urutkan berdasarkan Zona/Nomor Rak, potong per
@@ -49,10 +52,13 @@ from pydantic import BaseModel
 
 from .ginee_v3_client import (
     AUTH_MODES,
+    build_list_order_payload,
     build_orders_payload,
     build_print_awb_payload,
+    build_print_order_payload,
     collect_pdf_urls,
     describe_error,
+    extract_next_cursor,
     extract_orders_page,
     get_config,
     ginee_request,
@@ -60,6 +66,7 @@ from .ginee_v3_client import (
     load_local_env,
     looks_like_success,
     mask_secret,
+    ms_to_iso_utc,
     normalize_order,
 )
 
@@ -803,6 +810,208 @@ def _parse_date_ms(value: Optional[str], end_of_day: bool = False) -> Optional[i
     return int(parsed_dt.timestamp() * 1000)
 
 
+# ListOrder (doc.ginee.com) membatasi rentang waktu maksimal 15 hari dan wajib
+# menyertakan createSince ATAU lastUpdateSince. Bila operator tidak mengisi
+# tanggal, dipakai jendela lastUpdate default di bawah ini.
+LIST_ORDER_DEFAULT_LOOKBACK_DAYS = 14
+LIST_ORDER_MAX_RANGE_DAYS = 15
+LIST_ORDER_MAX_PAGES = 300
+
+
+def _list_order_time_window(
+    job: Optional[dict],
+    date_from_ms: Optional[int],
+    date_to_ms: Optional[int],
+) -> Dict[str, Optional[str]]:
+    """Susun parameter waktu ListOrder (createSince/createTo atau lastUpdateSince/To)."""
+    now_ms = int(time.time() * 1000)
+    if date_from_ms or date_to_ms:
+        end_ms = date_to_ms or now_ms
+        start_ms = date_from_ms or (end_ms - LIST_ORDER_DEFAULT_LOOKBACK_DAYS * 86400 * 1000)
+        max_span = LIST_ORDER_MAX_RANGE_DAYS * 86400 * 1000
+        if end_ms - start_ms > max_span:
+            start_ms = end_ms - max_span
+            if job is not None:
+                _job_log(
+                    job,
+                    f"Rentang tanggal dipotong ke {LIST_ORDER_MAX_RANGE_DAYS} hari "
+                    f"(batas ListOrder Ginee).",
+                    "warn",
+                )
+        window = {
+            "create_since": ms_to_iso_utc(start_ms),
+            "create_to": ms_to_iso_utc(end_ms),
+            "last_update_since": None,
+            "last_update_to": None,
+        }
+        if job is not None:
+            _job_log(
+                job,
+                f"Filter createSince={window['create_since']} s/d createTo={window['create_to']}.",
+                "info",
+            )
+        return window
+
+    start_ms = now_ms - LIST_ORDER_DEFAULT_LOOKBACK_DAYS * 86400 * 1000
+    window = {
+        "create_since": None,
+        "create_to": None,
+        "last_update_since": ms_to_iso_utc(start_ms),
+        "last_update_to": ms_to_iso_utc(now_ms),
+    }
+    if job is not None:
+        _job_log(
+            job,
+            f"Tanpa filter tanggal — memakai lastUpdateSince={window['last_update_since']} "
+            f"s/d lastUpdateTo={window['last_update_to']}.",
+            "info",
+        )
+    return window
+
+
+async def _fetch_orders_doc(
+    cfg: Dict[str, Any],
+    job: dict,
+    req: "SyncOrdersRequest",
+    page_size: int,
+    max_orders: int,
+    date_from_ms: Optional[int],
+    date_to_ms: Optional[int],
+) -> Tuple[List[dict], Optional[int], int]:
+    """Tarik pesanan lewat endpoint RESMI ListOrder (POST /openapi/order/v2/list-order).
+
+    Paging memakai `data.nextCursor` (bukan nomor halaman) dan response tidak
+    memuat total, jadi `total` selalu None. Return (orders_mentah, total, halaman).
+    """
+    window = _list_order_time_window(job, date_from_ms, date_to_ms)
+    raw_orders: List[dict] = []
+    cursor: Optional[List[Any]] = None
+    pages = 0
+
+    while True:
+        payload = build_list_order_payload(
+            cfg,
+            size=page_size,
+            status=req.status,
+            create_since=window["create_since"],
+            create_to=window["create_to"],
+            last_update_since=window["last_update_since"],
+            last_update_to=window["last_update_to"],
+            shop_ids=req.shops or None,
+            next_cursor=cursor,
+        )
+        try:
+            status_code, parsed, raw_text = await ginee_request(
+                cfg, cfg["get_orders_path"], payload
+            )
+        except Exception as exc:
+            raise HTTPException(502, f"Gagal menghubungi Ginee: {exc}")
+        if not looks_like_success(status_code, parsed):
+            raise HTTPException(
+                502, f"ListOrder gagal. {describe_error(status_code, parsed, raw_text)}"
+            )
+
+        page_orders, _page_total = extract_orders_page(parsed)
+        cursor = extract_next_cursor(parsed)
+        if not page_orders:
+            _job_log(job, f"Halaman {pages + 1} kosong — selesai.", "info")
+            break
+
+        raw_orders.extend(page_orders)
+        pages += 1
+        _job_progress(job, min(5 + pages * 4, 80), f"Menarik pesanan... {len(raw_orders):,}")
+        _job_log(
+            job,
+            f"Halaman {pages}: {len(page_orders):,} pesanan (terkumpul {len(raw_orders):,}; "
+            f"nextCursor={'ada' if cursor else 'tidak ada'})",
+        )
+
+        if len(raw_orders) >= max_orders:
+            _job_log(job, f"Batas maksimum {max_orders:,} pesanan tercapai.", "warn")
+            break
+        if not cursor:
+            break
+        if pages >= LIST_ORDER_MAX_PAGES:
+            _job_log(job, f"Batas {LIST_ORDER_MAX_PAGES} halaman tercapai — dihentikan.", "warn")
+            break
+        await asyncio.sleep(0.05)
+
+    return raw_orders, None, pages
+
+
+async def _fetch_orders_legacy(
+    cfg: Dict[str, Any],
+    job: dict,
+    req: "SyncOrdersRequest",
+    page_size: int,
+    max_orders: int,
+    date_from_ms: Optional[int],
+    date_to_ms: Optional[int],
+) -> Tuple[List[dict], Optional[int], int]:
+    """Tarik pesanan lewat endpoint lama (pageNo/pageSize, mis. GetOrders v3)."""
+    raw_orders = []
+    total: Optional[int] = None
+    total_pages: Optional[int] = None
+    pages_done = 0
+    page_no = 1
+    _job_log(
+        job,
+        f"Menarik pesanan Ginee (status={req.status or 'ALL'}, maks {max_orders:,}, "
+        f"{page_size}/halaman) ...",
+        "info",
+    )
+    while True:
+        payload = build_orders_payload(
+            cfg, page_no, page_size,
+            status=req.status,
+            date_from_ms=date_from_ms,
+            date_to_ms=date_to_ms,
+            shop_ids=req.shops or None,
+            courier=req.courier or None,
+        )
+        try:
+            status_code, parsed, raw_text = await ginee_request(cfg, cfg["get_orders_path"], payload)
+        except Exception as exc:
+            raise HTTPException(502, f"Gagal menghubungi Ginee: {exc}")
+        if not looks_like_success(status_code, parsed):
+            raise HTTPException(502, f"GetOrders gagal. {describe_error(status_code, parsed, raw_text)}")
+
+        page_orders, page_total = extract_orders_page(parsed)
+        if page_total and page_total > 0:
+            total = page_total
+            total_pages = max(1, math.ceil(total / page_size))
+        if not page_orders:
+            _job_log(job, f"Halaman {page_no} kosong — selesai.", "info")
+            break
+
+        raw_orders.extend(page_orders)
+        pages_done += 1
+        if total:
+            _job_progress(job, min(5 + (len(raw_orders) / max(total, 1)) * 70, 80),
+                          f"Menarik pesanan {len(raw_orders):,} / {total:,}")
+        else:
+            _job_progress(job, min(80, 5 + pages_done * 4), f"Menarik pesanan... {len(raw_orders):,}")
+        _job_log(job, f"Halaman {page_no}: {len(page_orders):,} pesanan "
+                      f"(terkumpul {len(raw_orders):,}/{total or '?'})")
+
+        if total and len(raw_orders) >= total:
+            break
+        if total_pages and page_no >= total_pages:
+            break
+        if len(page_orders) < page_size:
+            break
+        if len(raw_orders) >= max_orders:
+            _job_log(job, f"Batas maksimum {max_orders:,} pesanan tercapai.", "warn")
+            break
+        if page_no >= 300:
+            _job_log(job, "Batas 300 halaman tercapai — dihentikan.", "warn")
+            break
+        page_no += 1
+        await asyncio.sleep(0.05)
+
+    return raw_orders, total, pages_done
+
+
 async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
     mode = (req.mode or "live").strip().lower()
     _job_progress(job, 2, "Menyiapkan sinkronisasi...")
@@ -836,63 +1045,21 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
         max_orders = max(1, int(req.max_orders or 2000))
         date_from_ms = _parse_date_ms(req.date_from, end_of_day=False)
         date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
-        raw_orders: List[dict] = []
-        total_pages: Optional[int] = None
-        page_no = 1
-        _job_log(
-            job,
-            f"Menarik pesanan Ginee (status={req.status or 'ALL'}, maks {max_orders:,}, "
-            f"{page_size}/halaman) ...",
-            "info",
-        )
-        while True:
-            payload = build_orders_payload(
-                cfg, page_no, page_size,
-                status=req.status,
-                date_from_ms=date_from_ms,
-                date_to_ms=date_to_ms,
-                shop_ids=req.shops or None,
-                courier=req.courier or None,
+        api_style = (cfg.get("api_style") or "doc_v2").strip().lower()
+        if api_style == "legacy_v3":
+            raw_orders, total, pages_done = await _fetch_orders_legacy(
+                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
             )
-            try:
-                status_code, parsed, raw_text = await ginee_request(cfg, cfg["get_orders_path"], payload)
-            except Exception as exc:
-                raise HTTPException(502, f"Gagal menghubungi Ginee: {exc}")
-            if not looks_like_success(status_code, parsed):
-                raise HTTPException(502, f"GetOrders gagal. {describe_error(status_code, parsed, raw_text)}")
-
-            page_orders, page_total = extract_orders_page(parsed)
-            if page_total and page_total > 0:
-                total = page_total
-                total_pages = max(1, math.ceil(total / page_size))
-            if not page_orders:
-                _job_log(job, f"Halaman {page_no} kosong — selesai.", "info")
-                break
-
-            raw_orders.extend(page_orders)
-            pages_done += 1
-            if total:
-                _job_progress(job, min(5 + (len(raw_orders) / max(total, 1)) * 70, 80),
-                              f"Menarik pesanan {len(raw_orders):,} / {total:,}")
-            else:
-                _job_progress(job, min(80, 5 + pages_done * 4), f"Menarik pesanan... {len(raw_orders):,}")
-            _job_log(job, f"Halaman {page_no}: {len(page_orders):,} pesanan "
-                          f"(terkumpul {len(raw_orders):,}/{total or '?'})")
-
-            if total and len(raw_orders) >= total:
-                break
-            if total_pages and page_no >= total_pages:
-                break
-            if len(page_orders) < page_size:
-                break
-            if len(raw_orders) >= max_orders:
-                _job_log(job, f"Batas maksimum {max_orders:,} pesanan tercapai.", "warn")
-                break
-            if page_no >= 300:
-                _job_log(job, "Batas 300 halaman tercapai — dihentikan.", "warn")
-                break
-            page_no += 1
-            await asyncio.sleep(0.05)
+        else:
+            _job_log(
+                job,
+                f"Menarik pesanan Ginee via ListOrder resmi (status={req.status or 'ALL'}, "
+                f"maks {max_orders:,}, {page_size}/halaman) ...",
+                "info",
+            )
+            raw_orders, total, pages_done = await _fetch_orders_doc(
+                cfg, job, req, page_size, max_orders, date_from_ms, date_to_ms
+            )
 
         orders = [normalize_order(x) for x in raw_orders[:max_orders] if isinstance(x, dict)]
 
@@ -951,15 +1118,72 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Job 2: Ambil / cetak label AWB (PrintFastAWB V3 -> fallback PrintAWB V3)
+# Job 2: Ambil / cetak label AWB
+#   doc_v2    -> PrintOrder resmi (POST /openapi/order/v1/print), 1 orderId/request
+#   legacy_v3 -> printFastAWB lalu fallback printAWB (batch orderIds)
 # ---------------------------------------------------------------------------
 def _session_chunks(session: dict) -> List[dict]:
     chunks = session.get("label_chunks") or {}
     return list(chunks.values()) if isinstance(chunks, dict) else list(chunks)
 
 
-async def _request_labels(cfg: dict, order_ids: List[str]) -> Tuple[List[str], str]:
+async def _request_labels_doc(
+    cfg: dict,
+    order_ids: List[str],
+    job: Optional[dict] = None,
+) -> Tuple[List[str], str]:
+    """PrintOrder resmi (POST /openapi/order/v1/print) — satu orderId per request.
+
+    Response sukses memuat `data.pdfUrl` (presigned URL OSS Ginee). Order yang
+    gagal dilewati supaya order lain tetap dapat label; error pertama dipakai
+    sebagai pesan bila tidak ada satu pun URL yang didapat.
+    """
+    path = cfg["print_awb_path"]
+    urls: List[str] = []
+    first_error = ""
+    for order_id in order_ids:
+        payload = build_print_order_payload(cfg, order_id)
+        try:
+            status_code, parsed, raw_text = await ginee_request(cfg, path, payload)
+        except Exception as exc:
+            message = f"printOrder {order_id}: {exc}"
+            if job is not None:
+                _job_log(job, f"  {message}", "warn")
+            first_error = first_error or message
+            continue
+        if not looks_like_success(status_code, parsed):
+            message = f"printOrder {order_id}: {describe_error(status_code, parsed, raw_text)}"
+            if job is not None:
+                _job_log(job, f"  {message}", "warn")
+            first_error = first_error or message
+            continue
+        found = collect_pdf_urls(parsed)
+        if not found:
+            message = f"printOrder {order_id}: response sukses tapi tanpa pdfUrl"
+            if job is not None:
+                _job_log(job, f"  {message}", "warn")
+            first_error = first_error or message
+            continue
+        urls.extend(u for u in found if u not in urls)
+        await asyncio.sleep(0.02)
+
+    if not urls:
+        raise HTTPException(
+            502,
+            f"Gagal ambil label AWB. {first_error or 'tidak ada PDF yang dihasilkan Ginee'}",
+        )
+    return urls, "printOrder"
+
+
+async def _request_labels(
+    cfg: dict,
+    order_ids: List[str],
+    job: Optional[dict] = None,
+) -> Tuple[List[str], str]:
     """Minta Ginee mencetak label untuk `order_ids`. Return (pdf_urls, sumber)."""
+    if (cfg.get("api_style") or "doc_v2").strip().lower() != "legacy_v3":
+        return await _request_labels_doc(cfg, order_ids, job)
+
     payload = build_print_awb_payload(cfg, order_ids)
     last_error = ""
     for label, path in (
@@ -1020,7 +1244,7 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
         for idx, ids in enumerate(chunks):
             _job_progress(job, 5 + (idx / len(chunks)) * 90, f"Mencetak label {idx + 1}/{len(chunks)}")
             _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: minta label {len(ids)} order ...")
-            urls, source = await _request_labels(cfg, ids)
+            urls, source = await _request_labels(cfg, ids, job)
             key = f"{ids[0]}:{len(ids)}"
             chunk_store[key] = {
                 "index": idx + 1, "order_ids": ids, "pdf_urls": urls, "mock": False, "source": source,
@@ -1221,12 +1445,14 @@ async def ginee_beta_status() -> dict:
         "country": cfg["country"],
         "auth_mode": cfg["auth_mode"],
         "auth_modes_supported": list(AUTH_MODES),
+        "api_style": cfg["api_style"],
         "api_version": cfg["api_version"],
         "paths": {
             "get_orders": cfg["get_orders_path"],
             "print_awb": cfg["print_awb_path"],
             "print_fast_awb": cfg["print_fast_awb_path"],
         },
+        "print_document_type": cfg["print_document_type"],
         "page_size": cfg["page_size"],
         "label_chunk_size": cfg["label_chunk_size"],
         "state_store": {
@@ -1310,13 +1536,29 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
     date_from_ms = _parse_date_ms(req.date_from)
     date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
 
-    for auth_mode in AUTH_MODES:
+    api_style = (cfg.get("api_style") or "doc_v2").strip().lower()
+    if api_style == "legacy_v3":
         payload = build_orders_payload(
             cfg, 1, 1,
             status=req.status,
             date_from_ms=date_from_ms,
             date_to_ms=date_to_ms,
         )
+    else:
+        # ListOrder resmi menolak request tanpa createSince / lastUpdateSince,
+        # jadi payload diagnose harus memakai bentuk yang sama dengan sync.
+        window = _list_order_time_window(None, date_from_ms, date_to_ms)
+        payload = build_list_order_payload(
+            cfg,
+            size=1,
+            status=req.status,
+            create_since=window["create_since"],
+            create_to=window["create_to"],
+            last_update_since=window["last_update_since"],
+            last_update_to=window["last_update_to"],
+        )
+
+    for auth_mode in AUTH_MODES:
         try:
             status_code, parsed, raw_text = await ginee_request(
                 cfg, cfg["get_orders_path"], payload, auth_mode=auth_mode
@@ -1341,25 +1583,31 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
             })
 
     hint = ""
-    denied = any(
-        "no access to this api" in (r.get("sample") or "").lower()
-        or "access denied" in (r.get("sample") or "").lower()
-        for r in results
-    )
+    samples = " ".join((r.get("sample") or "") for r in results).lower()
+    denied = "no access to this api" in samples or "access denied" in samples
+    unknown_account = "akun tidak ditemukan" in samples or "account not found" in samples
     if suggested and suggested != cfg["auth_mode"]:
         hint = f"Set GINEE_AUTH_MODE={suggested} di .env lalu restart backend."
+    elif not suggested and unknown_account:
+        hint = ("Access key tidak dikenali Ginee ('Akun tidak ditemukan'). Cek "
+                "GINEE_ACCESS_KEY / GINEE_SECRET_KEY: pastikan key dibuat di dashboard Ginee "
+                "(Open Platform) untuk akun yang benar, bukan key sandbox / key yang sudah dihapus.")
     elif not suggested and denied:
-        hint = ("Format header diterima gateway, tapi Ginee menolak akses "
-                "('Access denied, you have no access to this API'). Cek di dashboard Ginee: "
-                "Open API aktif untuk akun ini, access key masih berlaku, whitelist IP bila diatur, "
-                "dan GINEE_COUNTRY sesuai region (ID/CN/PH/VN/TH/MY).")
+        hint = ("Header & signature sudah diterima gateway (bukan 'Akun tidak ditemukan'), tapi "
+                "access key ini belum punya izin API apa pun: semua endpoint membalas "
+                "'Access denied, you have no access to this API'. Ini keputusan sisi Ginee — "
+                "minta Ginee mengaktifkan akses Open API untuk key ini (izin Order: ListOrder + "
+                "PrintOrder). Cek juga GINEE_COUNTRY sesuai region (ID/CN/PH/VN/TH/MY).")
     elif not suggested:
-        hint = ("Semua mode signature ditolak. Cek GINEE_ACCESS_KEY / GINEE_SECRET_KEY, "
-                "atau override GINEE_GET_ORDERS_PATH sesuai dokumentasi Ginee terbaru.")
+        hint = ("Semua mode signature ditolak. Cek GINEE_ACCESS_KEY / GINEE_SECRET_KEY, atau "
+                "override GINEE_GET_ORDERS_PATH / GINEE_API_STYLE sesuai dokumentasi resmi "
+                "(doc.ginee.com -> API Reference -> OMS Order).")
     return {
         "probed": True,
         "base_url": cfg["base_url"],
         "path": cfg["get_orders_path"],
+        "api_style": api_style,
+        "payload_sample": payload,
         "current_auth_mode": cfg["auth_mode"],
         "results": results,
         "suggested_auth_mode": suggested,
