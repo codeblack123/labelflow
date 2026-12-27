@@ -1,0 +1,119 @@
+"""
+Self-test end-to-end (mode SIMULASI) untuk fitur "Ginee API Sync (Beta)".
+
+Jalankan dari root project:
+    python routes/_selftest_ginee_beta.py
+
+Tidak memanggil Ginee (tidak butuh kredensial). Hanya menguji pipeline:
+sync-orders (mock) -> process-batches (mock) -> unduh ZIP + 1 file batch.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import httpx  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
+
+from routes.ginee_api_beta import router  # noqa: E402
+
+app = FastAPI()
+app.include_router(router)
+
+
+async def _wait_job(client: httpx.AsyncClient, job_id: str, timeout: float = 120.0) -> dict:
+    waited = 0.0
+    while waited < timeout:
+        resp = await client.get(f"/api/ginee-v3/jobs/{job_id}")
+        resp.raise_for_status()
+        job = resp.json()
+        if job["status"] in ("done", "error"):
+            return job
+        await asyncio.sleep(0.3)
+        waited += 0.3
+    raise TimeoutError(f"Job {job_id} tidak selesai dalam {timeout} detik")
+
+
+async def main() -> int:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://selftest", timeout=120.0) as client:
+        status = (await client.get("/api/ginee-v3/status")).json()
+        print(f"[1] GET /status -> configured={status['configured']} auth_mode={status['auth_mode']}")
+
+        resp = await client.post("/api/ginee-v3/sync-orders", json={
+            "mode": "mock",
+            "mock_count": 130,
+            "status": "READY_TO_SHIP",
+            "max_orders": 5000,
+            "gudang_id": "",
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"sync-orders gagal: {job.get('error')}"
+        result = job["result"]
+        session_id = result["session_id"]
+        orders = result["orders"]
+        print(f"[2] sync-orders  -> {result['total']} order, mapped={result['mapped']}, "
+              f"with_rak={result['with_rak']}, session={session_id}")
+
+        order_ids = [o["orderId"] for o in orders[:120]]
+
+        resp = await client.post("/api/ginee-v3/fetch-labels", json={
+            "session_id": session_id,
+            "order_ids": order_ids,
+            "mode": "mock",
+            "chunk_size": 50,
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"fetch-labels gagal: {job.get('error')}"
+        print(f"[3] fetch-labels -> chunks={job['result']['chunks']}, "
+              f"covered={job['result']['orders_covered']}")
+
+        resp = await client.post("/api/ginee-v3/process-batches", json={
+            "session_id": session_id,
+            "order_ids": order_ids,
+            "batch_size": 50,
+            "mode": "mock",
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"process-batches gagal: {job.get('error')}"
+        result = job["result"]
+        batches = result["batches"]
+        print(f"[4] process-batches -> batches={result['total_batches']}, "
+              f"pages={result['total_pages']}, missing={result['missing_label_count']}")
+        for batch in batches:
+            print(f"      {batch['filename']} | {batch['count']} resi | {batch['pages']} hal | "
+                  f"rak {batch['rak_from'] or '-'} -> {batch['rak_to'] or '-'}")
+        assert result["total_batches"] == 3, "120 resi / 50 per batch harus jadi 3 file"
+        assert result["total_pages"] == 120, "total halaman harus sama dengan jumlah resi"
+
+        zip_resp = await client.get(result["zip_url"])
+        zip_resp.raise_for_status()
+        assert zip_resp.content[:2] == b"PK", "ZIP tidak valid"
+        print(f"[5] GET {result['zip_url']} -> {len(zip_resp.content):,} bytes (ZIP OK)")
+
+        pdf_resp = await client.get(batches[0]["url"])
+        pdf_resp.raise_for_status()
+        assert pdf_resp.content[:5] == b"%PDF-", "File batch bukan PDF"
+        print(f"[6] GET {batches[0]['url']} -> {len(pdf_resp.content):,} bytes (PDF OK)")
+
+        inline_resp = await client.get(batches[0]["url"] + "?inline=1")
+        inline_resp.raise_for_status()
+        assert b"inline" in inline_resp.headers.get("content-disposition", "").encode()
+        print(f"[7] preview inline  -> content-disposition="
+              f"{inline_resp.headers.get('content-disposition')}")
+
+        logs = job["logs"]
+        print(f"[8] log terakhir   -> {logs[-1]['msg'] if logs else '-'}")
+        print("\nSEMUA TAHAP SELF-TEST BERHASIL.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

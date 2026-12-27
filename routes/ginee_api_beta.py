@@ -1,0 +1,1119 @@
+"""
+Router TERISOLASI untuk fitur "Ginee API Sync (Beta)".
+
+Semua endpoint berada di prefix /api/ginee-v3 dan hanya dipanggil oleh
+komponen frontend `src/features/ginee-api-beta/`.
+
+Alur kerja:
+  1. POST /sync-orders     -> tarik pesanan dari Ginee (GetOrders V3, auto paging)
+                              atau dari generator Mock (mode simulasi).
+                              Hasil disimpan di memori (session) + mapping
+                              SKU -> ID Internal -> Nomor Rak dari Supabase.
+  2. POST /fetch-labels    -> minta Ginee mencetak label (PrintFastAWB V3,
+                              fallback ke PrintAWB V3) per chunk orderIds.
+  3. POST /process-batches -> unduh PDF label, cocokkan tiap halaman dengan
+                              order (via AWB/Order SN/Order ID di teks halaman),
+                              urutkan berdasarkan Zona/Nomor Rak, potong per
+                              N resi (default 50) lalu bungkus jadi ZIP.
+  4. GET  /jobs/{job_id}   -> progress + log live.
+  5. GET  /batches/{sid}/zip dan /batches/{sid}/{index} -> unduh hasil.
+
+Menghapus fitur ini = hapus folder `routes/` dan `src/features/ginee-api-beta/`.
+main.py hanya memuat router ini di dalam blok try/except, jadi aplikasi tetap
+jalan normal walau folder `routes/` dihapus.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import os
+import random
+import re
+import shutil
+import tempfile
+import time
+import uuid
+import zipfile
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+import fitz  # PyMuPDF
+import httpx
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from .ginee_v3_client import (
+    AUTH_MODES,
+    build_orders_payload,
+    build_print_awb_payload,
+    collect_pdf_urls,
+    describe_error,
+    extract_orders_page,
+    get_config,
+    ginee_request,
+    is_configured,
+    looks_like_success,
+    mask_secret,
+    normalize_order,
+)
+
+router = APIRouter(prefix="/api/ginee-v3", tags=["Ginee API Sync (Beta)"])
+
+# ---------------------------------------------------------------------------
+# State di memori (cukup untuk 1 proses backend / 1 operator)
+# ---------------------------------------------------------------------------
+_JOBS: Dict[str, dict] = {}
+_SESSIONS: Dict[str, dict] = {}
+_SESSION_TTL_SECONDS = 3 * 60 * 60   # sesi & job otomatis dibersihkan setelah 3 jam
+_MAX_JOB_LOG = 500
+
+_ALNUM_RE = re.compile(r"[^A-Z0-9]")
+
+
+# ---------------------------------------------------------------------------
+# Util umum
+# ---------------------------------------------------------------------------
+def _now() -> float:
+    return time.time()
+
+
+def _norm_sku(value: Any) -> str:
+    """Normalisasi SKU (sama seperti normalize_sku di main.py)."""
+    if value is None:
+        return ""
+    return _ALNUM_RE.sub("", str(value).upper())
+
+
+def _norm_text(value: Any) -> str:
+    return _ALNUM_RE.sub("", str(value or "").upper())
+
+
+def _natural_key(value: Any) -> List[Any]:
+    parts = re.split(r"(\d+)", str(value or "").strip().upper())
+    return [int(p) if p.isdigit() else p for p in parts]
+
+
+def _rak_sort_key(order: dict) -> Tuple[Any, ...]:
+    """Urutkan berdasarkan Zona/Nomor Rak, lalu ID Internal, lalu Order SN."""
+    rak = (order.get("rak") or "").strip()
+    return (
+        0 if rak else 1,
+        _natural_key(rak),
+        _natural_key(order.get("internal_id") or ""),
+        str(order.get("orderSn") or ""),
+    )
+
+
+def _output_root() -> str:
+    return os.path.join(tempfile.gettempdir(), "labelflow_ginee_beta")
+
+
+def _require_session(session_id: str) -> dict:
+    session = _SESSIONS.get(str(session_id or ""))
+    if not session:
+        raise HTTPException(404, "Sesi tidak ditemukan atau sudah kedaluwarsa. Jalankan Sinkronkan Pesanan lagi.")
+    return session
+
+
+def _prune_state() -> None:
+    cutoff = _now() - _SESSION_TTL_SECONDS
+    for sid in list(_SESSIONS.keys()):
+        if _SESSIONS[sid].get("created", 0) < cutoff:
+            out_dir = _SESSIONS[sid].get("output_dir")
+            if out_dir and os.path.isdir(out_dir):
+                shutil.rmtree(out_dir, ignore_errors=True)
+            _SESSIONS.pop(sid, None)
+    for jid in list(_JOBS.keys()):
+        if _JOBS[jid].get("created", 0) < cutoff:
+            _JOBS.pop(jid, None)
+
+
+# ---------------------------------------------------------------------------
+# Job & progress (background task in-process)
+# ---------------------------------------------------------------------------
+def _job_log(job: dict, message: str, level: str = "info") -> None:
+    job["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": str(message)})
+    if len(job["logs"]) > _MAX_JOB_LOG:
+        del job["logs"][: len(job["logs"]) - _MAX_JOB_LOG]
+    print(f"[GINEE BETA] {message}")
+
+
+def _job_progress(job: dict, pct: float, stage: Optional[str] = None) -> None:
+    try:
+        job["progress"] = max(0, min(100, int(round(pct))))
+    except Exception:
+        pass
+    if stage is not None:
+        job["stage"] = str(stage)
+
+
+def _start_job(kind: str, session_id: Optional[str], runner) -> dict:
+    """Buat job baru dan jalankan `runner(job)` sebagai asyncio task."""
+    job: dict = {
+        "id": uuid.uuid4().hex[:12],
+        "kind": kind,
+        "session_id": session_id,
+        "status": "queued",
+        "progress": 0,
+        "stage": "Menunggu...",
+        "logs": [],
+        "result": None,
+        "error": None,
+        "created": _now(),
+        "finished": None,
+    }
+    _JOBS[job["id"]] = job
+
+    async def _wrapper() -> None:
+        job["status"] = "running"
+        started = time.time()
+        try:
+            job["result"] = await runner(job)
+            job["status"] = "done"
+            job["progress"] = 100
+            job["stage"] = "Selesai"
+            _job_log(job, f"Selesai dalam {time.time() - started:.1f} detik.", "ok")
+        except HTTPException as exc:
+            job["status"] = "error"
+            job["error"] = str(exc.detail)
+            job["stage"] = "Gagal"
+            _job_log(job, f"GAGAL: {exc.detail}", "error")
+        except Exception as exc:  # pragma: no cover - defensif
+            import traceback
+            traceback.print_exc()
+            job["status"] = "error"
+            job["error"] = f"{type(exc).__name__}: {exc}"
+            job["stage"] = "Gagal"
+            _job_log(job, f"GAGAL: {exc}", "error")
+        finally:
+            job["finished"] = _now()
+
+    asyncio.create_task(_wrapper())
+    return job
+
+
+# ---------------------------------------------------------------------------
+# Mapping SKU -> ID Internal -> Nomor Rak (Supabase, milik aplikasi sendiri)
+# ---------------------------------------------------------------------------
+def _supabase_creds() -> Tuple[str, str]:
+    """Ambil kredensial Supabase dari modul main (dipakai ulang, bukan disalin)."""
+    try:
+        import main as _main  # sudah ada di sys.modules saat server berjalan
+        url = str(getattr(_main, "SUPABASE_URL", "") or "").rstrip("/")
+        key = str(getattr(_main, "SUPABASE_KEY", "") or "")
+        if url and key:
+            return url, key
+    except Exception:
+        pass
+    return (os.getenv("GINEE_SUPABASE_URL") or "").rstrip("/"), os.getenv("GINEE_SUPABASE_KEY") or ""
+
+
+async def _fetch_sku_map(gudang_id: str) -> Tuple[Dict[str, dict], str]:
+    """Muat mapping SKU (per gudang aktif) -> {sku_normal: {internal_id, rak, sku}}."""
+    url, key = _supabase_creds()
+    if not url or not key:
+        return {}, "Kredensial Supabase tidak ditemukan — mapping SKU dilewati."
+    gid = (gudang_id or "").strip()
+    headers = {"apikey": key, "Authorization": f"Bearer {key}"}
+    out: Dict[str, dict] = {}
+    offset = 0
+    chunk = 1000
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            while True:
+                params: Dict[str, Any] = {
+                    "select": "custom_id,sku,rak,gudang_id",
+                    "limit": chunk,
+                    "offset": offset,
+                    "order": "custom_id.asc",
+                }
+                if gid:
+                    params["gudang_id"] = f"eq.{gid}"
+                resp = await client.get(f"{url}/rest/v1/sku_mappings", headers=headers, params=params)
+                if resp.status_code >= 400:
+                    return out, f"Gagal ambil mapping SKU (HTTP {resp.status_code}): {resp.text[:200]}"
+                data = resp.json()
+                if not isinstance(data, list) or not data:
+                    break
+                for row in data:
+                    nsku = _norm_sku(row.get("sku"))
+                    if not nsku:
+                        continue
+                    out[nsku] = {
+                        "internal_id": str(row.get("custom_id") or "").strip(),
+                        "rak": str(row.get("rak") or "").strip(),
+                        "sku": str(row.get("sku") or ""),
+                    }
+                offset += chunk
+                if len(data) < chunk or offset > 300000:
+                    break
+    except HTTPException:
+        raise
+    except Exception as exc:
+        return out, f"Gagal ambil mapping SKU: {exc}"
+    label = f" (gudang {gid})" if gid else " (semua gudang)"
+    return out, f"{len(out):,} mapping SKU dimuat{label}."
+
+
+def _apply_mapping(orders: List[dict], sku_map: Dict[str, dict]) -> None:
+    for order in orders:
+        ids: List[str] = []
+        raks: List[str] = []
+        skus: List[str] = []
+        for item in order.get("items") or []:
+            raw_sku = str(item.get("sku") or "")
+            if raw_sku:
+                skus.append(raw_sku)
+            hit = sku_map.get(_norm_sku(raw_sku))
+            if not hit:
+                continue
+            internal_id = hit.get("internal_id") or ""
+            rak = hit.get("rak") or ""
+            if internal_id and internal_id not in ids:
+                ids.append(internal_id)
+            if rak and rak not in raks:
+                raks.append(rak)
+        order["internal_ids"] = ids
+        order["rak_list"] = raks
+        order["internal_id"] = ids[0] if ids else ""
+        order["rak"] = raks[0] if raks else ""
+        order["skus"] = ", ".join(skus)
+        order["qty_total"] = sum(int(item.get("qty") or 0) for item in (order.get("items") or []))
+        order["mapped"] = bool(ids or raks)
+
+
+# ---------------------------------------------------------------------------
+# Mode Mock / Simulasi (tanpa kredensial Ginee, tetap lewat pipeline yang sama)
+# ---------------------------------------------------------------------------
+_MOCK_COURIERS = [
+    ("SPX Express", "SPX"),
+    ("JNE Reguler", "JNE"),
+    ("J&T Express", "JP"),
+    ("SiCepat REG", "004"),
+    ("AnterAja", "AJ"),
+]
+_MOCK_SHOPS = [
+    "Toko Berkah Jaya", "Sejahtera Store", "Maju Bersama Official",
+    "Aneka Jaya Mart", "Sentosa Retail",
+]
+_MOCK_NOTES = ["", "", "", "Tolong bubble wrap", "Jangan dilipat", "Cek lagi sebelum kirim"]
+
+
+def _mock_orders(
+    count: int,
+    sku_map: Dict[str, dict],
+    status: Optional[str] = None,
+) -> List[dict]:
+    """Buat pesanan dummy. SKU diambil dari mapping nyata (jika ada)."""
+    rnd = random.Random()
+    if sku_map:
+        pool = [str(v.get("sku") or k) for k, v in sku_map.items()]
+    else:
+        pool = [f"MOCK-SKU-{i:04d}" for i in range(1, 41)]
+    base = 200000000000 + rnd.randint(0, 99999999)
+    year = datetime.now().year
+    orders: List[dict] = []
+    for i in range(count):
+        courier_name, prefix = rnd.choice(_MOCK_COURIERS)
+        n_items = 1 if rnd.random() < 0.75 else 2
+        items = []
+        for _ in range(n_items):
+            sku = rnd.choice(pool)
+            items.append({
+                "sku": sku,
+                "name": f"Produk {sku}",
+                "qty": rnd.choice([1, 1, 1, 2, 3]),
+            })
+        orders.append({
+            "orderId": str(base + i),
+            "orderSn": f"INV/{year}/{i + 1:06d}",
+            "trackingNumber": f"{prefix}{rnd.randint(1000000000, 9999999999)}",
+            "courier": courier_name,
+            "shopName": rnd.choice(_MOCK_SHOPS),
+            "status": status or "READY_TO_SHIP",
+            "note": rnd.choice(_MOCK_NOTES),
+            "items": items,
+        })
+    return orders
+
+
+def _ascii(value: Any) -> str:
+    return str(value or "").encode("ascii", "replace").decode("ascii")
+
+
+def _build_mock_label_pdf(orders: List[dict]) -> bytes:
+    """Buat PDF label simulasi: 1 halaman per order, berisi AWB & Order SN."""
+    doc = fitz.open()
+    try:
+        for order in orders:
+            page = doc.new_page(width=420, height=595)
+            lines = [
+                "MOCK SHIPPING LABEL (SIMULASI)",
+                f"AWB: {order.get('trackingNumber') or '-'}",
+                f"ORDER SN: {order.get('orderSn') or '-'}",
+                f"ORDER ID: {order.get('orderId') or '-'}",
+                f"COURIER: {order.get('courier') or '-'}",
+                f"SKU: {order.get('skus') or '-'}",
+                f"RAK: {order.get('rak') or '-'}",
+            ]
+            y = 60
+            for idx, text in enumerate(lines):
+                page.insert_text((36, y), _ascii(text), fontsize=14 if idx == 0 else 11)
+                y += 26
+        return doc.tobytes()
+    finally:
+        doc.close()
+
+
+# ---------------------------------------------------------------------------
+# Pencocokan halaman PDF label <-> data order
+# ---------------------------------------------------------------------------
+def _order_match_keys(order: dict) -> List[str]:
+    """Kunci pencocokan: No. Resi (paling kuat) -> Order SN -> Order ID."""
+    keys: List[str] = []
+    for candidate in (order.get("trackingNumber"), order.get("orderSn"), order.get("orderId")):
+        norm = _norm_text(candidate)
+        if len(norm) >= 6 and norm not in keys:
+            keys.append(norm)
+    keys.sort(key=len, reverse=True)
+    return keys
+
+
+def _match_label_pages(
+    chunk_orders: List[dict],
+    pdf_bytes: bytes,
+) -> Tuple[Dict[str, List[bytes]], int, List[str]]:
+    """Cocokkan setiap halaman PDF dengan order memakai teks halaman.
+
+    Return: (pages_by_order_id, jumlah_halaman_tak_cocok, catatan)
+    """
+    pages_by_order: Dict[str, List[bytes]] = {}
+    notes: List[str] = []
+    unmatched = 0
+
+    key_map: List[Tuple[str, dict]] = []
+    for order in chunk_orders:
+        for key in _order_match_keys(order):
+            key_map.append((key, order))
+    key_map.sort(key=lambda item: len(item[0]), reverse=True)
+
+    try:
+        src = fitz.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as exc:
+        return pages_by_order, 0, [f"PDF label tidak bisa dibuka: {exc}"]
+
+    try:
+        page_count = src.page_count
+        for page_index in range(page_count):
+            page = src.load_page(page_index)
+            try:
+                text_norm = _norm_text(page.get_text())
+            except Exception:
+                text_norm = ""
+            matched: Optional[dict] = None
+            if text_norm:
+                for key, order in key_map:
+                    if key in text_norm:
+                        matched = order
+                        break
+            # Fallback aman: PDF 1 halaman & hanya 1 order di chunk
+            if matched is None and page_count == 1 and len(chunk_orders) == 1:
+                matched = chunk_orders[0]
+            if matched is None:
+                unmatched += 1
+                continue
+            single = fitz.open()
+            try:
+                single.insert_pdf(src, from_page=page_index, to_page=page_index)
+                pages_by_order.setdefault(matched["orderId"], []).append(single.tobytes())
+            finally:
+                single.close()
+    finally:
+        src.close()
+
+    if unmatched:
+        notes.append(f"{unmatched} halaman label tidak bisa dicocokkan dengan order (dilewati).")
+    return pages_by_order, unmatched, notes
+
+
+# ---------------------------------------------------------------------------
+# Pengurutan + pemotongan batch + ZIP
+# ---------------------------------------------------------------------------
+def _write_batches(
+    sorted_orders: List[dict],
+    pages_by_order: Dict[str, List[bytes]],
+    batch_size: int,
+    out_dir: str,
+    job: Optional[dict] = None,
+) -> dict:
+    """Tulis file PDF per batch (N resi per file) ke `out_dir` (blocking)."""
+    os.makedirs(out_dir, exist_ok=True)
+    ready = [o for o in sorted_orders if pages_by_order.get(o["orderId"])]
+    missing = [o for o in sorted_orders if not pages_by_order.get(o["orderId"])]
+
+    batches: List[dict] = []
+    files: List[str] = []
+    batch_no = 0
+    total_batches = max(1, math.ceil(len(ready) / max(1, batch_size)))
+
+    for start in range(0, len(ready), batch_size):
+        chunk = ready[start:start + batch_size]
+        batch_no += 1
+        out_doc = fitz.open()
+        try:
+            for order in chunk:
+                for page_bytes in pages_by_order.get(order["orderId"], []):
+                    src = fitz.open(stream=page_bytes, filetype="pdf")
+                    try:
+                        out_doc.insert_pdf(src)
+                    finally:
+                        src.close()
+            page_total = out_doc.page_count
+            filename = f"Batch_{batch_no:02d}_{len(chunk)}_Resi.pdf"
+            path = os.path.join(out_dir, filename)
+            out_doc.save(path)
+        finally:
+            out_doc.close()
+
+        raks = [str(o.get("rak")) for o in chunk if o.get("rak")]
+        batches.append({
+            "index": batch_no,
+            "filename": filename,
+            "count": len(chunk),
+            "pages": page_total,
+            "start_no": start + 1,
+            "end_no": start + len(chunk),
+            "rak_from": raks[0] if raks else "",
+            "rak_to": raks[-1] if raks else "",
+            "order_sns": [str(o.get("orderSn") or "") for o in chunk],
+            "trackings": [str(o.get("trackingNumber") or "") for o in chunk],
+        })
+        files.append(path)
+        if job is not None:
+            _job_progress(job, 80 + (batch_no / total_batches) * 15, f"Menulis batch {batch_no}/{total_batches}")
+            _job_log(job, f"Batch {batch_no:02d} -> {filename} ({len(chunk)} resi, {page_total} halaman)")
+
+    return {"batches": batches, "files": files, "missing": missing}
+
+
+def _build_zip(files: List[str], zip_path: str) -> str:
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in files:
+            zf.write(path, arcname=os.path.basename(path))
+    return zip_path
+
+
+async def _download_bytes(url: str, timeout: float = 180.0) -> bytes:
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            resp = await client.get(url)
+            if resp.status_code >= 400:
+                raise HTTPException(502, f"Unduh PDF gagal (HTTP {resp.status_code}) dari {url[:80]}")
+            if not resp.content:
+                raise HTTPException(502, f"PDF kosong dari {url[:80]}")
+            return resp.content
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"Gagal unduh PDF label: {exc}")
+
+
+# ---------------------------------------------------------------------------
+# Job 1: Sinkronisasi pesanan
+# ---------------------------------------------------------------------------
+def _parse_date_ms(value: Optional[str], end_of_day: bool = False) -> Optional[int]:
+    """Ubah 'YYYY-MM-DD' / 'YYYY-MM-DDTHH:MM' / epoch -> epoch milidetik (waktu lokal)."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        num = int(text)
+        return num * 1000 if num < 10 ** 11 else num
+    candidate = text[:19] if len(text) > 19 else text
+    has_time = ("T" in candidate) or (":" in candidate)
+    parsed_dt: Optional[datetime] = None
+    for fmt in (
+        "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d",
+    ):
+        try:
+            parsed_dt = datetime.strptime(candidate, fmt)
+            break
+        except ValueError:
+            continue
+    if parsed_dt is None:
+        return None
+    if end_of_day and not has_time:
+        parsed_dt = parsed_dt.replace(hour=23, minute=59, second=59)
+    return int(parsed_dt.timestamp() * 1000)
+
+
+async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
+    mode = (req.mode or "live").strip().lower()
+    _job_progress(job, 2, "Menyiapkan sinkronisasi...")
+
+    sku_map, map_note = await _fetch_sku_map(req.gudang_id or "")
+    _job_log(job, map_note, "info" if sku_map else "warn")
+
+    total: Optional[int] = None
+    pages_done = 0
+    orders: List[dict] = []
+
+    if mode == "mock":
+        mock_total = int(req.mock_count or 0) or min(int(req.max_orders or 0) or 120, 2000)
+        mock_total = max(1, min(mock_total, 5000))
+        _job_log(job, f"Mode SIMULASI aktif: membuat {mock_total:,} pesanan dummy.", "info")
+        _job_progress(job, 10, f"Membuat {mock_total:,} pesanan simulasi...")
+        await asyncio.sleep(0.05)
+        orders = _mock_orders(mock_total, sku_map, req.status)
+        total = mock_total
+        pages_done = max(1, math.ceil(mock_total / 100))
+        await asyncio.sleep(0)
+    else:
+        cfg = get_config()
+        if not is_configured(cfg):
+            raise HTTPException(
+                400,
+                "Kredensial Ginee belum diset. Isi GINEE_ACCESS_KEY & GINEE_SECRET_KEY di .env, "
+                "atau pakai mode Simulasi (Mock).",
+            )
+        page_size = max(1, min(int(req.page_size or cfg.get("page_size") or 100), 200))
+        max_orders = max(1, int(req.max_orders or 2000))
+        date_from_ms = _parse_date_ms(req.date_from, end_of_day=False)
+        date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
+        raw_orders: List[dict] = []
+        total_pages: Optional[int] = None
+        page_no = 1
+        _job_log(
+            job,
+            f"Menarik pesanan Ginee (status={req.status or 'ALL'}, maks {max_orders:,}, "
+            f"{page_size}/halaman) ...",
+            "info",
+        )
+        while True:
+            payload = build_orders_payload(
+                cfg, page_no, page_size,
+                status=req.status,
+                date_from_ms=date_from_ms,
+                date_to_ms=date_to_ms,
+                shop_ids=req.shops or None,
+                courier=req.courier or None,
+            )
+            try:
+                status_code, parsed, raw_text = await ginee_request(cfg, cfg["get_orders_path"], payload)
+            except Exception as exc:
+                raise HTTPException(502, f"Gagal menghubungi Ginee: {exc}")
+            if not looks_like_success(status_code, parsed):
+                raise HTTPException(502, f"GetOrders gagal. {describe_error(status_code, parsed, raw_text)}")
+
+            page_orders, page_total = extract_orders_page(parsed)
+            if page_total and page_total > 0:
+                total = page_total
+                total_pages = max(1, math.ceil(total / page_size))
+            if not page_orders:
+                _job_log(job, f"Halaman {page_no} kosong — selesai.", "info")
+                break
+
+            raw_orders.extend(page_orders)
+            pages_done += 1
+            if total:
+                _job_progress(job, min(5 + (len(raw_orders) / max(total, 1)) * 70, 80),
+                              f"Menarik pesanan {len(raw_orders):,} / {total:,}")
+            else:
+                _job_progress(job, min(80, 5 + pages_done * 4), f"Menarik pesanan... {len(raw_orders):,}")
+            _job_log(job, f"Halaman {page_no}: {len(page_orders):,} pesanan "
+                          f"(terkumpul {len(raw_orders):,}/{total or '?'})")
+
+            if total and len(raw_orders) >= total:
+                break
+            if total_pages and page_no >= total_pages:
+                break
+            if len(page_orders) < page_size:
+                break
+            if len(raw_orders) >= max_orders:
+                _job_log(job, f"Batas maksimum {max_orders:,} pesanan tercapai.", "warn")
+                break
+            if page_no >= 300:
+                _job_log(job, "Batas 300 halaman tercapai — dihentikan.", "warn")
+                break
+            page_no += 1
+            await asyncio.sleep(0.05)
+
+        orders = [normalize_order(x) for x in raw_orders[:max_orders] if isinstance(x, dict)]
+
+    _job_progress(job, 85, "Memetakan SKU -> ID Internal / Nomor Rak...")
+    seen: set = set()
+    unique_orders: List[dict] = []
+    for order in orders:
+        oid = str(order.get("orderId") or "")
+        if not oid or oid in seen:
+            continue
+        seen.add(oid)
+        order["orderId"] = oid
+        unique_orders.append(order)
+    _apply_mapping(unique_orders, sku_map)
+
+    session_id = uuid.uuid4().hex[:12]
+    _SESSIONS[session_id] = {
+        "id": session_id,
+        "created": _now(),
+        "mode": mode,
+        "orders": {o["orderId"]: o for o in unique_orders},
+        "label_chunks": {},
+        "output_dir": None,
+        "batches": [],
+        "sku_map_size": len(sku_map),
+    }
+
+    mapped = sum(1 for o in unique_orders if o.get("mapped"))
+    with_rak = sum(1 for o in unique_orders if o.get("rak"))
+    with_tracking = sum(1 for o in unique_orders if o.get("trackingNumber"))
+    _job_log(
+        job,
+        f"{len(unique_orders):,} pesanan siap — {mapped:,} cocok mapping, "
+        f"{with_rak:,} punya Nomor Rak, {with_tracking:,} punya No. Resi.",
+        "ok",
+    )
+    _job_progress(job, 95, "Menyimpan sesi...")
+    return {
+        "session_id": session_id,
+        "mode": mode,
+        "total": len(unique_orders),
+        "reported_total": total,
+        "pages_fetched": pages_done,
+        "mapped": mapped,
+        "with_rak": with_rak,
+        "with_tracking": with_tracking,
+        "sku_map_size": len(sku_map),
+        "orders": unique_orders,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Job 2: Ambil / cetak label AWB (PrintFastAWB V3 -> fallback PrintAWB V3)
+# ---------------------------------------------------------------------------
+def _session_chunks(session: dict) -> List[dict]:
+    chunks = session.get("label_chunks") or {}
+    return list(chunks.values()) if isinstance(chunks, dict) else list(chunks)
+
+
+async def _request_labels(cfg: dict, order_ids: List[str]) -> Tuple[List[str], str]:
+    """Minta Ginee mencetak label untuk `order_ids`. Return (pdf_urls, sumber)."""
+    payload = build_print_awb_payload(cfg, order_ids)
+    last_error = ""
+    for label, path in (
+        ("printFastAWB", cfg["print_fast_awb_path"]),
+        ("printAWB", cfg["print_awb_path"]),
+    ):
+        try:
+            status_code, parsed, raw_text = await ginee_request(cfg, path, payload)
+        except Exception as exc:
+            last_error = f"{label}: {exc}"
+            continue
+        if looks_like_success(status_code, parsed):
+            urls = collect_pdf_urls(parsed)
+            if urls:
+                return urls, label
+            last_error = f"{label}: response sukses tapi tidak berisi URL PDF"
+            continue
+        last_error = f"{label}: {describe_error(status_code, parsed, raw_text)}"
+    raise HTTPException(502, f"Gagal ambil label AWB. {last_error}")
+
+
+async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
+    session = _require_session(req.session_id)
+    mode = (req.mode or session.get("mode") or "live").strip().lower()
+
+    order_ids: List[str] = []
+    for raw in req.order_ids or []:
+        oid = str(raw)
+        if oid in session["orders"] and oid not in order_ids:
+            order_ids.append(oid)
+    if not order_ids:
+        raise HTTPException(400, "Tidak ada pesanan terpilih yang valid di sesi ini.")
+
+    chunk_size = int(req.chunk_size or get_config().get("label_chunk_size") or 50)
+    chunk_size = max(1, min(chunk_size, 100))
+    chunks = [order_ids[i:i + chunk_size] for i in range(0, len(order_ids), chunk_size)]
+    _job_log(job, f"Mencetak label {len(order_ids):,} pesanan dalam {len(chunks)} chunk "
+                  f"(maks {chunk_size} order/chunk).", "info")
+
+    chunk_store: Dict[str, dict] = dict(session.get("label_chunks") or {})
+    details: List[dict] = []
+    total_urls = 0
+
+    if mode == "mock":
+        for idx, ids in enumerate(chunks):
+            key = f"{ids[0]}:{len(ids)}"
+            chunk_store[key] = {
+                "index": idx + 1, "order_ids": ids, "pdf_urls": [], "mock": True, "source": "mock",
+            }
+            details.append({"index": idx + 1, "count": len(ids), "pdf_urls": 0, "source": "mock"})
+            _job_progress(job, 5 + ((idx + 1) / len(chunks)) * 90, f"Simulasi label {idx + 1}/{len(chunks)}")
+            await asyncio.sleep(0)
+        _job_log(job, f"Mode SIMULASI: {len(chunks)} chunk label siap diproses.", "ok")
+    else:
+        cfg = get_config()
+        if not is_configured(cfg):
+            raise HTTPException(400, "Kredensial Ginee belum diset — tidak bisa mencetak label.")
+        for idx, ids in enumerate(chunks):
+            _job_progress(job, 5 + (idx / len(chunks)) * 90, f"Mencetak label {idx + 1}/{len(chunks)}")
+            _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: minta label {len(ids)} order ...")
+            urls, source = await _request_labels(cfg, ids)
+            key = f"{ids[0]}:{len(ids)}"
+            chunk_store[key] = {
+                "index": idx + 1, "order_ids": ids, "pdf_urls": urls, "mock": False, "source": source,
+            }
+            total_urls += len(urls)
+            details.append({"index": idx + 1, "count": len(ids), "pdf_urls": len(urls), "source": source})
+            _job_log(job, f"  → {len(urls)} URL PDF diterima dari {source}.", "ok")
+            await asyncio.sleep(0.05)
+
+    session["label_chunks"] = chunk_store
+    return {
+        "session_id": req.session_id,
+        "mode": mode,
+        "chunks": len(chunks),
+        "chunk_size": chunk_size,
+        "orders_covered": len(order_ids),
+        "total_pdf_urls": total_urls,
+        "details": details,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Job 3: Unduh label -> cocokkan -> urutkan per Rak -> potong batch -> ZIP
+# ---------------------------------------------------------------------------
+async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> dict:
+    session = _require_session(req.session_id)
+    mode = (req.mode or session.get("mode") or "live").strip().lower()
+    batch_size = max(1, min(int(req.batch_size or 50), 500))
+
+    order_ids: List[str] = []
+    for raw in req.order_ids or []:
+        oid = str(raw)
+        if oid in session["orders"] and oid not in order_ids:
+            order_ids.append(oid)
+    if not order_ids:
+        raise HTTPException(400, "Tidak ada pesanan terpilih yang valid di sesi ini.")
+    selected_ids = set(order_ids)
+    selected = [session["orders"][oid] for oid in order_ids]
+
+    chunks = [
+        c for c in _session_chunks(session)
+        if any(oid in selected_ids for oid in (c.get("order_ids") or []))
+    ]
+    if not chunks and mode == "mock":
+        # Mode simulasi boleh langsung proses tanpa langkah "Ambil Label AWB"
+        chunks = [
+            {"index": i // 50 + 1, "order_ids": order_ids[i:i + 50], "pdf_urls": [], "mock": True, "source": "mock"}
+            for i in range(0, len(order_ids), 50)
+        ]
+        _job_log(job, "Mode SIMULASI: chunk label dibuat otomatis.", "info")
+    if not chunks:
+        raise HTTPException(400, "Belum ada data label untuk pesanan ini. Jalankan 'Ambil Label AWB' dulu.")
+
+    pages_by_order: Dict[str, List[bytes]] = {}
+    unmatched_pages = 0
+    warnings: List[str] = []
+
+    for idx, chunk in enumerate(chunks):
+        chunk_orders = [
+            session["orders"][oid] for oid in (chunk.get("order_ids") or []) if oid in session["orders"]
+        ]
+        if not chunk_orders:
+            continue
+        _job_progress(job, 3 + (idx / len(chunks)) * 72, f"Memproses label chunk {idx + 1}/{len(chunks)}")
+        _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: {len(chunk_orders)} order ...")
+
+        pdfs: List[bytes] = []
+        if chunk.get("mock"):
+            mock_orders = [o for o in chunk_orders if o["orderId"] in selected_ids]
+            if mock_orders:
+                pdfs.append(await asyncio.to_thread(_build_mock_label_pdf, mock_orders))
+        else:
+            for url in chunk.get("pdf_urls") or []:
+                try:
+                    pdfs.append(await _download_bytes(url))
+                except HTTPException as exc:
+                    warnings.append(str(exc.detail))
+                    _job_log(job, f"  Gagal unduh PDF: {exc.detail}", "warn")
+
+        for pdf_bytes in pdfs:
+            pages, unmatched, notes = await asyncio.to_thread(_match_label_pages, chunk_orders, pdf_bytes)
+            unmatched_pages += unmatched
+            for note in notes:
+                if note not in warnings:
+                    warnings.append(note)
+            for oid, page_list in pages.items():
+                if oid in selected_ids:
+                    pages_by_order.setdefault(oid, []).extend(page_list)
+        await asyncio.sleep(0)
+
+    if not pages_by_order:
+        raise HTTPException(400, "Tidak ada halaman label yang berhasil dicocokkan dengan pesanan.")
+
+    sorted_orders = sorted(selected, key=_rak_sort_key)
+    _job_log(job, f"Mengurutkan {len(sorted_orders):,} resi berdasarkan Zona/Nomor Rak, "
+                  f"lalu memotong {batch_size} resi per file ...", "info")
+
+    out_dir = os.path.join(_output_root(), f"{req.session_id}_{uuid.uuid4().hex[:6]}")
+    write_result = await asyncio.to_thread(
+        _write_batches, sorted_orders, pages_by_order, batch_size, out_dir, job
+    )
+    batches: List[dict] = write_result["batches"]
+    missing: List[dict] = write_result["missing"]
+
+    _job_progress(job, 96, "Membuat file ZIP...")
+    zip_path = os.path.join(out_dir, "Semua_Batch_Resi.zip")
+    await asyncio.to_thread(_build_zip, write_result["files"], zip_path)
+
+    session["output_dir"] = out_dir
+    session["batches"] = batches
+
+    zip_url = f"/api/ginee-v3/batches/{req.session_id}/zip"
+    for batch in batches:
+        batch["url"] = f"/api/ginee-v3/batches/{req.session_id}/{batch['index']}"
+
+    if missing:
+        _job_log(job, f"{len(missing):,} pesanan tanpa halaman label — dilewati.", "warn")
+    total_pages = sum(int(b["pages"]) for b in batches)
+    _job_log(job, f"{len(batches)} file batch dibuat ({total_pages:,} halaman).", "ok")
+
+    return {
+        "session_id": req.session_id,
+        "mode": mode,
+        "batch_size": batch_size,
+        "total_selected": len(selected),
+        "total_orders_in_batches": sum(int(b["count"]) for b in batches),
+        "total_batches": len(batches),
+        "total_pages": total_pages,
+        "missing_label_count": len(missing),
+        "missing_label_orders": [
+            {
+                "orderSn": o.get("orderSn") or "",
+                "trackingNumber": o.get("trackingNumber") or "",
+                "skus": o.get("skus") or "",
+            }
+            for o in missing[:200]
+        ],
+        "unmatched_pages": unmatched_pages,
+        "warnings": warnings[:50],
+        "batches": batches,
+        "zip_url": zip_url,
+        "zip_name": f"Ginee_Resi_{len(batches)}_Batch.zip",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Request models
+# ---------------------------------------------------------------------------
+class SyncOrdersRequest(BaseModel):
+    mode: str = "live"
+    status: Optional[str] = "READY_TO_SHIP"
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    shops: Optional[List[str]] = None
+    courier: Optional[str] = None
+    max_orders: int = 2000
+    mock_count: Optional[int] = None
+    gudang_id: Optional[str] = None
+    page_size: Optional[int] = None
+
+
+class FetchLabelsRequest(BaseModel):
+    session_id: str
+    order_ids: Optional[List[str]] = None
+    mode: Optional[str] = None
+    chunk_size: Optional[int] = None
+
+
+class ProcessBatchesRequest(BaseModel):
+    session_id: str
+    order_ids: Optional[List[str]] = None
+    batch_size: int = 50
+    mode: Optional[str] = None
+
+
+class DiagnoseRequest(BaseModel):
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    status: Optional[str] = "READY_TO_SHIP"
+    probe: bool = True
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+@router.get("/status")
+async def ginee_beta_status() -> dict:
+    cfg = get_config()
+    return {
+        "configured": is_configured(cfg),
+        "access_key": mask_secret(cfg["access_key"]),
+        "secret_key_set": bool(cfg["secret_key"]),
+        "base_url": cfg["base_url"],
+        "auth_mode": cfg["auth_mode"],
+        "auth_modes_supported": list(AUTH_MODES),
+        "api_version": cfg["api_version"],
+        "paths": {
+            "get_orders": cfg["get_orders_path"],
+            "print_awb": cfg["print_awb_path"],
+            "print_fast_awb": cfg["print_fast_awb_path"],
+        },
+        "page_size": cfg["page_size"],
+        "label_chunk_size": cfg["label_chunk_size"],
+        "notes": [
+            "Kredensial hanya dibaca backend dari .env (GINEE_ACCESS_KEY / GINEE_SECRET_KEY).",
+            "Mode Simulasi (Mock) tetap bisa dipakai tanpa kredensial Ginee.",
+        ],
+    }
+
+
+@router.post("/diagnose")
+async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
+    """Uji koneksi + cari mode signature yang diterima Ginee."""
+    cfg = get_config()
+    if not is_configured(cfg):
+        raise HTTPException(400, "Kredensial Ginee belum diset di .env.")
+    if not req.probe:
+        return {
+            "probed": False,
+            "current_auth_mode": cfg["auth_mode"],
+            "message": "Probe dilewati.",
+        }
+
+    results: List[dict] = []
+    suggested: Optional[str] = None
+    date_from_ms = _parse_date_ms(req.date_from)
+    date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
+
+    for auth_mode in AUTH_MODES:
+        payload = build_orders_payload(
+            cfg, 1, 1,
+            status=req.status,
+            date_from_ms=date_from_ms,
+            date_to_ms=date_to_ms,
+        )
+        try:
+            status_code, parsed, raw_text = await ginee_request(
+                cfg, cfg["get_orders_path"], payload, auth_mode=auth_mode
+            )
+            ok = looks_like_success(status_code, parsed)
+            sample = "OK" if ok else describe_error(status_code, parsed, raw_text)
+            results.append({
+                "auth_mode": auth_mode,
+                "http_status": status_code,
+                "ok": ok,
+                "sample": sample[:300],
+            })
+            if ok:
+                suggested = auth_mode
+                break
+        except Exception as exc:
+            results.append({
+                "auth_mode": auth_mode,
+                "http_status": None,
+                "ok": False,
+                "sample": str(exc)[:300],
+            })
+
+    hint = ""
+    if suggested and suggested != cfg["auth_mode"]:
+        hint = f"Set GINEE_AUTH_MODE={suggested} di .env lalu restart backend."
+    elif not suggested:
+        hint = ("Semua mode signature ditolak. Cek GINEE_ACCESS_KEY / GINEE_SECRET_KEY, "
+                "atau override GINEE_GET_ORDERS_PATH sesuai dokumentasi Ginee terbaru.")
+    return {
+        "probed": True,
+        "base_url": cfg["base_url"],
+        "path": cfg["get_orders_path"],
+        "current_auth_mode": cfg["auth_mode"],
+        "results": results,
+        "suggested_auth_mode": suggested,
+        "hint": hint,
+    }
+
+
+@router.post("/sync-orders")
+async def ginee_beta_sync_orders(req: SyncOrdersRequest) -> dict:
+    _prune_state()
+    job = _start_job("sync-orders", None, lambda j: _sync_orders_runner(j, req))
+    return {"job_id": job["id"], "kind": job["kind"]}
+
+
+@router.post("/fetch-labels")
+async def ginee_beta_fetch_labels(req: FetchLabelsRequest) -> dict:
+    _prune_state()
+    _require_session(req.session_id)
+    job = _start_job("fetch-labels", req.session_id, lambda j: _fetch_labels_runner(j, req))
+    return {"job_id": job["id"], "session_id": req.session_id, "kind": job["kind"]}
+
+
+@router.post("/process-batches")
+async def ginee_beta_process_batches(req: ProcessBatchesRequest) -> dict:
+    _prune_state()
+    _require_session(req.session_id)
+    job = _start_job("process-batches", req.session_id, lambda j: _process_batches_runner(j, req))
+    return {"job_id": job["id"], "session_id": req.session_id, "kind": job["kind"]}
+
+
+@router.get("/jobs/{job_id}")
+async def ginee_beta_job(job_id: str) -> dict:
+    _prune_state()
+    job = _JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job tidak ditemukan atau sudah kedaluwarsa. Jalankan ulang prosesnya.")
+    return {
+        "id": job["id"],
+        "kind": job["kind"],
+        "session_id": job["session_id"],
+        "status": job["status"],
+        "progress": job["progress"],
+        "stage": job["stage"],
+        "logs": job["logs"][-200:],
+        "result": job["result"],
+        "error": job["error"],
+    }
+
+
+@router.get("/batches/{session_id}/zip")
+async def ginee_beta_download_zip(session_id: str):
+    session = _require_session(session_id)
+    out_dir = session.get("output_dir") or ""
+    zip_path = os.path.join(out_dir, "Semua_Batch_Resi.zip") if out_dir else ""
+    if not zip_path or not os.path.isfile(zip_path):
+        raise HTTPException(404, "ZIP belum tersedia. Jalankan 'Proses Batch' dulu.")
+    total = len(session.get("batches") or [])
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=f"Ginee_Resi_{total}_Batch.zip",
+    )
+
+
+@router.get("/batches/{session_id}/{batch_index}")
+async def ginee_beta_download_batch(session_id: str, batch_index: int, inline: int = 0):
+    session = _require_session(session_id)
+    out_dir = session.get("output_dir") or ""
+    batch = next(
+        (b for b in (session.get("batches") or []) if int(b.get("index", -1)) == int(batch_index)),
+        None,
+    )
+    if not batch or not out_dir:
+        raise HTTPException(404, "Batch tidak ditemukan. Jalankan 'Proses Batch' dulu.")
+    path = os.path.join(out_dir, str(batch.get("filename") or ""))
+    if not os.path.isfile(path):
+        raise HTTPException(404, "File batch sudah dibersihkan. Jalankan ulang 'Proses Batch'.")
+    if int(inline or 0):
+        return FileResponse(
+            path,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{batch["filename"]}"'},
+        )
+    return FileResponse(path, media_type="application/pdf", filename=str(batch["filename"]))
+

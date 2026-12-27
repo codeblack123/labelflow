@@ -34,6 +34,8 @@ import RunningTextBar from './components/RunningTextBar';
 import { saveSabotageFiles, getSabotageFiles, clearSabotageVault } from './utils/idbSabotage';
 import ProductivityTimer from './components/ProductivityTimer';
 import BulkUploadQueue from './components/BulkUploadQueue';
+// [GINEE-BETA] Fitur opsional "Ginee API Sync (Beta)". Hapus baris ini untuk mencabut fitur.
+import GineeApiSyncBeta from './features/ginee-api-beta';
 import { ensureWarehouseAndBackendReady } from './utils/warehouseGuard';
 import { PickerSelectorModal } from './components/PickerSelectorModal';
 import {
@@ -181,12 +183,12 @@ const App: React.FC = () => {
         pickerWorkDateRef.current = pickerWorkDate;
     }, [pickerWorkDate]);
     // Menu state with persistence
-    const [activeMenu, setActiveMenu] = useState<'upload' | 'upload2' | 'history' | 'dashboard' | 'bulkUpload' | 'bulkUploadPro' | 'bulkUploadTest' | 'bulkUploadTes' | 'bulkUploadTestMsku' | 'admin' | 'toolkit' | 'profil' | 'settings' | 'uploadFlex' | 'uploadTest' | 'uploadTestMsku' | 'bulkUploadQueue'>(() => {
+    const [activeMenu, setActiveMenu] = useState<'upload' | 'upload2' | 'history' | 'dashboard' | 'bulkUpload' | 'bulkUploadPro' | 'bulkUploadTest' | 'bulkUploadTes' | 'bulkUploadTestMsku' | 'admin' | 'toolkit' | 'profil' | 'settings' | 'uploadFlex' | 'uploadTest' | 'uploadTestMsku' | 'bulkUploadQueue' | 'gineeApiBeta'>(() => {
         // Check URL first
         if (typeof window !== 'undefined') {
             const params = new URLSearchParams(window.location.search);
             const menuParam = params.get('menu');
-            if (menuParam && ['upload', 'upload2', 'history', 'dashboard', 'bulkUpload', 'bulkUploadPro', 'admin', 'toolkit', 'profil', 'settings', 'uploadFlex', 'uploadTest', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadQueue'].includes(menuParam)) {
+            if (menuParam && ['upload', 'upload2', 'history', 'dashboard', 'bulkUpload', 'bulkUploadPro', 'admin', 'toolkit', 'profil', 'settings', 'uploadFlex', 'uploadTest', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadQueue', 'gineeApiBeta'].includes(menuParam)) {
                 return menuParam as any;
             }
 
@@ -216,13 +218,20 @@ const App: React.FC = () => {
     // Global Menu Settings
     const DEFAULT_MENUS = [
         'dashboard', 'upload', 'upload2', 'uploadTest', 'history',
-        'bulkUpload', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadPro', 'uploadFlex', 'bulkUploadQueue', 'toolkit', 'admin', 'profil', 'settings'
+        'bulkUpload', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadPro', 'uploadFlex', 'bulkUploadQueue', 'gineeApiBeta', 'toolkit', 'admin', 'profil', 'settings'
     ];
     const [menuOrder, setMenuOrder] = useState<string[]>(() => {
         if (typeof window !== 'undefined') {
             try {
                 const cached = localStorage.getItem('app_menu_order');
-                if (cached) return JSON.parse(cached);
+                if (cached) {
+                    const parsed = JSON.parse(cached);
+                    if (Array.isArray(parsed)) {
+                        // Menu baru (mis. gineeApiBeta) otomatis ditambahkan ke urutan lama
+                        const missing = DEFAULT_MENUS.filter((id: string) => !parsed.includes(id));
+                        return missing.length > 0 ? [...parsed, ...missing] : parsed;
+                    }
+                }
             } catch (e) {
                 console.error("Failed to parse cached menu order", e);
             }
@@ -5415,7 +5424,7 @@ const App: React.FC = () => {
                 isActive={isProductivityTimerActive && (activeMenu === 'uploadTest' || activeMenu === 'bulkUploadTest' || activeMenu === 'bulkUploadTestMsku')}
             />
 
-            <main className={`mx-auto px-4 py-4 md:py-8 transition-all duration-300 ${['admin', 'toolkit', 'dashboard', 'upload', 'upload2', 'uploadTest', 'uploadTestMsku', 'uploadFlex', 'history', 'bulkUpload', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadTestMsku', 'bulkUploadPro', 'bulkUploadQueue'].includes(activeMenu) ? 'max-w-7xl' : 'max-w-3xl'
+            <main className={`mx-auto px-4 py-4 md:py-8 transition-all duration-300 ${['admin', 'toolkit', 'dashboard', 'upload', 'upload2', 'uploadTest', 'uploadTestMsku', 'uploadFlex', 'history', 'bulkUpload', 'bulkUploadTest', 'bulkUploadTes', 'bulkUploadTestMsku', 'bulkUploadPro', 'bulkUploadQueue', 'gineeApiBeta'].includes(activeMenu) ? 'max-w-7xl' : 'max-w-3xl'
                 }`}>
                 {activeMenu === 'dashboard' ? (
                     <Dashboard user={user} onSwitchView={(v) => setViewState(v)} />
@@ -9214,6 +9223,12 @@ const App: React.FC = () => {
                         activeWarehouseId={activeWarehouseId}
                         user={user}
                     />
+                ) : activeMenu === 'gineeApiBeta' ? (
+                    /* [GINEE-BETA] halaman fitur opsional */
+                    <GineeApiSyncBeta
+                        showToast={showToast}
+                        activeWarehouseId={activeWarehouseId}
+                    />
                 ) : (
                     <div className="text-center py-20 text-gray-500">
                         Menu belum tersedia
@@ -9353,6 +9368,7 @@ const MENU_DEFINITIONS: Record<string, { label: string; icon?: any }> = {
     bulkUploadPro: { label: 'Massal Pro' },
     uploadFlex: { label: 'Upload Flex' },
     bulkUploadQueue: { label: 'Queue Batch' },
+    gineeApiBeta: { label: 'Ginee API Sync (Beta)' },
     toolkit: { label: 'Toolkit' },
     admin: { label: 'Admin' }
 };

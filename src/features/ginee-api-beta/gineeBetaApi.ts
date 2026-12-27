@@ -1,0 +1,106 @@
+/**
+ * Klien HTTP untuk backend fitur "Ginee API Sync (Beta)".
+ * Semua request diarahkan ke backend Python lokal (API_CONFIG.BASE_URL)
+ * dengan prefix /api/ginee-v3.
+ */
+
+import { API_CONFIG } from '../../constants';
+import type {
+    DiagnoseResult,
+    FetchLabelsResult,
+    GineeStatus,
+    Job,
+    ProcessBatchesResult,
+    SyncOrdersPayload,
+    SyncOrdersResult,
+} from './types';
+
+export const gineeBetaBaseUrl = (): string => `${API_CONFIG.BASE_URL}/api/ginee-v3`;
+
+/** Path relatif dari backend (mis. /api/ginee-v3/batches/...) menjadi URL absolut. */
+export const absBetaUrl = (path: string): string =>
+    /^https?:\/\//i.test(path) ? path : `${API_CONFIG.BASE_URL}${path}`;
+
+async function parseError(resp: Response): Promise<string> {
+    try {
+        const data = await resp.json();
+        if (data && typeof data.detail === 'string') return data.detail;
+        if (data && data.detail) return JSON.stringify(data.detail);
+    } catch {
+        /* body bukan JSON */
+    }
+    return `HTTP ${resp.status} dari ${resp.url}`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    let resp: Response;
+    try {
+        resp = await fetch(`${gineeBetaBaseUrl()}${path}`, {
+            ...init,
+            headers: {
+                'Content-Type': 'application/json',
+                ...(init?.headers || {}),
+            },
+        });
+    } catch (err: any) {
+        throw new Error(
+            `Tidak bisa menghubungi backend (${API_CONFIG.BASE_URL}). ` +
+            `Pastikan server Python sudah berjalan. Detail: ${err?.message || err}`
+        );
+    }
+    if (!resp.ok) {
+        throw new Error(await parseError(resp));
+    }
+    return (await resp.json()) as T;
+}
+
+const post = <T>(path: string, body: unknown): Promise<T> =>
+    request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
+export const gineeBetaApi = {
+    status: () => request<GineeStatus>('/status'),
+    diagnose: (body: { date_from?: string; date_to?: string; status?: string; probe?: boolean }) =>
+        post<DiagnoseResult>('/diagnose', body),
+    syncOrders: (body: SyncOrdersPayload) => post<{ job_id: string }>('/sync-orders', body),
+    fetchLabels: (body: {
+        session_id: string;
+        order_ids: string[];
+        mode?: string;
+        chunk_size?: number;
+    }) => post<{ job_id: string }>('/fetch-labels', body),
+    processBatches: (body: {
+        session_id: string;
+        order_ids: string[];
+        batch_size: number;
+        mode?: string;
+    }) => post<{ job_id: string }>('/process-batches', body),
+    job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
+    batchUrl: (sessionId: string, batchIndex: number, inline = false) =>
+        `${gineeBetaBaseUrl()}/batches/${encodeURIComponent(sessionId)}/${batchIndex}${inline ? '?inline=1' : ''}`,
+    zipUrl: (sessionId: string) =>
+        `${gineeBetaBaseUrl()}/batches/${encodeURIComponent(sessionId)}/zip`,
+};
+
+export interface WaitJobOptions {
+    intervalMs?: number;
+    timeoutMs?: number;
+    onUpdate?: (job: Job) => void;
+    isCancelled?: () => boolean;
+}
+
+/** Polling GET /jobs/{id} sampai selesai / error / timeout. */
+export async function waitForJob(jobId: string, opts: WaitJobOptions = {}): Promise<Job> {
+    const interval = opts.intervalMs ?? 700;
+    const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60 * 1000);
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+        const job = await gineeBetaApi.job(jobId);
+        opts.onUpdate?.(job);
+        if (job.status === 'done' || job.status === 'error') return job;
+        if (opts.isCancelled?.()) return job;
+        if (Date.now() > deadline) throw new Error(`Proses ${jobId} melewati batas waktu.`);
+        await new Promise((resolve) => setTimeout(resolve, interval));
+    }
+}
+
+export type { SyncOrdersResult, FetchLabelsResult, ProcessBatchesResult };

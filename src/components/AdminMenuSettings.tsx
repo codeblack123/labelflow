@@ -17,6 +17,7 @@ const ALL_MENUS = [
     { id: 'bulkUploadPro', label: 'Massal Pro' },
     { id: 'uploadFlex', label: 'Upload Flex' },
     { id: 'bulkUploadQueue', label: 'Queue Batch' },
+    { id: 'gineeApiBeta', label: 'Ginee API Sync (Beta)' },
     { id: 'toolkit', label: 'Toolkit' },
     { id: 'admin', label: 'Admin' },
     { id: 'profil', label: 'Profil' }

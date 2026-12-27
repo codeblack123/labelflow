@@ -11831,6 +11831,20 @@ async def get_table_columns(request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# ---------------------------------------------------------------------------
+# Fitur tambahan TERISOLASI: "Ginee API Sync (Beta)".
+# Menghapus folder `routes/` akan membuat blok ini otomatis dilewati (try/except),
+# jadi aplikasi tetap berjalan normal tanpa fitur tersebut.
+# ---------------------------------------------------------------------------
+try:  # pragma: no cover
+    from routes.ginee_api_beta import router as ginee_api_beta_router
+
+    app.include_router(ginee_api_beta_router)
+    print("[GINEE BETA] Router /api/ginee-v3 aktif (fitur opsional).")
+except Exception as _ginee_beta_exc:  # pragma: no cover
+    print(f"[GINEE BETA] Fitur opsional dilewati: {_ginee_beta_exc}")
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8001)
