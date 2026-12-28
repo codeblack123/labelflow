@@ -165,6 +165,11 @@ async def main() -> int:
         assert batch_result, "auto_labels harus menghasilkan batch PDF"
         assert batch_result["total_pages"] == 3, "3 nomor = 3 halaman label"
         assert not result["label_error"], f"label_error: {result['label_error']}"
+        assert result["label_result"].get("failed_count") == 0, \
+            "mode simulasi tidak boleh ada order yang ditolak Ginee"
+        assert "missing_label_hint" in batch_result, "batch_result harus memuat missing_label_hint"
+        assert all("reason" in row for row in batch_result["missing_label_orders"]), \
+            "setiap baris missing_label_orders harus punya field reason"
 
         zip_resp = await client.get(batch_result["zip_url"])
         zip_resp.raise_for_status()

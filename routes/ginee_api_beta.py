@@ -64,7 +64,7 @@ import uuid
 import zipfile
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import fitz  # PyMuPDF
 import httpx
@@ -2313,19 +2313,66 @@ def _session_chunks(session: dict) -> List[dict]:
     return list(chunks.values()) if isinstance(chunks, dict) else list(chunks)
 
 
+def _label_error_hint(reasons: Iterable[str]) -> str:
+    """Saran perbaikan bila Ginee menolak cetak label (dibaca dari pesan Ginee).
+
+    Dipakai supaya UI bisa menjelaskan SEBAB-nya, bukan hanya daftar nomor yang
+    tidak mendapat halaman label.
+    """
+    text = " ".join(str(r or "") for r in reasons).lower()
+    if "custom template" in text:
+        return (
+            "Template cetak di dashboard Ginee masih 'Custom Template' untuk pesanan "
+            "tersebut. Cetak lewat API hanya mendukung template channel: buka Ginee > "
+            "Pengaturan > Template Cetak, pilih template channel (bukan custom) untuk "
+            "shop terkait, lalu ulangi 'Ambil Label AWB'."
+        )
+    if "does not support" in text and "template" in text:
+        return (
+            "Ginee menolak cetak label karena template cetak shop tersebut tidak didukung "
+            "API. Ganti ke template channel di Ginee > Pengaturan > Template Cetak."
+        )
+    return ""
+
+
+def _short_label_reason(detail: str) -> str:
+    """Ringkas pesan error Ginee per order supaya enak dibaca di panel UI."""
+    text = str(detail or "").strip()
+    if " -> " in text:
+        text = text.split(" -> ", 1)[1]
+    parts = [p.strip() for p in text.split(" | ") if p.strip()]
+    chosen = ""
+    for part in parts:
+        low = part.lower()
+        if "parameter_error" in low or "custom template" in low:
+            chosen = part
+            break
+    if not chosen:
+        chosen = parts[0] if parts else text
+    # Buang awalan "printFastAWB: HTTP 200: "
+    chosen = re.sub(r"^[A-Za-z_]+:\s*HTTP\s+\d+:\s*", "", chosen).strip()
+    if chosen.startswith("{"):
+        chosen = "Ginee menolak cetak label (BUSINESS_ERROR tanpa pesan)"
+    return chosen[:200]
+
+
 async def _request_labels_doc(
     cfg: dict,
     order_ids: List[str],
     job: Optional[dict] = None,
-) -> Tuple[List[str], str]:
+) -> Tuple[List[str], str, List[str], Dict[str, str]]:
     """PrintOrder resmi (POST /openapi/order/v1/print) — satu orderId per request.
 
     Response sukses memuat `data.pdfUrl` (presigned URL OSS Ginee). Order yang
     gagal dilewati supaya order lain tetap dapat label; error pertama dipakai
     sebagai pesan bila tidak ada satu pun URL yang didapat.
+
+    Return: (pdf_urls, sumber, order_ids_yang_dapat_label, {order_id: alasan_gagal})
     """
     path = cfg["print_awb_path"]
     urls: List[str] = []
+    labeled: List[str] = []
+    failed: Dict[str, str] = {}
     first_error = ""
     for order_id in order_ids:
         payload = build_print_order_payload(cfg, order_id)
@@ -2336,12 +2383,14 @@ async def _request_labels_doc(
             if job is not None:
                 _job_log(job, f"  {message}", "warn")
             first_error = first_error or message
+            failed[order_id] = message
             continue
         if not looks_like_success(status_code, parsed):
             message = f"printOrder {order_id}: {describe_error(status_code, parsed, raw_text)}"
             if job is not None:
                 _job_log(job, f"  {message}", "warn")
             first_error = first_error or message
+            failed[order_id] = message
             continue
         found = collect_pdf_urls(parsed)
         if not found:
@@ -2349,8 +2398,10 @@ async def _request_labels_doc(
             if job is not None:
                 _job_log(job, f"  {message}", "warn")
             first_error = first_error or message
+            failed[order_id] = message
             continue
         urls.extend(u for u in found if u not in urls)
+        labeled.append(order_id)
         await asyncio.sleep(0.02)
 
     if not urls:
@@ -2358,14 +2409,14 @@ async def _request_labels_doc(
             502,
             f"Gagal ambil label AWB. {first_error or 'tidak ada PDF yang dihasilkan Ginee'}",
         )
-    return urls, "printOrder"
+    return urls, "printOrder", labeled, failed
 
 
 async def _request_labels_oms(
     cfg: dict,
     order_ids: List[str],
     job: Optional[dict] = None,
-) -> Tuple[List[str], str]:
+) -> Tuple[List[str], str, List[str], Dict[str, str]]:
     """Cetak label gaya OMS V3: PrintFastAWB V3 dulu, fallback PrintAWB V3.
 
     Keduanya hanya menerima SATU `orderId` per request:
@@ -2378,6 +2429,8 @@ async def _request_labels_oms(
     dilewati supaya order lain tetap dapat label.
     """
     urls: List[str] = []
+    labeled: List[str] = []
+    failed: Dict[str, str] = {}
     first_error = ""
     source = "printAWB(oms_v3)"
     for order_id in order_ids:
@@ -2410,34 +2463,34 @@ async def _request_labels_oms(
             errors.append(f"{label}: response sukses tapi tanpa pdfUrl")
         if got:
             urls.extend(u for u in got if u not in urls)
+            labeled.append(order_id)
         else:
             detail = f"{order_id} -> " + " | ".join(errors or ["tidak ada PDF"])
             first_error = first_error or detail
+            failed[order_id] = detail
             if job is not None:
                 _job_log(job, f"  {detail}", "warn")
         await asyncio.sleep(0.25)   # QPS PrintAWB = 5
 
     if not urls:
-        hint = ""
-        if "custom template" in (first_error or "").lower():
-            hint = (
-                " Template cetak di dashboard Ginee masih 'Custom Template'. Cetak lewat API "
-                "hanya mendukung template channel: buka Ginee -> Pengaturan -> Template Cetak, "
-                "pilih template channel (bukan custom) untuk shop terkait, lalu ulangi."
-            )
+        hint = _label_error_hint([first_error])
         raise HTTPException(
             502,
-            f"Gagal ambil label AWB. {first_error or 'tidak ada PDF yang dihasilkan Ginee'}{hint}",
+            f"Gagal ambil label AWB. {first_error or 'tidak ada PDF yang dihasilkan Ginee'}"
+            + (f" {hint}" if hint else ""),
         )
-    return urls, source
+    return urls, source, labeled, failed
 
 
 async def _request_labels(
     cfg: dict,
     order_ids: List[str],
     job: Optional[dict] = None,
-) -> Tuple[List[str], str]:
-    """Minta Ginee mencetak label untuk `order_ids`. Return (pdf_urls, sumber)."""
+) -> Tuple[List[str], str, List[str], Dict[str, str]]:
+    """Minta Ginee mencetak label untuk `order_ids`.
+
+    Return: (pdf_urls, sumber, order_ids_yang_dapat_label, {order_id: alasan_gagal})
+    """
     style = (cfg.get("api_style") or "oms_v3").strip().lower()
     if style == "oms_v3":
         return await _request_labels_oms(cfg, order_ids, job)
@@ -2458,7 +2511,9 @@ async def _request_labels(
         if looks_like_success(status_code, parsed):
             urls = collect_pdf_urls(parsed)
             if urls:
-                return urls, label
+                # Cetak massal: URL tidak bisa dipetakan per order di sini, jadi
+                # semua order dianggap dapat label (dicocokkan nanti per halaman).
+                return urls, label, list(order_ids), {}
             last_error = f"{label}: response sukses tapi tidak berisi URL PDF"
             continue
         last_error = f"{label}: {describe_error(status_code, parsed, raw_text)}"
@@ -2486,14 +2541,19 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
     chunk_store: Dict[str, dict] = dict(session.get("label_chunks") or {})
     details: List[dict] = []
     total_urls = 0
+    failed_all: Dict[str, str] = {}
 
     if mode == "mock":
         for idx, ids in enumerate(chunks):
             key = f"{ids[0]}:{len(ids)}"
             chunk_store[key] = {
                 "index": idx + 1, "order_ids": ids, "pdf_urls": [], "mock": True, "source": "mock",
+                "labeled_ids": list(ids), "failed": {},
             }
-            details.append({"index": idx + 1, "count": len(ids), "pdf_urls": 0, "source": "mock"})
+            details.append({
+                "index": idx + 1, "count": len(ids), "pdf_urls": 0, "labeled": len(ids),
+                "failed": 0, "source": "mock",
+            })
             _job_progress(job, 5 + ((idx + 1) / len(chunks)) * 90, f"Simulasi label {idx + 1}/{len(chunks)}")
             await asyncio.sleep(0)
         _job_log(job, f"Mode SIMULASI: {len(chunks)} chunk label siap diproses.", "ok")
@@ -2504,29 +2564,42 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
         for idx, ids in enumerate(chunks):
             _job_progress(job, 5 + (idx / len(chunks)) * 90, f"Mencetak label {idx + 1}/{len(chunks)}")
             _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: minta label {len(ids)} order ...")
-            urls, source = await _request_labels(cfg, ids, job)
+            urls, source, labeled, failed = await _request_labels(cfg, ids, job)
             key = f"{ids[0]}:{len(ids)}"
             chunk_store[key] = {
                 "index": idx + 1, "order_ids": ids, "pdf_urls": urls, "mock": False, "source": source,
+                "labeled_ids": labeled, "failed": failed,
             }
             total_urls += len(urls)
-            details.append({"index": idx + 1, "count": len(ids), "pdf_urls": len(urls), "source": source})
+            failed_all.update(failed)
+            details.append({
+                "index": idx + 1, "count": len(ids), "pdf_urls": len(urls),
+                "labeled": len(labeled), "failed": len(failed), "source": source,
+            })
             _job_log(job, f"  → {len(urls)} URL PDF diterima dari {source}.", "ok")
+            if failed:
+                first = next(iter(failed.values()))
+                _job_log(job, f"  {len(failed)} order ditolak Ginee saat cetak label, mis. {first[:200]}", "warn")
             await asyncio.sleep(0.05)
 
     session["label_chunks"] = chunk_store
     if mode == "live":
         # Label yang sudah diminta dari Ginee -> tandai PRINTED di index lokal.
+        # Hanya order yang BENAR-BENAR dapat label (bukan seluruh chunk).
         printed_ids = [
             str(oid)
             for chunk in chunk_store.values() if chunk.get("pdf_urls")
-            for oid in (chunk.get("order_ids") or [])
+            for oid in (chunk.get("labeled_ids") or [])
         ]
         if printed_ids:
             try:
                 _index_get().mark_printed(printed_ids)
             except Exception as exc:  # pragma: no cover - index hanya cache
                 print(f"[GINEE BETA] Index lokal gagal ditandai PRINTED: {exc}")
+
+    hint = _label_error_hint(failed_all.values()) if failed_all else ""
+    if hint:
+        _job_log(job, hint, "warn")
     await _state_mark(job, req.session_id, "labeled")
     return {
         "session_id": req.session_id,
@@ -2535,6 +2608,12 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
         "chunk_size": chunk_size,
         "orders_covered": len(order_ids),
         "total_pdf_urls": total_urls,
+        "failed_count": len(failed_all),
+        "failed_orders": [
+            {"orderId": oid, "reason": _short_label_reason(reason)}
+            for oid, reason in list(failed_all.items())[:200]
+        ],
+        "hint": hint,
         "details": details,
     }
 
@@ -2574,6 +2653,11 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
     pages_by_order: Dict[str, List[bytes]] = {}
     unmatched_pages = 0
     warnings: List[str] = []
+    # Alasan per order saat Ginee menolak cetak label (dari langkah "Ambil Label AWB").
+    reason_by_order: Dict[str, str] = {}
+    for chunk in chunks:
+        for oid, reason in (chunk.get("failed") or {}).items():
+            reason_by_order.setdefault(str(oid), str(reason))
 
     for idx, chunk in enumerate(chunks):
         chunk_orders = [
@@ -2635,6 +2719,9 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
 
     if missing:
         _job_log(job, f"{len(missing):,} pesanan tanpa halaman label — dilewati.", "warn")
+    missing_hint = _label_error_hint(reason_by_order.get(o["orderId"], "") for o in missing)
+    if missing_hint:
+        _job_log(job, missing_hint, "warn")
     total_pages = sum(int(b["pages"]) for b in batches)
     _job_log(job, f"{len(batches)} file batch dibuat ({total_pages:,} halaman).", "ok")
 
@@ -2654,9 +2741,11 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
                 "orderSn": o.get("orderSn") or "",
                 "trackingNumber": o.get("trackingNumber") or "",
                 "skus": o.get("skus") or "",
+                "reason": _short_label_reason(reason_by_order.get(o["orderId"], "")),
             }
             for o in missing[:200]
         ],
+        "missing_label_hint": missing_hint,
         "unmatched_pages": unmatched_pages,
         "warnings": warnings[:50],
         "batches": batches,

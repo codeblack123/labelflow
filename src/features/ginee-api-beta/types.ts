@@ -116,7 +116,19 @@ export interface FetchLabelsResult {
     chunk_size: number;
     orders_covered: number;
     total_pdf_urls: number;
-    details: Array<{ index: number; count: number; pdf_urls: number; source: string }>;
+    /** Jumlah order yang ditolak Ginee saat cetak label (mis. template custom). */
+    failed_count?: number;
+    failed_orders?: Array<{ orderId: string; reason: string }>;
+    /** Saran perbaikan dari backend (kosong bila tidak ada). */
+    hint?: string;
+    details: Array<{
+        index: number;
+        count: number;
+        pdf_urls: number;
+        labeled?: number;
+        failed?: number;
+        source: string;
+    }>;
 }
 
 export interface BatchFile {
@@ -142,7 +154,9 @@ export interface ProcessBatchesResult {
     total_batches: number;
     total_pages: number;
     missing_label_count: number;
-    missing_label_orders: Array<{ orderSn: string; trackingNumber: string; skus: string }>;
+    missing_label_orders: Array<{ orderSn: string; trackingNumber: string; skus: string; reason?: string }>;
+    /** Saran perbaikan dari backend bila Ginee menolak cetak label (mis. template custom). */
+    missing_label_hint?: string;
     unmatched_pages: number;
     warnings: string[];
     batches: BatchFile[];

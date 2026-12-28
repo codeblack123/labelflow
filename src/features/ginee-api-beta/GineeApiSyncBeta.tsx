@@ -345,11 +345,18 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
         );
         const result = finished?.result;
         if (finished?.status === 'done' && result) {
+            const failedCount = result.failed_count || 0;
             setLabelNote(
                 `${fmt(result.chunks)} chunk label siap untuk ${fmt(result.orders_covered)} pesanan ` +
-                `(${fmt(result.total_pdf_urls)} URL PDF).`,
+                `(${fmt(result.total_pdf_urls)} URL PDF).` +
+                (failedCount ? ` ${fmt(failedCount)} pesanan ditolak Ginee saat cetak label.` : '') +
+                (result.hint ? ` ${result.hint}` : ''),
             );
-            notify('Label AWB berhasil disiapkan.');
+            if (failedCount) {
+                notify(`${fmt(failedCount)} pesanan ditolak Ginee saat cetak label — lihat catatan di bawah.`);
+            } else {
+                notify('Label AWB berhasil disiapkan.');
+            }
         }
     }, [sessionId, selectedIds, effectiveMode, chunkSize, runJob, notify]);
 
@@ -1082,12 +1089,24 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             </div>
                             <ul className="list-disc pl-5 space-y-0.5 max-h-32 overflow-y-auto">
                                 {batchResult.missing_label_orders.slice(0, 50).map((m, i) => (
-                                    <li key={i} className="font-mono">
-                                        {m.orderSn || '-'} / {m.trackingNumber || '-'}
-                                        {m.skus ? ` • ${m.skus}` : ''}
+                                    <li key={i}>
+                                        <span className="font-mono">
+                                            {m.orderSn || '-'} / {m.trackingNumber || '-'}
+                                            {m.skus ? ` • ${m.skus}` : ''}
+                                        </span>
+                                        {m.reason && (
+                                            <span className="block pl-0.5 text-rose-700">
+                                                ↳ {m.reason}
+                                            </span>
+                                        )}
                                     </li>
                                 ))}
                             </ul>
+                            {batchResult.missing_label_hint && (
+                                <div className="mt-2 rounded border border-rose-300 bg-white/70 px-2 py-1.5 text-rose-900">
+                                    {batchResult.missing_label_hint}
+                                </div>
+                            )}
                             {batchResult.unmatched_pages > 0 && (
                                 <div className="mt-1">
                                     {fmt(batchResult.unmatched_pages)} halaman PDF tidak bisa dicocokkan ke pesanan.

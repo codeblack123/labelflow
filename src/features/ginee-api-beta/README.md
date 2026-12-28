@@ -27,7 +27,9 @@ Menu: **Ginee API Sync (Beta)** (`?menu=gineeApiBeta`).
 8. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
 
 Urutan resi di dalam batch mengikuti **Zona/Nomor Rak** (natural sort), lalu ID Internal, lalu Order SN.
-Batch kosong (pesanan tanpa halaman label) dilaporkan di panel “tidak mendapat halaman label”.
+Batch kosong (pesanan tanpa halaman label) dilaporkan di panel “tidak mendapat halaman label” —
+lengkap dengan **alasan dari Ginee** per nomor (mis. template cetak shop masih *Custom Template*)
+dan saran perbaikan (`missing_label_hint`).
 
 ## 2. Konfigurasi `.env` (backend)
 
@@ -184,6 +186,16 @@ mencocokkan lokal**:
   Bila pencetakan gagal (mis. template cetak shop masih *Custom Template*), job tetap **selesai**,
   errornya ditaruh di `label_error` + panel kuning di UI, dan daftar pesanan yang ketemu tetap
   bisa dipakai untuk "Proses & Buat Batch" atau diulang setelah template shop diperbaiki.
+* **Alasan per pesanan ikut ditampilkan** (ditambahkan 27-12-2026): `fetch-labels` mencatat order
+  yang ditolak Ginee ke chunk sesi (`failed` → `{orderId: alasan}`, plus `labeled_ids` untuk yang
+  benar dapat PDF) dan mengembalikan `failed_count`, `failed_orders[]`, `hint`.
+  `process-batches` meneruskannya sebagai `missing_label_orders[].reason` (ringkas, mis.
+  `PARAMETER_ERROR:Printing does not support custom templates…`) + `missing_label_hint`, sehingga
+  panel "tidak mendapat halaman label" menjelaskan **sebabnya**, bukan hanya daftar nomor.
+  Efek samping perbaikan: penanda `labelPrintStatus = PRINTED` di index lokal kini hanya untuk
+  order yang benar-benar dapat PDF (sebelumnya seluruh isi chunk ikut ditandai).
+  Kasus 27-12-2026: 5 order Shopee "SPX Hemat" (`SPXID…`) gagal karena template custom shop
+  Shopee-nya, bukan karena SKU banyak / label lebih dari 1 halaman.
 * Mode `mock` membuat satu pesanan dummy per nomor (semua dianggap ketemu) supaya alurnya bisa
   diuji tanpa kredensial — lihat tahap `[11]`–`[13]` di `routes/_selftest_ginee_beta.py`.
 
