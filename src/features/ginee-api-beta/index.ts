@@ -6,8 +6,12 @@
  *   import GineeApiSyncBeta from './features/ginee-api-beta';
  */
 
-export { GineeApiSyncBeta as default, GineeApiSyncBeta } from './GineeApiSyncBeta';
+// Default = halaman yang sudah dibungkus gerbang PIN (PIN sama dengan menu Admin).
+export { GineeApiSyncBetaGated as default, GineeApiSyncBetaGated } from './GineeApiSyncBetaGated';
+export { GineeApiSyncBeta } from './GineeApiSyncBeta';
 export type { GineeApiSyncBetaProps } from './GineeApiSyncBeta';
+export { GineeBetaPinGate } from './GineeBetaPinGate';
+export type { GineeBetaPinGateProps } from './GineeBetaPinGate';
 
 export { gineeBetaApi, gineeBetaBaseUrl, absBetaUrl, waitForJob } from './gineeBetaApi';
 export type { WaitJobOptions } from './gineeBetaApi';

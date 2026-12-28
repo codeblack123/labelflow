@@ -11,6 +11,13 @@ Menu: **Ginee API Sync (Beta)** (`?menu=gineeApiBeta`).
 
 ## 1. Alur pakai (UI)
 
+**Gerbang PIN.** Halaman ini terkunci PIN — sama seperti menu **Admin**: PIN dicocokkan ke tabel
+Supabase `app_pins` (role `admin`), bila gagal → fallback `POST /admin/verify-pin` di backend
+(nilai PIN-nya tidak ditulis di frontend). Sesi login disimpan di `sessionStorage`
+(`ginee_beta_auth`, `ginee_beta_login_time`) dan berlaku **6 jam**; tombol **Kunci halaman** ada di
+kanan atas. Selama terkunci, halaman Ginee tidak dirender sehingga tidak ada panggilan API Ginee.
+Implementasi: `GineeBetaPinGate.tsx` + `GineeApiSyncBetaGated.tsx` (default export `index.ts`).
+
 1. **Status koneksi** — `GET /api/ginee-v3/status` (kredensial terpasang / belum, mode signature, base URL).
 2. **Filter** — status pesanan (default `READY_TO_SHIP`), tanggal dari/sampai, ID gudang (opsional), maks. pesanan (live), jumlah pesanan (mock), resi per file batch, order per chunk label.
 3. **Sumber data** — `Ginee Live` (butuh kredensial) atau `Simulasi (Mock)` (tanpa kredensial, pipeline sama).
@@ -538,7 +545,9 @@ menu tersebut diabaikan karena `MENU_DEFINITIONS['gineeApiBeta']` tidak ada.
 
 | File | Peran |
 | --- | --- |
-| `index.ts` | Pintu masuk / re-export untuk `App.tsx` |
+| `index.ts` | Pintu masuk / re-export untuk `App.tsx` (default = versi ber-PIN) |
+| `GineeBetaPinGate.tsx` | Gerbang PIN halaman (PIN sama dengan menu Admin, sesi 6 jam) + tombol **Kunci halaman** |
+| `GineeApiSyncBetaGated.tsx` | Pembungkus `GineeBetaPinGate` + `GineeApiSyncBeta` (default export `index.ts`) |
 | `GineeApiSyncBeta.tsx` | Seluruh UI fitur (satu komponen + 4 subkomponen lokal: `InfoChip`, `Field`, `BatchCard`, `LookupTable`) |
 | `gineeBetaApi.ts` | Klien HTTP + `waitForJob` + `absBetaUrl` |
 | `types.ts` | Tipe payload backend |
