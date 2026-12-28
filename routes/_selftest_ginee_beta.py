@@ -16,6 +16,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Self-test tidak boleh memanggil Ginee: matikan worker index pesanan dan
+# arahkan file index ke folder temp supaya tidak menyentuh data/ di project.
+os.environ["GINEE_INDEX_ENABLED"] = "0"
+os.environ["GINEE_INDEX_PATH"] = os.path.join(
+    os.environ.get("TEMP") or os.path.dirname(os.path.abspath(__file__)),
+    "ginee_index_selftest.sqlite",
+)
+
 import httpx  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 
@@ -169,6 +177,19 @@ async def main() -> int:
         job = await _wait_job(client, resp.json()["job_id"])
         assert job["status"] == "error", "daftar kosong harus ditolak"
         print(f"[13] lookup kosong -> ditolak: {str(job.get('error'))[:60]}")
+
+        # ------------------------------------------------------------------
+        # Index pesanan aktif (dimatikan di self-test; endpoint tetap diuji)
+        # ------------------------------------------------------------------
+        idx_status = (await client.get("/api/ginee-v3/index/status")).json()
+        print(f"[14] GET /index/status -> enabled={idx_status.get('enabled')}, "
+              f"total={idx_status.get('total')}, active={idx_status.get('active')}, "
+              f"by_status={idx_status.get('by_status')}")
+        assert idx_status.get("enabled") is False, "GINEE_INDEX_ENABLED=0 harus terbaca"
+
+        reset = await client.post("/api/ginee-v3/index/reset", json={})
+        reset.raise_for_status()
+        print(f"[15] POST /index/reset  -> {reset.json().get('message')}")
 
         print("\nSEMUA TAHAP SELF-TEST BERHASIL.")
     return 0

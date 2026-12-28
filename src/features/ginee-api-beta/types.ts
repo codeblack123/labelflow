@@ -189,6 +189,13 @@ export interface LookupOrdersResult extends SyncOrdersResult {
     status_used: string;
     /** True bila otomatis disisir ulang dengan Semua Status karena masih ada yang belum ketemu. */
     status_fallback: boolean;
+    /** live = disisir langsung; index = dari index lokal (diverifikasi live);
+     *  index+live = sebagian dari index lalu sisanya disisir; mock = simulasi. */
+    lookup_source?: string;
+    /** Umur data index (detik) saat lookup memakai index; null bila tidak dipakai. */
+    index_age_seconds?: number | null;
+    /** Jumlah nomor yang ketemu lewat index lokal. */
+    index_hits?: number;
     results: LookupRow[];
     not_found: string[];
     auto_labels: boolean;
@@ -206,7 +213,35 @@ export interface LookupOrdersPayload {
     date_to?: string;
     gudang_id?: string;
     max_orders?: number;
+    /** Cari kandidat di index lokal dulu (instan) lalu verifikasi live. Default true. */
+    use_index?: boolean;
     auto_labels?: boolean;
     batch_size?: number;
     chunk_size?: number;
+}
+
+/** Ringkasan index pesanan aktif (GET /index/status) untuk bar status UI. */
+export interface IndexStatus {
+    enabled: boolean;
+    worker_running: boolean;
+    total: number;
+    active: number;
+    missing: number;
+    by_status: Record<string, number>;
+    moved_by_status: Record<string, number>;
+    last_update: number | null;
+    last_run: number | null;
+    last_run_ago: number | null;
+    last_mode: string | null;
+    last_duration: number | null;
+    next_run_in: number | null;
+    runs: number;
+    error: string;
+    size_bytes?: number;
+    intervals?: {
+        fast_seconds: number;
+        full_seconds: number;
+        window_hours: number;
+        retention_days: number;
+    };
 }

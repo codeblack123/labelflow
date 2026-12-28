@@ -9,6 +9,7 @@ import type {
     DiagnoseResult,
     FetchLabelsResult,
     GineeStatus,
+    IndexStatus,
     Job,
     LookupOrdersPayload,
     LookupOrdersResult,
@@ -78,6 +79,8 @@ export const gineeBetaApi = {
         mode?: string;
     }) => post<{ job_id: string }>('/process-batches', body),
     job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
+    indexStatus: () => request<IndexStatus>('/index/status'),
+    indexRefresh: () => post<{ ok: boolean; queued?: boolean; message?: string }>('/index/refresh', {}),
     batchUrl: (sessionId: string, batchIndex: number, inline = false) =>
         `${gineeBetaBaseUrl()}/batches/${encodeURIComponent(sessionId)}/${batchIndex}${inline ? '?inline=1' : ''}`,
     zipUrl: (sessionId: string) =>

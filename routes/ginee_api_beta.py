@@ -37,6 +37,13 @@ Alur kerja (default GINEE_API_STYLE=oms_v3, sesuai daftar izin API akun):
   7. Riwayat sinkronisasi (opsional) ditulis ke Supabase VPS lewat
      GINEE_STATE_SUPABASE_URL / GINEE_STATE_SUPABASE_KEY (lihat
      `setup_ginee_sync_tables.sql`) dan bisa dibaca lewat GET /history.
+  8. Index pesanan aktif (lokal, data/ginee_index.sqlite — lihat ginee_index.py):
+     GET  /index/status  -> ringkasan isi index + status worker (bar UI).
+     POST /index/refresh -> minta worker menyegarkan index sekarang.
+     POST /index/reset   -> kosongkan index (cache, diisi ulang otomatis).
+     Worker latar menyegarkannya berkala (GINEE_INDEX_FAST_SECONDS /
+     GINEE_INDEX_FULL_SECONDS / GINEE_INDEX_ENABLED) sehingga lookup bisa
+     mulai dari index lalu verifikasi live — bukan menyisir Ginee dari nol.
 
 Menghapus fitur ini = hapus folder `routes/` dan `src/features/ginee-api-beta/`.
 main.py hanya memuat router ini di dalam blok try/except, jadi aplikasi tetap
@@ -56,6 +63,7 @@ import time
 import uuid
 import zipfile
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
 import fitz  # PyMuPDF
@@ -64,6 +72,12 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from .ginee_index import (
+    ACTIVE_STATUSES as INDEX_ACTIVE_STATUSES,
+    OrderIndex,
+    default_index_path,
+    extract_created_ms,
+)
 from .ginee_v3_client import (
     AUTH_MODES,
     build_list_order_payload,
@@ -1329,6 +1343,12 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
         order["orderId"] = oid
         unique_orders.append(order)
     _apply_mapping(unique_orders, sku_map)
+    if mode == "live":
+        # Pesanan hasil sinkronisasi ikut memperkaya index lookup.
+        _index_upsert_orders([
+            o for o in unique_orders
+            if str(o.get("status") or "").upper() in INDEX_ACTIVE_STATUSES
+        ])
 
     session_id = uuid.uuid4().hex[:12]
     _SESSIONS[session_id] = {
@@ -1370,6 +1390,346 @@ async def _sync_orders_runner(job: dict, req: "SyncOrdersRequest") -> dict:
         "sku_map_size": len(sku_map),
         "orders": unique_orders,
     }
+
+
+# ---------------------------------------------------------------------------
+# Index pesanan aktif (SQLite lokal) — sumber data lookup cepat
+#
+# GetOrders V3 tidak punya filter cari dan hanya bisa disisir urut waktu
+# (100/halaman, ±1 dtk/halaman), jadi lookup "menyisir lalu mencocokkan".
+# Index menyimpan pesanan aktif (READY_TO_SHIP / PAID / PENDING_PAYMENT)
+# jendela GINEE_INDEX_WINDOW_HOURS (default 30 jam) terakhir ke
+# data/ginee_index.sqlite (lihat ginee_index.py), diperbarui worker latar:
+#   * incremental tiap GINEE_INDEX_FAST_SECONDS (default 120 dtk) untuk
+#     READY_TO_SHIP + PENDING_PAYMENT sejak watermark - 10 menit -> 1-2 hal.
+#   * penuh tiap GINEE_INDEX_FULL_SECONDS (default 900 dtk) untuk
+#     READY_TO_SHIP + PAID -> pesanan yang tidak muncul lagi ditandai
+#     missing_since (mis. sudah pindah ke SHIPPING) sehingga daftar "siap
+#     kirim" menyusut sendiri. Detail (No. Resi/No. paket) lewat batch-get
+#     hanya untuk pesanan baru / yang belum punya No. Resi.
+# Lookup memakai index hanya untuk menemukan KANDIDAT; status & detail pesanan
+# tetap diverifikasi live ke Ginee (batch-get) — lihat `_lookup_orders_runner`.
+# Index bisa dimatikan: GINEE_INDEX_ENABLED=0 (lookup kembali menyisir penuh).
+# ---------------------------------------------------------------------------
+INDEX_FAST_STATUSES = ("READY_TO_SHIP", "PENDING_PAYMENT")
+# PENDING_PAYMENT ikut sisiran penuh (volumenya kecil, ±300/hari) supaya baris
+# yang sudah dibayar/dibatalkan keluar dari daftar aktif.
+INDEX_FULL_STATUSES = ("READY_TO_SHIP", "PAID", "PENDING_PAYMENT")
+
+_INDEX: Optional[OrderIndex] = None
+_INDEX_TASK: Optional[asyncio.Task] = None
+_INDEX_STATE: Dict[str, Any] = {
+    "last_run": None,
+    "last_mode": None,
+    "last_duration": None,
+    "last_result": None,
+    "last_error": "",
+    "next_run": None,
+    "wake": False,
+    "runs": 0,
+    "fail": 0,
+}
+
+
+def _index_env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(name) or default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _index_enabled() -> bool:
+    return (os.getenv("GINEE_INDEX_ENABLED") or "1").strip().lower() not in (
+        "0", "false", "no", "off",
+    )
+
+
+def _index_get() -> OrderIndex:
+    """Index lokal (dibuat malas pada pemakaian pertama)."""
+    global _INDEX
+    if _INDEX is None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        _INDEX = OrderIndex(default_index_path(root))
+    return _INDEX
+
+
+def _index_upsert_orders(
+    orders: List[dict],
+    *,
+    scanned_status: Optional[str] = None,
+    created: Optional[Dict[str, int]] = None,
+) -> int:
+    """Simpan pesanan ke index. Tidak pernah melempar — index hanya cache."""
+    try:
+        return _index_get().upsert(orders, scanned_status=scanned_status, created_ms=created)
+    except Exception as exc:  # pragma: no cover - defensif
+        print(f"[GINEE BETA] Index lokal gagal diperbarui: {exc}")
+        return 0
+
+
+def _user_job_active() -> bool:
+    """True bila ada job operator (sync / lookup / label / batch) yang berjalan.
+
+    Worker index memakai ini untuk MENGALAH: kuota QPS Ginee terbatas (5/detik),
+    jadi penyegaran index ditunda selama operator sedang menjalankan job.
+    """
+    for job in list(_JOBS.values()):
+        if str(job.get("kind") or "") == "index-worker":
+            continue
+        if job.get("status") in ("queued", "running"):
+            return True
+    return False
+
+
+async def _index_refresh_once(full: bool) -> dict:
+    """Satu putaran penyegaran index (dipakai worker latar & POST /index/refresh).
+
+    `full=True`  : sisir penuh jendela 48 jam untuk READY_TO_SHIP + PAID lalu
+                   tandai baris yang tidak muncul lagi (missing_since).
+    `full=False` : incremental sejak watermark - 10 menit untuk READY_TO_SHIP +
+                   PENDING_PAYMENT saja (1-2 halaman).
+    """
+    cfg = get_config()
+    if not is_configured(cfg):
+        raise HTTPException(400, "Kredensial Ginee belum diset — index tidak bisa disegarkan.")
+    idx = _index_get()
+    started = _now()
+    until_ms = int(started * 1000)
+    # Data nyata 28-12-2026: READY_TO_SHIP 24 jam = 6.967 pesanan (70 halaman,
+    # ± 83 dtk) dan 48 jam = 7.161 — hampir semuanya dibuat < 24 jam terakhir.
+    # Batas 12.000 dipakai supaya sisiran tidak terpotong (kalau terpotong,
+    # order TERBARU yang justru paling sering dicari jadi tidak masuk index,
+    # karena GetOrders V3 mengurutkan dari createAt terlama).
+    window_ms = _index_env_int("GINEE_INDEX_WINDOW_HOURS", 30) * 3600 * 1000
+    window_start = until_ms - window_ms
+    cap = _index_env_int("GINEE_INDEX_MAX_ORDERS", 12000)
+    enrich_max = _index_env_int("GINEE_INDEX_ENRICH_MAX", 600)
+    statuses = INDEX_FULL_STATUSES if full else INDEX_FAST_STATUSES
+
+    # Job "bayangan" supaya _fetch_orders_oms/_enrich_orders_oms bisa menulis log
+    # progres seperti job biasa (log-nya hanya ke stdout server).
+    job: dict = {
+        "id": "index-worker", "kind": "index-worker", "session_id": None,
+        "status": "running", "progress": 0, "stage": "Menyegarkan index pesanan...",
+        "logs": [], "result": None, "error": None, "created": started, "finished": None,
+    }
+    per_status: Dict[str, int] = {}
+    upserted = 0
+    missing_marked = 0
+    pages_total = 0
+    errors: List[str] = []
+    deferred = False
+
+    for status in statuses:
+        if _user_job_active():
+            deferred = True
+            break
+        scan_started = _now()
+        since_ms = window_start
+        if not full:
+            watermark = idx.get_watermark(status)
+            if watermark:
+                since_ms = max(window_start, int((watermark - 600) * 1000))
+        try:
+            raw, _total, pages = await _fetch_orders_oms(
+                cfg, job, SimpleNamespace(status=status), 100, cap,
+                since_ms, until_ms, enrich=False,
+            )
+        except Exception as exc:
+            errors.append(f"{status}: {getattr(exc, 'detail', exc)}")
+            continue
+        pages_total += pages
+        raw = [x for x in raw if isinstance(x, dict)]
+        capped = len(raw) >= cap
+        # No. Resi & No. paket hanya ada di detail (batch-get). Supaya tidak
+        # memanggil batch-get untuk ribuan pesanan di tiap putaran, hanya baris
+        # BARU atau yang belum punya No. Resi yang diambil detailnya.
+        ids = [str(x.get("orderId") or "") for x in raw]
+        try:
+            known_tracking = idx.tracking_map(ids)
+        except Exception:
+            known_tracking = {}
+        need_ids = [oid for oid in ids if oid and not known_tracking.get(oid)]
+        if need_ids and (status == "READY_TO_SHIP" or len(need_ids) <= enrich_max):
+            need_set = set(need_ids)
+            need_raw = [x for x in raw if str(x.get("orderId") or "") in need_set]
+            try:
+                merged_detail = await _enrich_orders_oms(cfg, job, need_raw)
+            except Exception as exc:
+                merged_detail = []
+                _job_log(job, f"Detail {status} gagal diambil: {exc}", "warn")
+            detail_by_id = {
+                str(x.get("orderId") or ""): x
+                for x in merged_detail
+                if isinstance(x, dict) and x.get("orderId")
+            }
+            raw = [detail_by_id.get(str(x.get("orderId") or ""), x) for x in raw]
+        created = {
+            str(x.get("orderId") or ""): extract_created_ms(x)
+            for x in raw if x.get("orderId")
+        }
+        orders = [normalize_order(x) for x in raw]
+        upserted += _index_upsert_orders(orders, scanned_status=status, created=created)
+        if full and not capped:
+            try:
+                missing_marked += idx.mark_missing(status, scan_started)
+            except Exception as exc:
+                errors.append(f"missing {status}: {exc}")
+        if not full:
+            try:
+                idx.set_watermark(status, scan_started)
+            except Exception as exc:
+                errors.append(f"watermark {status}: {exc}")
+        elif not capped:
+            # Sisiran penuh juga memajukan watermark supaya sisiran incremental
+            # berikutnya mulai dari sini (bukan menyisir ulang 30 jam).
+            try:
+                idx.set_watermark(status, scan_started)
+            except Exception:
+                pass
+        per_status[status] = len(orders)
+
+    try:
+        pruned = idx.prune(_index_env_int("GINEE_INDEX_RETENTION_DAYS", 5))
+    except Exception:
+        pruned = 0
+    if errors and not per_status and not deferred:
+        raise RuntimeError("; ".join(errors))
+
+    return {
+        "mode": "full" if full else "incremental",
+        "statuses": per_status,
+        "pages": pages_total,
+        "scanned": sum(per_status.values()),
+        "upserted": upserted,
+        "missing_marked": missing_marked,
+        "pruned": pruned,
+        "errors": errors,
+        "deferred": deferred,
+        "duration": round(_now() - started, 2),
+    }
+
+
+async def _index_worker() -> None:
+    """Worker latar index pesanan aktif (satu per proses backend)."""
+    await asyncio.sleep(8)   # beri waktu server selesai start
+    last_run = 0.0
+    while True:
+        try:
+            if not _index_enabled():
+                await asyncio.sleep(30)
+                continue
+            now = _now()
+            fast_s = _index_env_int("GINEE_INDEX_FAST_SECONDS", 120)
+            full_s = max(fast_s, _index_env_int("GINEE_INDEX_FULL_SECONDS", 900))
+            wake = bool(_INDEX_STATE.pop("wake", False))
+            due_full = (now - last_run) >= full_s
+            due_fast = wake or (now - last_run) >= fast_s
+            if not (due_fast or due_full):
+                wait = fast_s - (now - last_run)
+                _INDEX_STATE["next_run"] = now + max(1.0, wait)
+                await asyncio.sleep(min(max(1.0, wait), 5.0))
+                continue
+            if not is_configured(get_config()):
+                _INDEX_STATE["last_error"] = (
+                    "Kredensial Ginee belum diset — index belum bisa disegarkan."
+                )
+                _INDEX_STATE["next_run"] = now + 60
+                await asyncio.sleep(30)
+                continue
+            if _user_job_active():
+                # Operator sedang menjalankan job — jangan berebut kuota QPS Ginee.
+                _INDEX_STATE["next_run"] = now + 5
+                await asyncio.sleep(3)
+                continue
+            result = await _index_refresh_once(full=due_full)
+            finished = _now()
+            if result.get("deferred") and not result.get("statuses"):
+                _INDEX_STATE["next_run"] = finished + 3
+                await asyncio.sleep(3)
+                continue
+            last_run = finished
+            _INDEX_STATE.update({
+                "last_run": finished,
+                "last_mode": result.get("mode"),
+                "last_duration": result.get("duration"),
+                "last_result": result,
+                "last_error": "; ".join(result.get("errors") or []),
+                "next_run": finished + fast_s,
+                "runs": int(_INDEX_STATE.get("runs") or 0) + 1,
+                "fail": 0,
+            })
+            print(
+                f"[GINEE BETA] Index {result.get('mode')}: "
+                + ", ".join(f"{k}={v}" for k, v in (result.get("statuses") or {}).items())
+                + f" (+{result.get('missing_marked', 0)} pindah status, "
+                f"{result.get('duration')} dtk)"
+            )
+            await asyncio.sleep(1.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            fails = int(_INDEX_STATE.get("fail") or 0) + 1
+            backoff = min(300, 15 * (2 ** min(fails, 4)))
+            _INDEX_STATE.update({
+                "fail": fails,
+                "last_error": f"{type(exc).__name__}: {getattr(exc, 'detail', exc)}",
+                "next_run": _now() + backoff,
+            })
+            print(f"[GINEE BETA] Index gagal disegarkan (coba lagi {backoff} dtk): {exc}")
+            await asyncio.sleep(backoff)
+
+
+def _ensure_index_worker() -> None:
+    """Pastikan worker index berjalan (dipanggil dari endpoint — aman berulang)."""
+    global _INDEX_TASK
+    if not _index_enabled():
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if _INDEX_TASK is None or _INDEX_TASK.done() or _INDEX_TASK.get_loop() is not loop:
+        _INDEX_TASK = loop.create_task(_index_worker())
+
+
+def _index_status_payload() -> dict:
+    """Ringkasan index + status worker untuk GET /index/status (bar UI)."""
+    now = _now()
+    try:
+        stored = _index_get().stats()
+    except Exception as exc:
+        return {
+            "enabled": _index_enabled(), "path": "", "total": 0, "active": 0,
+            "missing": 0, "by_status": {}, "moved_by_status": {},
+            "last_update": None, "last_run": None, "last_run_ago": None,
+            "worker_running": False, "error": f"{type(exc).__name__}: {exc}",
+        }
+    last_run = _INDEX_STATE.get("last_run")
+    next_run = _INDEX_STATE.get("next_run")
+    payload = dict(stored)
+    payload.update({
+        "enabled": _index_enabled(),
+        "worker_running": bool(_INDEX_TASK is not None and not _INDEX_TASK.done()),
+        "last_run": last_run,
+        "last_run_ago": round(now - float(last_run), 1) if last_run else None,
+        "last_mode": _INDEX_STATE.get("last_mode"),
+        "last_duration": _INDEX_STATE.get("last_duration"),
+        "last_result": _INDEX_STATE.get("last_result"),
+        "next_run_in": round(max(0.0, float(next_run) - now), 1) if next_run else None,
+        "runs": int(_INDEX_STATE.get("runs") or 0),
+        "error": str(_INDEX_STATE.get("last_error") or ""),
+        "intervals": {
+            "fast_seconds": _index_env_int("GINEE_INDEX_FAST_SECONDS", 120),
+            "full_seconds": _index_env_int("GINEE_INDEX_FULL_SECONDS", 900),
+            "window_hours": _index_env_int("GINEE_INDEX_WINDOW_HOURS", 30),
+            "retention_days": _index_env_int("GINEE_INDEX_RETENTION_DAYS", 5),
+            "max_orders": _index_env_int("GINEE_INDEX_MAX_ORDERS", 12000),
+            "enrich_max": _index_env_int("GINEE_INDEX_ENRICH_MAX", 600),
+        },
+        "statuses": {"fast": list(INDEX_FAST_STATUSES), "full": list(INDEX_FULL_STATUSES)},
+    })
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -1487,6 +1847,11 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     """Cari pesanan dari daftar No. Pesanan / No. Resi lalu (opsional) cetak label.
 
     Alur live (oms_v3):
+      0. Fase index (bila use_index=True): cari kandidat orderId di index lokal
+         (data/ginee_index.sqlite — milidetik) lalu verifikasi live lewat
+         batch-get. Kata kunci yang tidak ada di index lanjut ke langkah 1,
+         dan hasil akhirnya ditandai `lookup_source` (index / index+live /
+         live) + `index_age_seconds`.
       1. Sisir GetOrders V3 pada rentang Tanggal Dari/Sampai (tanpa batch-get).
       2. Cocokkan kata kunci ke orderId / No. Pesanan marketplace / No. paket.
       3. Bila masih ada yang belum ketemu DAN filter status bukan ALL -> sisir
@@ -1532,6 +1897,11 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     by_id: Dict[str, dict] = {}
     status_used = (req.status or "ALL").strip() or "ALL"
     status_fallback = False            # True bila otomatis disisir ulang dengan ALL
+    lookup_source = "live"             # live | index | index+live | mock
+    index_age_seconds: Optional[float] = None
+    index_rows: List[dict] = []        # baris hasil index (sudah diverifikasi live)
+    index_by_id: Dict[str, dict] = {}  # detail pesanan hasil verifikasi live
+    pending = list(keywords)           # kata kunci yang masih perlu disisir live
 
     if mode == "mock":
         _job_log(
@@ -1545,6 +1915,7 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
             {"keyword": kw, "orderId": o["orderId"], "matched_by": "mock"}
             for kw, o in zip(keywords, scanned)
         ]
+        lookup_source = "mock"
         by_id = {str(o.get("orderId") or ""): o for o in scanned}
         _job_progress(job, 70, "Menyusun hasil pencarian...")
     else:
@@ -1564,6 +1935,64 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         date_from_ms = _parse_date_ms(req.date_from, end_of_day=False)
         date_to_ms = _parse_date_ms(req.date_to, end_of_day=True)
 
+        # ---- Fase 1: kandidat dari index lokal (milidetik) lalu verifikasi live.
+        # Index hanya menunjukkan orderId kandidat; status & No. Resi tetap
+        # diambil live lewat batch-get supaya hasilnya real-time. Kata kunci
+        # yang tidak ada di index tetap disisir langsung (fase 2 di bawah),
+        # jadi index tidak pernah membuat "tidak ditemukan" palsu.
+        if api_style == "oms_v3" and bool(getattr(req, "use_index", True)) and pending:
+            index_hits: List[Tuple[str, str, str]] = []
+            try:
+                _ensure_index_worker()
+                idx_stats = _index_get().stats()
+                if idx_stats.get("last_update"):
+                    index_age_seconds = round(
+                        max(0.0, _now() - float(idx_stats["last_update"])), 1
+                    )
+                index_hits = _index_get().lookup(pending)
+            except Exception as exc:
+                _job_log(job, f"Index lokal tidak bisa dibaca (dilewati): {exc}", "warn")
+            if index_hits:
+                cand_ids: List[str] = []
+                for _kw, oid, _kind in index_hits:
+                    if oid not in cand_ids:
+                        cand_ids.append(oid)
+                age_text = "-" if index_age_seconds is None else f"{index_age_seconds:.0f} dtk"
+                _job_log(
+                    job,
+                    f"Index lokal: {len(index_hits):,} dari {len(pending):,} nomor ada kandidat "
+                    f"({len(cand_ids):,} pesanan, index umur {age_text}) — verifikasi live ke Ginee ...",
+                    "info",
+                )
+                try:
+                    verified_raw = await _enrich_orders_oms(
+                        cfg, job, [{"orderId": oid} for oid in cand_ids]
+                    )
+                except Exception as exc:
+                    verified_raw = []
+                    _job_log(job, f"Verifikasi live gagal: {exc}", "warn")
+                # batch-get yang tanpa detail hanya berisi {"orderId": ...} -> buang
+                verified = [
+                    normalize_order(x) for x in verified_raw
+                    if isinstance(x, dict) and len(x.keys()) > 1
+                ]
+                if verified:
+                    hit_rows, _still = _lookup_resolve(pending, _lookup_build_index(verified))
+                    index_rows = hit_rows
+                    index_by_id = {str(o.get("orderId") or ""): o for o in verified}
+                    hit_keywords = {row["keyword"] for row in hit_rows}
+                    pending = [kw for kw in keywords if kw not in hit_keywords]
+                    lookup_source = "index" if not pending else "index+live"
+                    _job_log(
+                        job,
+                        f"Verifikasi live: {len(hit_rows):,} nomor ketemu"
+                        + (" — sisanya disisir langsung ke Ginee." if pending else
+                           " — semua nomor ketemu, Ginee tidak perlu disisir."),
+                        "ok",
+                    )
+                    # Status terbaru (mis. sudah pindah ke SHIPPING) ikut disimpan.
+                    _index_upsert_orders(verified)
+
         async def _scan(status_value: str, cap: int) -> Tuple[List[dict], int]:
             """Sisir satu jendela tanggal dengan filter status tertentu."""
             scan_req = _StatusOverride(req, status_value)
@@ -1582,13 +2011,21 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                 )
             return [x for x in r_orders if isinstance(x, dict)], r_pages
 
-        _job_log(
-            job,
-            f"Menyisir pesanan Ginee (status={status_used}, maks {max_orders:,}, "
-            f"{page_size}/halaman) untuk dicocokkan dengan daftar nomor ...",
-            "info",
-        )
-        raw_orders, scanned_pages = await _scan(status_used, max_orders)
+        if pending:
+            _job_log(
+                job,
+                f"Menyisir pesanan Ginee (status={status_used}, maks {max_orders:,}, "
+                f"{page_size}/halaman) untuk dicocokkan dengan daftar nomor ...",
+                "info",
+            )
+            raw_orders, scanned_pages = await _scan(status_used, max_orders)
+        else:
+            raw_orders, scanned_pages = [], 0
+            _job_log(
+                job,
+                "Semua nomor sudah ketemu dari index — Ginee tidak perlu disisir.",
+                "ok",
+            )
 
         scanned = [normalize_order(x) for x in raw_orders]
         raw_by_id = {
@@ -1605,10 +2042,11 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
             )
 
         index = _lookup_build_index(scanned)
-        rows, unresolved = _lookup_resolve(keywords, index)
+        live_rows, unresolved = _lookup_resolve(pending, index)
+        rows = index_rows + live_rows
         _job_log(
             job,
-            f"Cocok dari daftar pesanan: {len(rows):,} kata kunci ketemu, "
+            f"Cocok dari daftar pesanan: {len(live_rows):,} kata kunci ketemu, "
             f"{len(unresolved):,} belum.",
             "info",
         )
@@ -1649,10 +2087,11 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
             scanned = [normalize_order(x) for x in raw_orders]
             status_used = "ALL"
             index = _lookup_build_index(scanned)
-            rows, unresolved = _lookup_resolve(keywords, index)
+            live_rows, unresolved = _lookup_resolve(pending, index)
+            rows = index_rows + live_rows
             _job_log(
                 job,
-                f"Setelah menyisir Semua Status: {len(rows):,} kata kunci ketemu, "
+                f"Setelah menyisir Semua Status: {len(live_rows):,} kata kunci ketemu, "
                 f"{len(unresolved):,} belum.",
                 "info",
             )
@@ -1675,17 +2114,18 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                 if isinstance(x, dict) and x.get("orderId")
             }
             index = _lookup_build_index(scanned)
-            rows, unresolved = _lookup_resolve(keywords, index)
+            live_rows, unresolved = _lookup_resolve(pending, index)
+            rows = index_rows + live_rows
             _job_log(
                 job,
-                f"Setelah cocok No. Resi: {len(rows):,} kata kunci ketemu, "
+                f"Setelah cocok No. Resi: {len(live_rows):,} kata kunci ketemu, "
                 f"{len(unresolved):,} belum.",
                 "info",
             )
 
         # Semua sudah ketemu dari daftar -> ambil detail hanya untuk order tersebut
         # supaya kolom No. Resi & status cetak label ikut terisi.
-        if rows and api_style == "oms_v3" and not enriched:
+        if live_rows and api_style == "oms_v3" and not enriched:
             wanted: List[str] = []
             for row in rows:
                 if row["orderId"] not in wanted:
@@ -1707,10 +2147,23 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                     detail_by_id.get(str(o.get("orderId") or ""), o) for o in scanned
                 ]
                 index = _lookup_build_index(scanned)
-                rows, unresolved = _lookup_resolve(keywords, index)
+                live_rows, unresolved = _lookup_resolve(pending, index)
+                rows = index_rows + live_rows
 
-        by_id = {str(o.get("orderId") or ""): o for o in scanned}
+        by_id = {**index_by_id, **{str(o.get("orderId") or ""): o for o in scanned}}
+        if pending and scanned and api_style == "oms_v3":
+            # Hasil sisiran langsung ikut memperkaya index (hanya status aktif;
+            # sisiran ALL bisa memuat ribuan pesanan SHIPPING yang tidak perlu).
+            _index_upsert_orders([
+                o for o in scanned
+                if str(o.get("status") or "").upper() in INDEX_ACTIVE_STATUSES
+            ])
         _job_progress(job, 75, "Menyusun hasil pencarian...")
+
+    # Baris hasil diurutkan sesuai urutan nomor yang ditempel operator
+    # (gabungan baris index + baris sisiran langsung).
+    _kw_pos = {kw: pos for pos, kw in enumerate(keywords)}
+    rows = sorted(rows, key=lambda row: _kw_pos.get(row.get("keyword"), len(keywords)))
 
     matched_orders: List[dict] = []
     seen_ids: set = set()
@@ -1837,6 +2290,9 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         "matched_count": len(matched_orders),
         "status_used": status_used,
         "status_fallback": status_fallback,
+        "lookup_source": lookup_source,
+        "index_age_seconds": index_age_seconds,
+        "index_hits": len(index_rows),
         "results": results,
         "not_found": unresolved,
         "orders": matched_orders,
@@ -2059,6 +2515,18 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
             await asyncio.sleep(0.05)
 
     session["label_chunks"] = chunk_store
+    if mode == "live":
+        # Label yang sudah diminta dari Ginee -> tandai PRINTED di index lokal.
+        printed_ids = [
+            str(oid)
+            for chunk in chunk_store.values() if chunk.get("pdf_urls")
+            for oid in (chunk.get("order_ids") or [])
+        ]
+        if printed_ids:
+            try:
+                _index_get().mark_printed(printed_ids)
+            except Exception as exc:  # pragma: no cover - index hanya cache
+                print(f"[GINEE BETA] Index lokal gagal ditandai PRINTED: {exc}")
     await _state_mark(job, req.session_id, "labeled")
     return {
         "session_id": req.session_id,
@@ -2251,6 +2719,9 @@ class LookupOrdersRequest(BaseModel):
     gudang_id: Optional[str] = None
     max_orders: int = LOOKUP_MAX_ORDERS_DEFAULT   # 1 hari ALL bisa >6.000 pesanan
     page_size: Optional[int] = None
+    # True = cari kandidat di index lokal dulu (instan) lalu verifikasi live
+    # ke Ginee; kata kunci yang tidak ada di index tetap disisir langsung.
+    use_index: bool = True
     auto_labels: bool = False              # True = langsung cetak label + batch PDF
     batch_size: int = 50
     chunk_size: Optional[int] = None
@@ -2261,6 +2732,7 @@ class LookupOrdersRequest(BaseModel):
 # ---------------------------------------------------------------------------
 @router.get("/status")
 async def ginee_beta_status() -> dict:
+    _ensure_index_worker()
     cfg = get_config()
     state_url, state_key = _state_creds()
     return {
@@ -2465,6 +2937,7 @@ async def ginee_beta_diagnose(req: DiagnoseRequest) -> dict:
 @router.post("/sync-orders")
 async def ginee_beta_sync_orders(req: SyncOrdersRequest) -> dict:
     _prune_state()
+    _ensure_index_worker()
     job = _start_job("sync-orders", None, lambda j: _sync_orders_runner(j, req))
     return {"job_id": job["id"], "kind": job["kind"]}
 
@@ -2477,10 +2950,47 @@ async def ginee_beta_lookup_orders(req: LookupOrdersRequest) -> dict:
     memuat status pesanan + status cetak label (PRINTED / NOT_PRINTED) per nomor,
     dan membuat sesi baru sehingga bisa dilanjutkan ke Ambil Label AWB / Proses
     Batch seperti alur Sinkronkan Pesanan.
+
+    Dengan `use_index=True` (default) pencarian mulai dari index pesanan aktif
+    (`GET /index/status`) sehingga biasanya selesai ± 1 detik; kandidat tetap
+    diverifikasi live ke Ginee dan sisanya disisir seperti biasa.
     """
     _prune_state()
+    _ensure_index_worker()
     job = _start_job("lookup-orders", None, lambda j: _lookup_orders_runner(j, req))
     return {"job_id": job["id"], "kind": job["kind"]}
+
+
+@router.get("/index/status")
+async def ginee_beta_index_status() -> dict:
+    """Ringkasan index pesanan aktif + status worker (dipakai bar status UI)."""
+    _ensure_index_worker()
+    return _index_status_payload()
+
+
+@router.post("/index/refresh")
+async def ginee_beta_index_refresh() -> dict:
+    """Minta worker latar menyegarkan index sekarang (tanpa menunggu jadwal)."""
+    _ensure_index_worker()
+    if not _index_enabled():
+        raise HTTPException(400, "Index pesanan dimatikan (GINEE_INDEX_ENABLED=0).")
+    if not is_configured(get_config()):
+        raise HTTPException(400, "Kredensial Ginee belum diset — index tidak bisa disegarkan.")
+    _INDEX_STATE["wake"] = True
+    _INDEX_STATE["next_run"] = _now()
+    return {"ok": True, "queued": True, "message": "Index pesanan akan disegarkan di latar belakang."}
+
+
+@router.post("/index/reset")
+async def ginee_beta_index_reset() -> dict:
+    """Kosongkan index (cache) — worker akan mengisinya lagi dari awal."""
+    _ensure_index_worker()
+    try:
+        _index_get().reset()
+    except Exception as exc:
+        raise HTTPException(500, f"Gagal mengosongkan index: {exc}")
+    _INDEX_STATE.update({"last_run": None, "last_error": "", "next_run": _now()})
+    return {"ok": True, "message": "Index dikosongkan; worker akan mengisi ulang."}
 
 
 @router.post("/fetch-labels")
@@ -2553,4 +3063,15 @@ async def ginee_beta_download_batch(session_id: str, batch_index: int, inline: i
             headers={"Content-Disposition": f'inline; filename="{batch["filename"]}"'},
         )
     return FileResponse(path, media_type="application/pdf", filename=str(batch["filename"]))
+
+
+# ---------------------------------------------------------------------------
+# Worker index pesanan aktif dimulai malas dari endpoint (/status, lookup,
+# sync, /index/*). Percobaan di bawah hanya berhasil bila modul ini diimpor
+# di dalam event loop yang sedang berjalan (mis. saat uvicorn --reload).
+# ---------------------------------------------------------------------------
+try:
+    _ensure_index_worker()
+except Exception:  # pragma: no cover - defensif
+    pass
 

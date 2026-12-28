@@ -41,6 +41,7 @@ import type {
     BatchFile,
     GineeOrder,
     GineeStatus,
+    IndexStatus,
     Job,
     JobLog,
     LookupOrdersResult,
@@ -60,6 +61,15 @@ const todayStr = (): string => new Date().toLocaleDateString('sv-SE');
 
 const fmt = (n: number | null | undefined): string =>
     typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('id-ID') : '-';
+
+/** "12 dtk lalu" / "3 mnt lalu" / "2 jam lalu" untuk umur index pesanan. */
+const fmtAgo = (seconds: number | null | undefined): string => {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '-';
+    if (seconds < 10) return 'baru saja';
+    if (seconds < 120) return `${Math.round(seconds)} dtk lalu`;
+    if (seconds < 7200) return `${Math.round(seconds / 60)} mnt lalu`;
+    return `${Math.round(seconds / 3600)} jam lalu`;
+};
 
 const levelClass = (level: JobLog['level']): string => {
     if (level === 'error') return 'text-rose-300';
@@ -121,7 +131,51 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     const [lookupStatus, setLookupStatus] = useState('READY_TO_SHIP');
     const [lookupMax, setLookupMax] = useState(7000);
     const [lookupAuto, setLookupAuto] = useState(true);
+    const [lookupUseIndex, setLookupUseIndex] = useState(true);
     const [lookupResult, setLookupResult] = useState<LookupOrdersResult | null>(null);
+
+    // ------------------------------------------------------------------
+    // Index pesanan aktif (backend: GET /index/status, POST /index/refresh)
+    // ------------------------------------------------------------------
+    const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null);
+    const [indexBusy, setIndexBusy] = useState(false);
+    const [indexNote, setIndexNote] = useState('');
+
+    const loadIndexStatus = useCallback(async () => {
+        try {
+            setIndexStatus(await gineeBetaApi.indexStatus());
+        } catch {
+            /* backend belum siap / index dimatikan — bar status disembunyikan */
+        }
+    }, []);
+
+    useEffect(() => {
+        void loadIndexStatus();
+        const timer = window.setInterval(() => void loadIndexStatus(), 30000);
+        return () => window.clearInterval(timer);
+    }, [loadIndexStatus]);
+
+    const handleIndexRefresh = useCallback(async () => {
+        const before = indexStatus?.last_run ?? null;
+        setIndexBusy(true);
+        setIndexNote('');
+        try {
+            await gineeBetaApi.indexRefresh();
+            setIndexNote('Menyegarkan index di latar belakang...');
+            // Tunggu worker selesai (last_run berubah), maks 90 detik.
+            for (let i = 0; i < 45; i += 1) {
+                await new Promise((resolve) => window.setTimeout(resolve, 2000));
+                const next = await gineeBetaApi.indexStatus();
+                setIndexStatus(next);
+                if (next.last_run && next.last_run !== before) break;
+            }
+            setIndexNote('');
+        } catch (err: any) {
+            setIndexNote(String(err?.message || err));
+        } finally {
+            setIndexBusy(false);
+        }
+    }, [indexStatus]);
 
     // ------------------------------------------------------------------
     // Hasil proses
@@ -226,6 +280,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                 date_to: dateTo || undefined,
                 gudang_id: (gudangId || activeWarehouse || '').trim() || undefined,
                 max_orders: Number(lookupMax) || 7000,
+                use_index: lookupUseIndex,
                 auto_labels: lookupAuto,
                 batch_size: Number(batchSize) || 50,
                 chunk_size: Number(chunkSize) || 50,
@@ -249,7 +304,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
             `${fmt(result.keywords_total)} nomor ketemu.`,
         );
     }, [
-        lookupText, lookupStatus, lookupMax, lookupAuto, effectiveMode, dateFrom, dateTo,
+        lookupText, lookupStatus, lookupMax, lookupUseIndex, lookupAuto, effectiveMode, dateFrom, dateTo,
         gudangId, activeWarehouse, batchSize, chunkSize, runJob, notify,
     ]);
 
@@ -618,6 +673,58 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                         </p>
                     </div>
                 </div>
+                {/* Index pesanan aktif (dibangun worker latar) — dipakai lookup cepat */}
+                {indexStatus && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+                        <FiCloud className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                        {!indexStatus.enabled ? (
+                            <span>
+                                Index pesanan aktif dimatikan (<code className="font-mono">GINEE_INDEX_ENABLED=0</code>) —
+                                pencarian menyisir Ginee langsung.
+                            </span>
+                        ) : (
+                            <>
+                                <span>
+                                    <b className="text-gray-900">Index pesanan aktif:</b>{' '}
+                                    {fmt(indexStatus.active)} pesanan
+                                    {Object.keys(indexStatus.by_status || {}).length > 0 && (
+                                        <>
+                                            {' ('}
+                                            {Object.entries(indexStatus.by_status)
+                                                .map(([st, n]) => `${st.replace(/_/g, ' ')} ${fmt(n)}`)
+                                                .join(' · ')}
+                                            {')'}
+                                        </>
+                                    )}
+                                    {indexStatus.missing > 0 && (
+                                        <> • {fmt(indexStatus.missing)} sudah tidak aktif (pindah status / lewat jendela)</>
+                                    )}
+                                    {indexStatus.last_run_ago != null && (
+                                        <> • diperbarui {fmtAgo(indexStatus.last_run_ago)}</>
+                                    )}
+                                    {!indexStatus.worker_running && <> • worker belum berjalan</>}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => void handleIndexRefresh()}
+                                    disabled={indexBusy || (mode === 'live' && !status?.configured)}
+                                    title="Sisir ulang pesanan aktif di Ginee sekarang (berjalan di latar belakang)"
+                                    className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 flex items-center gap-1.5"
+                                >
+                                    <FiRefreshCw className={`w-3.5 h-3.5 ${indexBusy ? 'animate-spin' : ''}`} />
+                                    {indexBusy ? 'Menyegarkan...' : 'Perbarui sekarang'}
+                                </button>
+                            </>
+                        )}
+                        {indexNote && <span className="text-gray-500">{indexNote}</span>}
+                        {indexStatus.error && (
+                            <span className="text-amber-700 flex items-center gap-1" title={indexStatus.error}>
+                                <FiAlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                                {indexStatus.error.slice(0, 90)}
+                            </span>
+                        )}
+                    </div>
+                )}
                 <textarea
                     value={lookupText}
                     onChange={(e) => setLookupText(e.target.value)}
@@ -652,6 +759,18 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             className="w-32 rounded-lg border border-gray-200 px-3 py-2 text-sm"
                         />
                     </Field>
+                    <label
+                        className="flex items-center gap-2 text-sm text-gray-700 pb-2"
+                        title="Cari kandidat di index lokal dulu (instan), lalu diverifikasi live ke Ginee. Bila dimatikan, Ginee disisir langsung."
+                    >
+                        <input
+                            type="checkbox"
+                            checked={lookupUseIndex}
+                            onChange={(e) => setLookupUseIndex(e.target.checked)}
+                            className="w-4 h-4 accent-indigo-600"
+                        />
+                        Cari dari index dulu (cepat)
+                    </label>
                     <label className="flex items-center gap-2 text-sm text-gray-700 pb-2">
                         <input
                             type="checkbox"
@@ -686,8 +805,25 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             {fmt(lookupResult.matched_count)} pesanan unik • disisir{' '}
                             {fmt(lookupResult.scanned_orders)} pesanan (status{' '}
                             {lookupResult.status_used}
-                            {lookupResult.status_fallback ? ', otomatis disisir ulang' : ''}) • sesi{' '}
-                            <span className="font-mono">{lookupResult.session_id}</span>
+                            {lookupResult.status_fallback ? ', otomatis disisir ulang' : ''}) •{' '}
+                            {lookupResult.lookup_source === 'index' && (
+                                <span className="text-emerald-700 font-semibold">
+                                    dari index ({fmt(lookupResult.index_hits)} nomor
+                                    {lookupResult.index_age_seconds != null
+                                        ? `, umur index ${fmtAgo(lookupResult.index_age_seconds)}`
+                                        : ''}
+                                    , diverifikasi live)
+                                </span>
+                            )}
+                            {lookupResult.lookup_source === 'index+live' && (
+                                <span className="text-emerald-700 font-semibold">
+                                    {fmt(lookupResult.index_hits)} nomor dari index
+                                </span>
+                            )}
+                            {(lookupResult.lookup_source === 'live' || !lookupResult.lookup_source) && (
+                                <span>sisir langsung Ginee</span>
+                            )}{' '}
+                            • sesi <span className="font-mono">{lookupResult.session_id}</span>
                         </div>
                         {lookupResult.not_found.length > 0 && (
                             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 break-words">

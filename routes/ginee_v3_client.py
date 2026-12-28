@@ -45,6 +45,7 @@ untuk menguji mode signature satu per satu.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -377,6 +378,14 @@ def build_auth_headers(
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
+# Ginee membalas HTTP 429 ("The service is busy or you may have reached the
+# request rate limitation") saat kuota QPS habis — bisa terjadi karena worker
+# index lokal sedang menyisir di latar belakang. Coba ulang beberapa kali
+# dengan jeda singkat sebelum menyerah, supaya job operator tidak gagal.
+RETRY_STATUS_CODES = (429, 503)
+RETRY_DELAYS_SECONDS = (1.0, 2.5, 4.0)
+
+
 async def ginee_request(
     cfg: Dict[str, Any],
     path: str,
@@ -396,12 +405,17 @@ async def ginee_request(
     )
 
     async with httpx.AsyncClient(timeout=timeout or cfg.get("timeout", 60)) as client:
-        response = await client.request(
-            method.upper(),
-            url,
-            content=body_str.encode("utf-8"),
-            headers=headers,
-        )
+        attempts = len(RETRY_DELAYS_SECONDS) + 1
+        for attempt in range(attempts):
+            response = await client.request(
+                method.upper(),
+                url,
+                content=body_str.encode("utf-8"),
+                headers=headers,
+            )
+            if response.status_code not in RETRY_STATUS_CODES or attempt >= attempts - 1:
+                break
+            await asyncio.sleep(RETRY_DELAYS_SECONDS[attempt])
 
     raw_text = response.text or ""
     try:

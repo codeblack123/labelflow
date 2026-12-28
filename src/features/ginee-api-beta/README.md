@@ -64,6 +64,14 @@ GINEE_SECRET_KEY=xxxxxxxxxxxxxxxx
 | `GINEE_SUPABASE_URL` / `GINEE_SUPABASE_KEY` | tidak | diambil dari `main.py` | Fallback bila kredensial Supabase main tidak terbaca |
 | `GINEE_STATE_SUPABASE_URL` | tidak | – | Supabase VPS untuk **riwayat sinkronisasi** (tabel `ginee_beta_sync_sessions` / `ginee_beta_sync_orders`) |
 | `GINEE_STATE_SUPABASE_KEY` | tidak | – | Anon key Supabase VPS yang sama |
+| `GINEE_INDEX_ENABLED` | tidak | `1` | `0` = matikan worker index pesanan (lookup kembali menyisir penuh) |
+| `GINEE_INDEX_PATH` | tidak | `<root>/data/ginee_index.sqlite` | Lokasi file index SQLite (cache, boleh dihapus) |
+| `GINEE_INDEX_FAST_SECONDS` | tidak | `120` | Interval sisiran incremental (`READY_TO_SHIP` + `PENDING_PAYMENT`) |
+| `GINEE_INDEX_FULL_SECONDS` | tidak | `900` | Interval sisiran penuh (`READY_TO_SHIP` + `PAID` + `PENDING_PAYMENT`) |
+| `GINEE_INDEX_WINDOW_HOURS` | tidak | `30` | Jendela `createSince` yang dipantau index |
+| `GINEE_INDEX_MAX_ORDERS` | tidak | `12000` | Batas pesanan per sisiran (harus lebih besar dari jumlah status di jendela) |
+| `GINEE_INDEX_ENRICH_MAX` | tidak | `600` | Batas batch-get untuk status selain `READY_TO_SHIP` per putaran |
+| `GINEE_INDEX_RETENTION_DAYS` | tidak | `5` | Lama baris non-aktif disimpan sebelum dihapus |
 
 Skema signature mengikuti dokumentasi resmi Ginee Open API (<https://doc.ginee.com/> → *Get Started*):
 
@@ -203,6 +211,70 @@ Gaya lain masih tersedia lewat env (bila akun diberi izin ke sana):
 Mapping SKU dibaca dari tabel Supabase `sku_mappings` (kolom `custom_id, sku, rak, gudang_id`),
 difilter `gudang_id` bila diisi, lalu dinormalisasi (huruf besar, tanpa karakter non-alfanumerik).
 
+### 2.4 Index pesanan aktif (lookup cepat) — `routes/ginee_index.py`
+
+Karena tidak ada filter cari, lookup = menyisir lalu mencocokkan lokal. Biaya nyata
+(28-12-2026 ±13:00 WIB): `READY_TO_SHIP` **6.967 pesanan / 70 halaman ≈ 83 dtk**,
+`PAID` 901 / 10 hal ≈ 12 dtk, `ALL` satu hari ≈ 65–80 dtk. Supaya tidak menyisir dari nol
+tiap kali, backend memelihara **index lokal** `data/ginee_index.sqlite` (SQLite stdlib —
+tanpa dependency baru; file cache, boleh dihapus, masuk `.gitignore`):
+
+| Tabel | Isi |
+| --- | --- |
+| `index_orders` | 1 baris per `orderId`: No. Pesanan, No. Resi, No. paket, status terakhir, status cetak label, `created_at_ms`, `first_seen` / `last_seen` / `last_scan`, `missing_since`, payload JSON |
+| `index_keys` | kunci ternormalisasi (`_norm_text`: A–Z0–9) → `order_id`: No. Pesanan (`orderSn`/`externalOrderSn`), Order ID Ginee, No. Resi (AWB), No. paket (`OFG...`) |
+| `index_meta` | watermark incremental per status |
+
+**Worker latar** (`_index_worker`, satu per proses; mulai malas dari endpoint `/status`,
+`/lookup-orders`, `/sync-orders`, `/index/*`):
+
+| Putaran | Kapan | Status | Jendela | Biaya terukur |
+| --- | --- | --- | --- | --- |
+| incremental | tiap `GINEE_INDEX_FAST_SECONDS` (120 dtk) | `READY_TO_SHIP`, `PENDING_PAYMENT` | sejak watermark − 10 menit | 1–2 hal ≈ 1–3 dtk |
+| penuh | tiap `GINEE_INDEX_FULL_SECONDS` (900 dtk) | `READY_TO_SHIP`, `PAID`, `PENDING_PAYMENT` | `GINEE_INDEX_WINDOW_HOURS` (30 jam) | ±70 hal ≈ 85–100 dtk (putaran pertama 192 dtk karena batch-get semua pesanan) |
+
+* Detail (No. Resi & No. paket) hanya ada di `batch-get`, jadi worker memanggil `batch-get`
+  **hanya untuk baris baru atau yang belum punya No. Resi** (`OrderIndex.tracking_map`),
+  bukan untuk 7.000 pesanan di tiap putaran.
+* Setelah sisiran penuh sebuah status berhasil (dan tidak terpotong
+  `GINEE_INDEX_MAX_ORDERS = 12.000`), baris status itu yang tidak muncul lagi ditandai
+  `missing_since` → keluar dari hitungan **aktif** di UI (“sudah tidak aktif (pindah status
+  / lewat jendela)”). Inilah yang membuat daftar “siap kirim” menyusut sendiri saat paket
+  pindah ke `SHIPPING`. Baris itu masih bisa dipakai mencari dan baru dihapus setelah
+  `GINEE_INDEX_RETENTION_DAYS` (5 hari).
+* Worker **mengalah** saat ada job operator berjalan (`_user_job_active()`): penyegaran
+  ditunda 3 dtk supaya tidak berebut kuota QPS Ginee (5/dtk). `ginee_request` kini juga
+  mengulang otomatis pada HTTP 429/503 (jeda 1 / 2,5 / 4 dtk) — sebelumnya 429 langsung
+  menggagalkan job.
+* Index juga “belajar” dari pekerjaan manual: hasil Sinkronkan Pesanan, hasil lookup yang
+  disisir langsung, dan verifikasi live ikut di-upsert; job Ambil Label AWB menandai
+  `label_print_status = PRINTED`.
+
+**Lookup memakai index** (`use_index` default `true`; checkbox *“Cari dari index dulu
+(cepat)”* di panel Cari Pesanan):
+
+1. `OrderIndex.lookup(keywords)` → kandidat `orderId` (milidetik). Log: `Index lokal: 4 dari
+   4 nomor ada kandidat (3 pesanan, index umur 29 dtk) — verifikasi live ke Ginee ...`
+2. Verifikasi live: `batch-get` hanya untuk orderId kandidat → status, No. Resi, status
+   cetak label tetap real-time. Hasil job memuat `lookup_source = "index"` (+ `index_hits`,
+   `index_age_seconds`), `scanned_orders = 0`, dan log `Semua nomor sudah ketemu dari index —
+   Ginee tidak perlu disisir.` UI menampilkan `dari index (4 nomor, umur index 29 dtk lalu,
+   diverifikasi live)`.
+3. Kata kunci yang **tidak** ada di index → disisir langsung seperti biasa
+   (`lookup_source = "index+live"` bila sebagian dari index, `"live"` bila tidak sama
+   sekali). Index tidak pernah membuat “tidak ditemukan” palsu.
+
+Hasil uji live 28-12-2026 (server operator, `auto_labels=false`):
+
+| Kasus | Tanpa index | Dengan index |
+| --- | --- | --- |
+| 2 No. Pesanan + 1 No. Resi (AWB) + 1 pesanan `PAID` | ±90 dtk (70 hal) | **6,3 dtk**, `lookup_source=index`, 4/4 ketemu, 0 halaman disisir |
+| No. Pesanan di luar jendela index (dibuat 32–48 jam lalu) | — | 110,5 dtk, `lookup_source=live`, 6.968 pesanan disisir, tetap ketemu |
+
+Batasan: tanpa webhook Ginee, “real time” = umur data index (≤ 2 menit untuk
+`READY_TO_SHIP` / `PENDING_PAYMENT`, ≤ 15 menit untuk sisiran penuh); index hanya mencakup
+jendela 30 jam; SQLite lokal hanya di PC operator (tidak sinkron antar-PC).
+
 ### 2.1 Riwayat sinkronisasi di Supabase VPS
 
 Sesi Ginee tetap hidup di memori (`_SESSIONS`, TTL 3 jam) supaya cepat, tapi **ringkasannya
@@ -261,6 +333,9 @@ job sinkronisasi **tetap sukses** dan hanya menulis peringatan di log
 | POST | `/fetch-labels` | Mulai job ambil PDF label per chunk → `{ job_id }` |
 | POST | `/process-batches` | Mulai job potong PDF jadi N resi/file + ZIP → `{ job_id }` |
 | GET | `/jobs/{job_id}` | Polling status/progress/log/hasil |
+| GET | `/index/status` | Ringkasan index pesanan aktif + status worker (`by_status`, `moved_by_status`, `last_run_ago`, `next_run_in`, `intervals`) |
+| POST | `/index/refresh` | Minta worker menyegarkan index sekarang (tanpa menunggu jadwal) → `{ ok, queued }` |
+| POST | `/index/reset` | Kosongkan index (cache) — worker mengisi ulang dari awal |
 | GET | `/batches/{session_id}/zip` | Unduh ZIP semua batch |
 | GET | `/batches/{session_id}/{batch_index}` | Unduh PDF batch (`?inline=1` untuk preview) |
 | GET | `/history?limit=20` | Daftar sesi sinkronisasi terakhir dari Supabase VPS (butuh state store) |
@@ -279,7 +354,9 @@ python routes/_selftest_ginee_beta.py
 Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/50/20 resi, 120 halaman) → ZIP + PDF,
 lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap),
 lalu `[11]`–`[13]` job `lookup-orders`: 3 nomor dari teks tempelan → ketemu 3/3 → `auto_labels` → 1 batch 3 halaman
-→ ZIP, dan daftar kosong ditolak.
+→ ZIP, dan daftar kosong ditolak. Self-test memaksa `GINEE_INDEX_ENABLED=0` + `GINEE_INDEX_PATH` di folder temp
+supaya tidak memanggil Ginee; `[14]` `GET /index/status` (harus `enabled: false`) dan `[15]` `POST /index/reset`
+tetap diuji.
 
 Kalau state store aktif, self-test **menulis sesi `mode='mock'` ke Supabase VPS** — bersihkan dengan:
 
@@ -319,9 +396,14 @@ Backend yang dipakai aplikasi online bukan folder ini, melainkan folder operator
 `%USERPROFILE%\Documents\script\shipping-label-customizer` (di PC ini:
 `OneDrive\Dokumen\script\shipping-label-customizer`), yang dijalankan lewat `start.bat`.
 
-1. Copy 4 file dari `routes\` ke `<folder operator>\routes\`:
-   `__init__.py`, `ginee_api_beta.py`, `ginee_v3_client.py`, `_selftest_ginee_beta.py`.
+1. Copy 5 file dari `routes\` ke `<folder operator>\routes\`:
+   `__init__.py`, `ginee_api_beta.py`, `ginee_v3_client.py`, `ginee_index.py`, `_selftest_ginee_beta.py`.
    Minimal setelah perubahan gaya `oms_v3`: `ginee_v3_client.py` + `ginee_api_beta.py`.
+   Fitur index pesanan aktif butuh **`ginee_index.py`** juga (kalau tidak ada: `ImportError`
+   saat modul dimuat → seluruh router `/api/ginee-v3` mati).
+   **Cek wajib setelah deploy index:** `GET /api/ginee-v3/index/status` → `enabled: true`,
+   `worker_running: true`; setelah ±2–4 menit `runs ≥ 1` dan `active > 0`
+   (file `data\ginee_index.sqlite` muncul di folder operator).
    **Cek wajib setelah deploy:** `GET /api/ginee-v3/status` harus menampilkan
    `"api_style": "oms_v3"` dan `paths.batch_get = "/openapi/v3/oms/order/item/batch-get"`.
    Kalau masih `doc_v2`, folder operator belum tersalin (error yang muncul:
