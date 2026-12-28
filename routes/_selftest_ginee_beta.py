@@ -34,6 +34,10 @@ from routes.ginee_api_beta import (  # noqa: E402
     _short_label_reason,
     router,
 )
+from routes.ginee_v3_client import (  # noqa: E402
+    _strip_bearer,
+    build_dashboard_print_payload,
+)
 
 app = FastAPI()
 app.include_router(router)
@@ -71,8 +75,27 @@ async def main() -> int:
             "alasan non-template tidak boleh menghasilkan hint"
         print("[0] helper _short_label_reason/_label_error_hint -> OK")
 
+        # [0b] Helper jalur dashboard Ginee (cetak label Shopee) — tanpa memanggil Ginee
+        payload = build_dashboard_print_payload(["SO1", "SO2"])
+        assert payload == {
+            "docType": "SHIPPING_LABEL",
+            "executeType": "SYNC",
+            "orderIds": ["SO1", "SO2"],
+        }, f"body order-print/create harus persis bentuk dashboard: {payload}"
+        assert _strip_bearer("Bearer abc.def") == "abc.def"
+        assert _strip_bearer("  abc.def  ") == "abc.def"
+        assert _strip_bearer("") == ""
+        print("[0b] helper payload dashboard Ginee -> OK")
+
         status = (await client.get("/api/ginee-v3/status")).json()
         print(f"[1] GET /status -> configured={status['configured']} auth_mode={status['auth_mode']}")
+        dash = status.get("dashboard") or {}
+        assert dash.get("configured") == bool(dash.get("token_set")), \
+            "status.dashboard.configured harus cerminan token_set"
+        assert dash.get("chunk_size", 0) >= 1, "chunk_size dashboard harus terisi"
+        assert dash.get("print_path") == "/saas/order-print/create", dash.get("print_path")
+        print(f"[1b] GET /status dashboard -> configured={dash.get('configured')} "
+              f"chunk_size={dash.get('chunk_size')}")
 
         resp = await client.post("/api/ginee-v3/sync-orders", json={
             "mode": "mock",

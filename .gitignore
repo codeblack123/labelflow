@@ -15,6 +15,9 @@ dist-ssr
 # Kredensial lokal (Ginee API Sync Beta) - jangan ikut git
 .env.ginee
 
+# Rekaman HAR dashboard Ginee (berisi cookie/token login) - jangan ikut git
+_har/
+
 # Cache index pesanan aktif (Ginee API Sync Beta) - dibangun ulang otomatis
 data/
 

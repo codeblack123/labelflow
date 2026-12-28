@@ -73,6 +73,18 @@ export const gineeBetaApi = {
         mode?: string;
         chunk_size?: number;
     }) => post<{ job_id: string }>('/fetch-labels', body),
+    /**
+     * Cetak label lewat SESI DASHBOARD Ginee (erp.ginee.com) — jalur order
+     * Shopee yang ditolak Open API ("Printing does not support custom
+     * templates"). Backend memakai token GINEE_DASHBOARD_TOKEN; hasilnya PDF
+     * gabungan yang halamannya dicocokkan ke pesanan saat "Proses & Buat Batch".
+     */
+    dashboardLabels: (body: {
+        session_id: string;
+        order_ids: string[];
+        mode?: string;
+        chunk_size?: number;
+    }) => post<{ job_id: string }>('/dashboard-labels', body),
     processBatches: (body: {
         session_id: string;
         order_ids: string[];

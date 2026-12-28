@@ -109,6 +109,28 @@ DEFAULT_COUNTRY = "ID"  # X-Advai-Country: ID / CN / PH / VN / TH / MY
 API_STYLES = ("oms_v3", "doc_v2", "legacy_v3")
 DEFAULT_API_STYLE = "oms_v3"
 
+# --- Dashboard internal Ginee (erp.ginee.com) ------------------------------
+# Open API Ginee TIDAK bisa mencetak label channel Shopee (teruji 28-12-2026:
+# "Printing does not support custom templates" untuk semua shop & ekspedisi
+# Shopee, sementara TikTok/Lazada normal). Dashboard Ginee sendiri bisa, lewat
+# endpoint internal yang memakai sesi login (Bearer token), bukan HMAC:
+#
+#   POST {dashboard_base_url}/saas/order-print/create
+#        {"docType":"SHIPPING_LABEL","executeType":"SYNC","orderIds":[...]}
+#   -> data.docContents = [URL PDF gabungan di CDN Ginee]
+#
+# Hasil uji live 28-12-2026 (akun operator): 10 order Shopee -> 1 PDF 10 halaman
+# (418 KB); 1.200 orderId sekali panggil masih SUCCESS; 1.400 orderId kena
+# HTTP 504 (gateway timeout, file terlalu lama dibuat); 1.600+ dibalas
+# PARAMETER_ERROR "File gagal disediakan, Coba lagi nanti". Jadi chunk aman
+# dipakai 500 orderId per panggilan.
+DASHBOARD_BASE_URL = "https://erp.ginee.com"
+DASHBOARD_PRINT_PATH = "/saas/order-print/create"
+DASHBOARD_PRINT_DOC_TYPE = "SHIPPING_LABEL"
+DASHBOARD_EXECUTE_TYPE = "SYNC"
+DASHBOARD_CHUNK_SIZE = 500
+DASHBOARD_MAX_CHUNK_SIZE = 1000
+
 # Mode signature yang didukung (bisa dipilih lewat GINEE_AUTH_MODE,
 # atau diuji otomatis lewat endpoint /api/ginee-v3/diagnose).
 AUTH_MODES = (
@@ -203,6 +225,14 @@ def _env_json(name: str) -> Dict[str, Any]:
         return {}
 
 
+def _strip_bearer(value: str) -> str:
+    """Token sesi dashboard Ginee: terima `Bearer eyJ...` maupun `eyJ...`."""
+    text = (value or "").strip().strip('"').strip("'")
+    if text.lower().startswith("bearer "):
+        text = text[7:].strip()
+    return text
+
+
 def get_config() -> Dict[str, Any]:
     load_local_env()
     auth_mode = (os.getenv("GINEE_AUTH_MODE") or DEFAULT_AUTH_MODE).strip().lower()
@@ -263,6 +293,19 @@ def get_config() -> Dict[str, Any]:
         "page_size": int(os.getenv("GINEE_PAGE_SIZE") or 100),
         "batch_get_chunk": int(os.getenv("GINEE_BATCH_GET_CHUNK") or 100),
         "label_chunk_size": int(os.getenv("GINEE_LABEL_CHUNK_SIZE") or 50),
+        # Sesi dashboard Ginee (erp.ginee.com) — dipakai untuk mencetak label
+        # Shopee yang ditolak Open API. Token = header `authorization: Bearer ...`
+        # dari request dashboard (lihat DASHBOARD_PRINT_PATH di atas).
+        "dashboard_base_url": (
+            os.getenv("GINEE_DASHBOARD_BASE_URL") or DASHBOARD_BASE_URL
+        ).strip().rstrip("/"),
+        "dashboard_token": _strip_bearer(os.getenv("GINEE_DASHBOARD_TOKEN") or ""),
+        "dashboard_print_path": (
+            os.getenv("GINEE_DASHBOARD_PRINT_PATH") or DASHBOARD_PRINT_PATH
+        ).strip(),
+        "dashboard_chunk_size": int(
+            os.getenv("GINEE_DASHBOARD_CHUNK_SIZE") or DASHBOARD_CHUNK_SIZE
+        ),
     }
 
 
@@ -931,3 +974,114 @@ def build_oms_fast_print_payload(
     if isinstance(extra, dict):
         payload.update(extra)
     return payload
+
+
+# ---------------------------------------------------------------------------
+# Dashboard internal Ginee (erp.ginee.com) — cetak label channel Shopee
+# ---------------------------------------------------------------------------
+def is_dashboard_configured(cfg: Optional[Dict[str, Any]] = None) -> bool:
+    """True bila token sesi dashboard Ginee (GINEE_DASHBOARD_TOKEN) sudah diset."""
+    cfg = cfg or get_config()
+    return bool(cfg.get("dashboard_token"))
+
+
+def build_dashboard_print_payload(order_ids: List[str]) -> Dict[str, Any]:
+    """Body `POST /saas/order-print/create` (dashboard Ginee, executeType SYNC).
+
+    Bentuk ini direkam dari dashboard Ginee saat mencetak label Shopee:
+    `executeType: "SYNC"` membuat Ginee langsung membalas URL PDF gabungan di
+    `data.docContents` (tanpa polling task).
+    """
+    return {
+        "docType": DASHBOARD_PRINT_DOC_TYPE,
+        "executeType": DASHBOARD_EXECUTE_TYPE,
+        "orderIds": [str(x) for x in order_ids],
+    }
+
+
+async def dashboard_print_labels(
+    cfg: Dict[str, Any],
+    order_ids: List[str],
+    timeout: float = 180.0,
+) -> Tuple[List[str], str]:
+    """Minta dashboard Ginee mencetak label untuk `order_ids` (sesi login/Bearer).
+
+    Return (pdf_urls, pesan_error). `pdf_urls` = URL PDF gabungan di CDN Ginee
+    (satu URL untuk seluruh orderId di request ini; bisa langsung diunduh tanpa
+    login karena OSS presigned). `pesan_error` kosong bila sukses.
+
+    Catatan uji live 28-12-2026: 1.200 orderId sekali panggil masih SUCCESS,
+    1.400 kena HTTP 504, 1.600+ -> PARAMETER_ERROR "File gagal disediakan".
+    """
+    token = cfg.get("dashboard_token") or ""
+    if not token:
+        return [], "Token sesi dashboard Ginee belum diset (GINEE_DASHBOARD_TOKEN di .env.ginee)."
+
+    base = cfg["dashboard_base_url"]
+    url = f"{base}{cfg['dashboard_print_path']}"
+    headers = {
+        "accept": "application/json, text/plain, */*",
+        "accept-language": "id",
+        "authorization": f"Bearer {token}",
+        "content-type": "application/json",
+        "origin": base,
+        "referer": f"{base}/order",
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+        "user-agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+        ),
+    }
+    body = json.dumps(build_dashboard_print_payload(order_ids), separators=(",", ":"))
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(url, content=body.encode("utf-8"), headers=headers)
+    except httpx.TimeoutException:
+        return [], (
+            f"Timeout {int(timeout)} dtk saat minta cetak {len(order_ids):,} order ke dashboard "
+            "Ginee — jumlah order per panggilan terlalu banyak."
+        )
+    except Exception as exc:
+        return [], f"Gagal menghubungi dashboard Ginee ({url}): {exc}"
+
+    raw_text = response.text or ""
+    try:
+        parsed: Any = response.json()
+    except Exception:
+        parsed = None
+
+    if response.status_code != 200:
+        detail = describe_error(response.status_code, parsed, raw_text)
+        if response.status_code == 504:
+            detail += " (dashboard Ginee timeout — jumlah order per panggilan terlalu banyak)"
+        return [], detail
+    if not isinstance(parsed, dict):
+        return [], f"Respons dashboard Ginee tidak dikenali: {raw_text[:200]}"
+
+    code = str(parsed.get("code") or "").strip().upper()
+    message = str(parsed.get("message") or "").strip()
+    if code != "SUCCESS":
+        if code == "TOKEN_INVALID":
+            return [], (
+                "Token sesi dashboard Ginee kadaluarsa atau ditolak (TOKEN_INVALID). Login ulang ke "
+                "erp.ginee.com, ambil token Bearer baru (DevTools > Network > klik request order-print "
+                "> Copy as cURL > bagian 'authorization: Bearer ...'), lalu perbarui "
+                "GINEE_DASHBOARD_TOKEN di .env.ginee dan restart backend."
+            )
+        if "file gagal disediakan" in message.lower():
+            return [], (
+                f"Dashboard Ginee gagal menyiapkan file untuk {len(order_ids):,} order ({message}) — "
+                "jumlah order per panggilan terlalu banyak."
+            )
+        return [], f"Dashboard Ginee menolak cetak ({code or 'tanpa kode'}): {message or 'tanpa pesan'}"
+
+    data = parsed.get("data") if isinstance(parsed.get("data"), dict) else {}
+    docs = data.get("docContents") or []
+    urls = [str(u).strip() for u in docs if isinstance(u, str) and str(u).strip()]
+    if not urls:
+        err = str(data.get("errorMessage") or "").strip()
+        return [], "Dashboard Ginee tidak mengembalikan URL PDF" + (f": {err}" if err else "")
+    return urls, ""
+

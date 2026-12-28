@@ -40,6 +40,7 @@ import {
 import { absBetaUrl, gineeBetaApi, waitForJob } from './gineeBetaApi';
 import type {
     BatchFile,
+    DashboardLabelsResult,
     GineeOrder,
     GineeStatus,
     IndexStatus,
@@ -183,7 +184,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     // Hasil proses
     // ------------------------------------------------------------------
     const [job, setJob] = useState<Job | null>(null);
-    const [running, setRunning] = useState<'' | 'sync' | 'lookup' | 'labels' | 'batches'>('');
+    const [running, setRunning] = useState<'' | 'sync' | 'lookup' | 'labels' | 'dash' | 'batches'>('');
     const [errorMsg, setErrorMsg] = useState('');
     const [sessionId, setSessionId] = useState('');
     const [syncResult, setSyncResult] = useState<SyncOrdersResult | null>(null);
@@ -204,7 +205,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
 
     const runJob = useCallback(
         async (
-            kind: 'sync' | 'lookup' | 'labels' | 'batches',
+            kind: 'sync' | 'lookup' | 'labels' | 'dash' | 'batches',
             start: () => Promise<{ job_id: string }>,
         ): Promise<Job | null> => {
             setRunning(kind);
@@ -365,6 +366,37 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
             }
         }
     }, [sessionId, selectedIds, effectiveMode, chunkSize, runJob, notify]);
+
+    /**
+     * Cetak label lewat SESI DASHBOARD Ginee (erp.ginee.com) — jalur order
+     * Shopee yang ditolak Open API ("Printing does not support custom
+     * templates"). Backend memanggil endpoint internal dashboard memakai token
+     * GINEE_DASHBOARD_TOKEN (bisa ribuan order per job), lalu PDF gabungannya
+     * ikut diproses seperti label biasa: klik "Proses & Buat Batch" setelahnya.
+     */
+    const handleDashboardLabels = useCallback(async () => {
+        if (!sessionId || selectedIds.length === 0) return;
+        setBatchResult(null);
+        setLabelNote('');
+        const finished = await runJob('dash', () =>
+            gineeBetaApi.dashboardLabels({
+                session_id: sessionId,
+                order_ids: selectedIds,
+                mode: effectiveMode,
+            }),
+        );
+        const result = finished?.result as DashboardLabelsResult | undefined;
+        if (finished?.status === 'done' && result) {
+            const failedCount = result.failed_count || 0;
+            setLabelNote(
+                `Label dicetak lewat dashboard Ginee: ${fmt(result.orders_covered)} pesanan dalam ` +
+                `${fmt(result.chunks)} PDF (${fmt(result.total_pdf_urls)} URL).` +
+                (failedCount ? ` ${fmt(failedCount)} pesanan gagal dicetak.` : '') +
+                ' Lanjut klik "Proses & Buat Batch".',
+            );
+            notify(`Label ${fmt(result.orders_covered)} pesanan siap dari dashboard Ginee.`);
+        }
+    }, [sessionId, selectedIds, effectiveMode, runJob, notify]);
 
     /**
      * Jalur cadangan saat Ginee menolak cetak label lewat API (mis. semua order
@@ -1063,6 +1095,22 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             </button>
                             <button
                                 type="button"
+                                onClick={() => void handleDashboardLabels()}
+                                disabled={busy || !sessionId || selected.size === 0}
+                                title={
+                                    status?.dashboard?.configured
+                                        ? 'Cetak label massal lewat sesi login dashboard Ginee (jalur Shopee).'
+                                        : 'Token dashboard Ginee belum diset: isi GINEE_DASHBOARD_TOKEN di .env.ginee lalu restart backend.'
+                                }
+                                className="px-4 py-2 rounded-lg border border-sky-200 bg-sky-50 text-sky-700 text-sm font-semibold hover:bg-sky-100 disabled:opacity-50 flex items-center gap-2"
+                            >
+                                <FiPrinter className="w-4 h-4" />
+                                {running === 'dash'
+                                    ? 'Mencetak label Shopee...'
+                                    : `Cetak Label Shopee (Dashboard) (${fmt(selected.size)} resi)`}
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => void handleProcessBatches()}
                                 disabled={busy || !sessionId || selected.size === 0}
                                 className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-2"
@@ -1104,6 +1152,15 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             sebagai PDF &rarr; upload di sini, lalu klik "Proses &amp; Buat Batch". Halaman dicocokkan
                             otomatis lewat No. Resi / No. Pesanan.
                         </div>
+                        {status?.dashboard && !status.dashboard.configured && (
+                            <div className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded-lg p-2.5 break-words">
+                                Tombol &quot;Cetak Label Shopee (Dashboard)&quot; belum aktif: token sesi dashboard Ginee
+                                belum diset. Login ke erp.ginee.com &rarr; F12 &rarr; tab Network &rarr; klik request
+                                <code> order-print </code> &rarr; klik kanan &rarr; Copy as cURL &rarr; ambil bagian
+                                &quot;authorization: Bearer ...&quot; &rarr; simpan sebagai <code>GINEE_DASHBOARD_TOKEN</code>{' '}
+                                di <code>.env.ginee</code> &rarr; restart backend.
+                            </div>
+                        )}
                         {manualNote && (
                             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 break-words">
                                 {manualNote}

@@ -43,6 +43,16 @@ export interface GineeStatus {
     page_size: number;
     batch_get_chunk?: number;
     label_chunk_size: number;
+    /** Sesi dashboard Ginee (erp.ginee.com) — dipakai cetak label Shopee. */
+    dashboard?: {
+        configured: boolean;
+        base_url: string;
+        print_path: string;
+        token_set: boolean;
+        token_preview: string;
+        chunk_size: number;
+        env: string;
+    };
     notes: string[];
 }
 
@@ -145,6 +155,12 @@ export interface ManualLabelsResult {
     warnings: string[];
     orders: Array<{ orderId: string; orderSn: string; trackingNumber: string; pages: number }>;
 }
+
+/**
+ * Hasil cetak label lewat sesi dashboard Ginee (erp.ginee.com) — jalur order
+ * Shopee yang ditolak Open API. Bentuk respons sama dengan FetchLabelsResult.
+ */
+export type DashboardLabelsResult = FetchLabelsResult;
 
 export interface BatchFile {
     index: number;

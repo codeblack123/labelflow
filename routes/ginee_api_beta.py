@@ -82,6 +82,7 @@ from .ginee_index import (
 )
 from .ginee_v3_client import (
     AUTH_MODES,
+    DASHBOARD_MAX_CHUNK_SIZE,
     build_list_order_payload,
     build_oms_batch_get_payload,
     build_oms_fast_print_payload,
@@ -91,12 +92,14 @@ from .ginee_v3_client import (
     build_print_awb_payload,
     build_print_order_payload,
     collect_pdf_urls,
+    dashboard_print_labels,
     describe_error,
     extract_next_cursor,
     extract_orders_page,
     get_config,
     ginee_request,
     is_configured,
+    is_dashboard_configured,
     load_local_env,
     looks_like_success,
     mask_secret,
@@ -2342,9 +2345,12 @@ def _label_error_hint(reasons: Iterable[str], channels: Iterable[str] = ()) -> s
             "Shopee sudah aktif (Pengaturan Pesanan > Template Label), cetak via API "
             "teruji tetap menolak untuk semua shop & ekspedisi Shopee (SPX Hemat/Standard/"
             "Instant, SiCepat, Anteraja), sedangkan TikTok & Lazada normal. Jalan pintas "
-            "tanpa menunggu Ginee: cetak manual label Shopee dari dashboard Ginee (bisa "
-            "massal) -> simpan PDF -> klik 'Upload PDF Label Manual' di halaman ini, halaman "
-            "label dicocokkan otomatis lalu ikut digabung saat 'Proses & Buat Batch'."
+            "tanpa menunggu Ginee: klik 'Cetak Label Shopee (Dashboard)' di halaman ini — "
+            "backend mencetak label Shopee lewat sesi dashboard Ginee memakai token "
+            "GINEE_DASHBOARD_TOKEN (ribuan order sekaligus). Bila token belum diset: cetak "
+            "manual label Shopee dari dashboard Ginee (bisa massal) -> simpan PDF -> klik "
+            "'Upload PDF Label Manual' di halaman ini. Halaman label dicocokkan otomatis "
+            "lalu ikut digabung saat 'Proses & Buat Batch'."
         )
     return (
         "Template label shop tersebut masih 'Custom Template' di Ginee. Cetak lewat API "
@@ -2698,6 +2704,163 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Job 2b: Cetak label lewat SESI DASHBOARD Ginee (erp.ginee.com)
+#   Jalur untuk channel Shopee: Open API Ginee menolak cetak label Shopee
+#   ("Printing does not support custom templates"), padahal dashboard Ginee
+#   bisa. Backend memanggil endpoint internal dashboard
+#     POST {dashboard}/saas/order-print/create
+#          {"docType":"SHIPPING_LABEL","executeType":"SYNC","orderIds":[...]}
+#   yang langsung membalas data.docContents = [URL PDF gabungan di CDN Ginee].
+#   URL itu disimpan sebagai chunk `ginee-dashboard` lalu diproses seperti
+#   label biasa (halaman dicocokkan ke pesanan saat "Proses & Buat Batch").
+#   Hasil uji live 28-12-2026: 10 order Shopee -> 1 PDF 10 halaman (418 KB);
+#   1.200 orderId sekali panggil sukses, 1.400 kena 504, 1.600+ gagal.
+#   Chunk yang gagal otomatis dipecah dua lalu dicoba ulang (s.d. 25 order).
+# ---------------------------------------------------------------------------
+_DASHBOARD_MIN_SPLIT = 25
+
+
+async def _dashboard_print_chunk(
+    cfg: dict,
+    ids: List[str],
+    job: dict,
+) -> Tuple[List[Tuple[List[str], List[str]]], Dict[str, str]]:
+    """Cetak satu chunk lewat dashboard Ginee; gagal -> pecah dua lalu ulangi.
+
+    Return: ([(order_ids, pdf_urls), ...], {order_id: alasan_gagal}).
+    """
+    urls, error = await dashboard_print_labels(cfg, ids)
+    if urls:
+        return [(ids, urls)], {}
+    if len(ids) > _DASHBOARD_MIN_SPLIT:
+        mid = len(ids) // 2
+        _job_log(
+            job,
+            f"  Gagal minta {len(ids):,} order sekaligus ({error[:160]}) — dipecah jadi "
+            f"{mid:,} + {len(ids) - mid:,} lalu dicoba lagi.",
+            "warn",
+        )
+        done_a, fail_a = await _dashboard_print_chunk(cfg, ids[:mid], job)
+        done_b, fail_b = await _dashboard_print_chunk(cfg, ids[mid:], job)
+        merged = dict(fail_a)
+        merged.update(fail_b)
+        return done_a + done_b, merged
+    _job_log(job, f"  {len(ids):,} order gagal dicetak lewat dashboard: {error[:200]}", "warn")
+    return [], {oid: error for oid in ids}
+
+
+async def _dashboard_labels_runner(job: dict, req: "DashboardLabelsRequest") -> dict:
+    session = _require_session(req.session_id)
+    mode = (req.mode or session.get("mode") or "live").strip().lower()
+
+    order_ids: List[str] = []
+    for raw in req.order_ids or []:
+        oid = str(raw)
+        if oid in session["orders"] and oid not in order_ids:
+            order_ids.append(oid)
+    if not order_ids:
+        raise HTTPException(400, "Tidak ada pesanan terpilih yang valid di sesi ini.")
+
+    cfg = get_config()
+    if not is_dashboard_configured(cfg):
+        raise HTTPException(
+            400,
+            "Token sesi dashboard Ginee belum diset. Login ke erp.ginee.com -> buka DevTools (F12) -> "
+            "tab Network -> klik salah satu request (mis. order-print) -> klik kanan -> Copy -> "
+            "Copy as cURL -> ambil bagian 'authorization: Bearer ...' -> simpan sebagai "
+            "GINEE_DASHBOARD_TOKEN=<token> di file .env.ginee -> restart backend.",
+        )
+
+    chunk_size = int(req.chunk_size or cfg.get("dashboard_chunk_size") or 500)
+    chunk_size = max(1, min(chunk_size, DASHBOARD_MAX_CHUNK_SIZE))
+    chunks = [order_ids[i:i + chunk_size] for i in range(0, len(order_ids), chunk_size)]
+    _job_log(
+        job,
+        f"Mencetak label {len(order_ids):,} pesanan lewat sesi dashboard Ginee dalam "
+        f"{len(chunks)} chunk (maks {chunk_size:,} order/chunk).",
+        "info",
+    )
+
+    chunk_store: Dict[str, dict] = dict(session.get("label_chunks") or {})
+    details: List[dict] = []
+    total_urls = 0
+    failed_all: Dict[str, str] = {}
+    index = len(chunk_store)
+
+    for idx, ids in enumerate(chunks):
+        _job_progress(
+            job,
+            5 + (idx / len(chunks)) * 90,
+            f"Cetak label dashboard {idx + 1}/{len(chunks)}",
+        )
+        _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: minta label {len(ids):,} order ...")
+        done_parts, failed = await _dashboard_print_chunk(cfg, ids, job)
+        for part_ids, urls in done_parts:
+            index += 1
+            chunk_store[f"{part_ids[0]}:{len(part_ids)}:dash"] = {
+                "index": index,
+                "order_ids": part_ids,
+                "pdf_urls": urls,
+                "mock": False,
+                "source": "ginee-dashboard",
+                "labeled_ids": list(part_ids),
+                "failed": {},
+            }
+            total_urls += len(urls)
+            details.append({
+                "index": index,
+                "count": len(part_ids),
+                "pdf_urls": len(urls),
+                "labeled": len(part_ids),
+                "failed": 0,
+                "source": "ginee-dashboard",
+            })
+            _job_log(job, f"  → {len(urls)} URL PDF diterima (label {len(part_ids):,} order).", "ok")
+        failed_all.update(failed)
+        await asyncio.sleep(0.05)
+
+    session["label_chunks"] = chunk_store
+
+    if not total_urls:
+        first = next(iter(failed_all.values()), "")
+        raise HTTPException(
+            502,
+            "Gagal cetak label lewat dashboard Ginee. "
+            + (first[:300] or "Tidak ada PDF yang dihasilkan."),
+        )
+
+    if mode == "live":
+        printed_ids = [
+            str(oid)
+            for chunk in chunk_store.values()
+            if chunk.get("source") == "ginee-dashboard"
+            for oid in (chunk.get("labeled_ids") or [])
+        ]
+        if printed_ids:
+            try:
+                _index_get().mark_printed(printed_ids)
+            except Exception as exc:  # pragma: no cover - index hanya cache
+                print(f"[GINEE BETA] Index lokal gagal ditandai PRINTED: {exc}")
+
+    await _state_mark(job, req.session_id, "labeled")
+    return {
+        "session_id": req.session_id,
+        "mode": mode,
+        "chunks": len(details),
+        "chunk_size": chunk_size,
+        "orders_covered": sum(int(d["count"]) for d in details),
+        "total_pdf_urls": total_urls,
+        "failed_count": len(failed_all),
+        "failed_orders": [
+            {"orderId": oid, "reason": str(reason)[:200]}
+            for oid, reason in list(failed_all.items())[:200]
+        ],
+        "hint": "",
+        "details": details,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Job 3: Unduh label -> cocokkan -> urutkan per Rak -> potong batch -> ZIP
 # ---------------------------------------------------------------------------
 async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> dict:
@@ -2993,6 +3156,14 @@ class FetchLabelsRequest(BaseModel):
     chunk_size: Optional[int] = None
 
 
+class DashboardLabelsRequest(BaseModel):
+    """Cetak label lewat sesi dashboard Ginee (erp.ginee.com) — jalur Shopee."""
+    session_id: str
+    order_ids: Optional[List[str]] = None
+    mode: Optional[str] = None
+    chunk_size: Optional[int] = None   # default GINEE_DASHBOARD_CHUNK_SIZE (500)
+
+
 class ProcessBatchesRequest(BaseModel):
     session_id: str
     order_ids: Optional[List[str]] = None
@@ -3061,6 +3232,16 @@ async def ginee_beta_status() -> dict:
         "page_size": cfg["page_size"],
         "batch_get_chunk": cfg["batch_get_chunk"],
         "label_chunk_size": cfg["label_chunk_size"],
+        # Sesi dashboard Ginee (erp.ginee.com) untuk cetak label Shopee.
+        "dashboard": {
+            "configured": is_dashboard_configured(cfg),
+            "base_url": cfg["dashboard_base_url"],
+            "print_path": cfg["dashboard_print_path"],
+            "token_set": bool(cfg["dashboard_token"]),
+            "token_preview": mask_secret(cfg["dashboard_token"]) if cfg["dashboard_token"] else "",
+            "chunk_size": cfg["dashboard_chunk_size"],
+            "env": "GINEE_DASHBOARD_TOKEN (.env.ginee)",
+        },
         "state_store": {
             "configured": bool(state_url and state_key),
             "url": state_url,
@@ -3303,6 +3484,15 @@ async def ginee_beta_fetch_labels(req: FetchLabelsRequest) -> dict:
     _prune_state()
     _require_session(req.session_id)
     job = _start_job("fetch-labels", req.session_id, lambda j: _fetch_labels_runner(j, req))
+    return {"job_id": job["id"], "session_id": req.session_id, "kind": job["kind"]}
+
+
+@router.post("/dashboard-labels")
+async def ginee_beta_dashboard_labels(req: DashboardLabelsRequest) -> dict:
+    """Cetak label lewat sesi dashboard Ginee (jalur Shopee, tanpa batas 100)."""
+    _prune_state()
+    _require_session(req.session_id)
+    job = _start_job("dashboard-labels", req.session_id, lambda j: _dashboard_labels_runner(j, req))
     return {"job_id": job["id"], "session_id": req.session_id, "kind": job["kind"]}
 
 
