@@ -31,6 +31,7 @@ from fastapi import FastAPI  # noqa: E402
 from routes.ginee_api_beta import (  # noqa: E402
     _build_mock_label_pdf,
     _label_error_hint,
+    _shopee_route_split,
     _short_label_reason,
     router,
 )
@@ -73,7 +74,30 @@ async def main() -> int:
             "hint non-Shopee harus menunjuk Ginee > Pengaturan Pesanan > Template Label"
         assert _label_error_hint(["printX: HTTP 500: boom"], ["SHOPEE_ID"]) == "", \
             "alasan non-template tidak boleh menghasilkan hint"
+        assert "GINEE_DASHBOARD_TOKEN" in _label_error_hint([sample], ["SHOPEE_ID"]), \
+            "hint Shopee harus menyebut token dashboard (order Shopee dialihkan otomatis)"
+        dash_fail = (
+            "Gagal cetak label lewat dashboard Ginee. Token sesi dashboard Ginee kadaluarsa "
+            "atau ditolak (TOKEN_INVALID)."
+        )
+        assert "TOKEN_INVALID" in _label_error_hint([dash_fail], ["SHOPEE_ID"]), \
+            "hint kegagalan dashboard harus menunjuk pembaruan GINEE_DASHBOARD_TOKEN"
         print("[0] helper _short_label_reason/_label_error_hint -> OK")
+
+        # [0a] Routing channel: order Shopee -> jalur dashboard, channel lain -> Open API
+        api_ids, dash_ids = _shopee_route_split(
+            {
+                "A": {"channel": "SHOPEE_ID"},
+                "B": {"channel": "TIKTOK_ID"},
+                "C": {"channel": "shopee_id"},
+                "D": {},
+                "E": {"channel": "LAZADA_ID"},
+            },
+            ["A", "B", "C", "D", "E"],
+        )
+        assert api_ids == ["B", "D", "E"], api_ids
+        assert dash_ids == ["A", "C"], dash_ids
+        print("[0a] routing Shopee -> dashboard / lain -> Open API -> OK")
 
         # [0b] Helper jalur dashboard Ginee (cetak label Shopee) — tanpa memanggil Ginee
         payload = build_dashboard_print_payload(["SO1", "SO2"])

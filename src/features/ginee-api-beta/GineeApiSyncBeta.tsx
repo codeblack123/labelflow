@@ -353,9 +353,13 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
         const result = finished?.result;
         if (finished?.status === 'done' && result) {
             const failedCount = result.failed_count || 0;
+            const dashOrders = result.dashboard_orders || 0;
             setLabelNote(
                 `${fmt(result.chunks)} chunk label siap untuk ${fmt(result.orders_covered)} pesanan ` +
                 `(${fmt(result.total_pdf_urls)} URL PDF).` +
+                (dashOrders
+                    ? ` ${fmt(dashOrders)} order Shopee dicetak otomatis lewat sesi dashboard Ginee.`
+                    : '') +
                 (failedCount ? ` ${fmt(failedCount)} pesanan ditolak Ginee saat cetak label.` : '') +
                 (result.hint ? ` ${result.hint}` : ''),
             );
@@ -1086,6 +1090,11 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                                 type="button"
                                 onClick={() => void handleFetchLabels()}
                                 disabled={busy || !sessionId || selected.size === 0}
+                                title={
+                                    status?.dashboard?.configured
+                                        ? 'Order Shopee otomatis dicetak lewat sesi dashboard Ginee; channel lain lewat Open API.'
+                                        : 'Cetak label lewat Open API Ginee (order Shopee akan ditolak sampai GINEE_DASHBOARD_TOKEN diset).'
+                                }
                                 className="px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 disabled:opacity-50 flex items-center gap-2"
                             >
                                 <FiPrinter className="w-4 h-4" />
@@ -1148,9 +1157,11 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             </label>
                         </div>
                         <div className="text-[11px] text-gray-500">
-                            Order yang ditolak Ginee (mis. Shopee): cetak labelnya dari dashboard Ginee &rarr; simpan
-                            sebagai PDF &rarr; upload di sini, lalu klik "Proses &amp; Buat Batch". Halaman dicocokkan
-                            otomatis lewat No. Resi / No. Pesanan.
+                            Order Shopee dicetak otomatis lewat sesi dashboard Ginee saat "Ambil Label AWB" / "Cari &amp;
+                            Ambil Label" (bila <code>GINEE_DASHBOARD_TOKEN</code> sudah diset); channel lain tetap lewat
+                            Open API. <strong>Upload PDF Label Manual</strong> = cadangan: pakai bila token belum
+                            diset/kadaluarsa atau label dicetak dari luar &mdash; halaman dicocokkan otomatis lewat No.
+                            Resi / No. Pesanan.
                         </div>
                         {status?.dashboard && !status.dashboard.configured && (
                             <div className="text-[11px] text-sky-800 bg-sky-50 border border-sky-200 rounded-lg p-2.5 break-words">

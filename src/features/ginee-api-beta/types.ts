@@ -125,6 +125,11 @@ export interface FetchLabelsResult {
     chunks: number;
     chunk_size: number;
     orders_covered: number;
+    /**
+     * Jumlah order Shopee yang dialihkan otomatis ke sesi dashboard Ginee
+     * (hanya terisi bila GINEE_DASHBOARD_TOKEN sudah diset).
+     */
+    dashboard_orders?: number;
     total_pdf_urls: number;
     /** Jumlah order yang ditolak Ginee saat cetak label (mis. template custom). */
     failed_count?: number;

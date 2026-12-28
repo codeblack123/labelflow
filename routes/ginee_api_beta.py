@@ -2318,6 +2318,32 @@ def _session_chunks(session: dict) -> List[dict]:
     return list(chunks.values()) if isinstance(chunks, dict) else list(chunks)
 
 
+def _shopee_route_split(
+    orders: Dict[str, dict],
+    order_ids: Iterable[str],
+) -> Tuple[List[str], List[str]]:
+    """Pisahkan order Shopee dari order channel lain.
+
+    Dipakai "Ambil Label AWB" (dan `lookup-orders` dengan `auto_labels`):
+    Open API Ginee menolak cetak label Shopee ("Printing does not support custom
+    templates" — teruji 28-12-2026 untuk semua shop & ekspedisi Shopee),
+    sedangkan sesi dashboard Ginee bisa. Jadi order ber-channel SHOPEE*
+    dialihkan otomatis ke jalur dashboard, order lain tetap lewat Open API.
+
+    Return: (order_non_shopee, order_shopee) — urutan dipertahankan.
+    """
+    api_ids: List[str] = []
+    dash_ids: List[str] = []
+    for oid in order_ids:
+        key = str(oid)
+        channel = str((orders.get(key) or {}).get("channel") or "").strip().upper()
+        if channel.startswith("SHOPEE"):
+            dash_ids.append(key)
+        else:
+            api_ids.append(key)
+    return api_ids, dash_ids
+
+
 def _label_error_hint(reasons: Iterable[str], channels: Iterable[str] = ()) -> str:
     """Saran perbaikan bila Ginee menolak cetak label (dibaca dari pesan Ginee).
 
@@ -2333,6 +2359,26 @@ def _label_error_hint(reasons: Iterable[str], channels: Iterable[str] = ()) -> s
     """
     text = " ".join(str(r or "") for r in reasons).lower()
     chans = {str(c or "").strip().upper() for c in channels if str(c or "").strip()}
+    if "dashboard ginee" in text:
+        # Jalur dashboard (erp.ginee.com) gagal: token kadaluarsa / file terlalu
+        # besar. Petunjuk perbaikannya beda dari kasus template di bawah.
+        return (
+            "Cetak label lewat sesi dashboard Ginee gagal. Bila pesannya TOKEN_INVALID, login "
+            "ulang ke erp.ginee.com -> F12 > tab Network -> klik request order-print -> klik "
+            "kanan > Copy as cURL -> ambil bagian 'authorization: Bearer ...' -> perbarui "
+            "GINEE_DASHBOARD_TOKEN di .env.ginee -> restart backend. Bila pesannya menyebut "
+            "jumlah order terlalu banyak, kecilkan GINEE_DASHBOARD_CHUNK_SIZE (mis. 300). "
+            "Sementara itu label bisa dicetak manual dari dashboard Ginee lalu diupload lewat "
+            "'Upload PDF Label Manual'."
+        )
+    if "belum tergenerate" in text:
+        # Ginee belum menyiapkan file label channel untuk order tsb (baru masuk /
+        # baru pindah status) -> minta operator menyinkronkan ulang pesanan.
+        return (
+            "Ginee belum menyiapkan label channel untuk order yang ditolak ('Label pengiriman Channel "
+            "belum tergenerate'). Klik 'Sinkronkan Pesanan' (atau sinkronkan ulang di dashboard Ginee) "
+            "lalu ulangi 'Ambil Label AWB' — order channel lain yang sudah dapat label tidak terpengaruh."
+        )
     looks_template = "custom template" in text or (
         "does not support" in text and "template" in text
     )
@@ -2344,13 +2390,13 @@ def _label_error_hint(reasons: Iterable[str], channels: Iterable[str] = ()) -> s
             "dengan template custom di sisi Ginee. Walau Channel Template Label untuk "
             "Shopee sudah aktif (Pengaturan Pesanan > Template Label), cetak via API "
             "teruji tetap menolak untuk semua shop & ekspedisi Shopee (SPX Hemat/Standard/"
-            "Instant, SiCepat, Anteraja), sedangkan TikTok & Lazada normal. Jalan pintas "
-            "tanpa menunggu Ginee: klik 'Cetak Label Shopee (Dashboard)' di halaman ini — "
-            "backend mencetak label Shopee lewat sesi dashboard Ginee memakai token "
-            "GINEE_DASHBOARD_TOKEN (ribuan order sekaligus). Bila token belum diset: cetak "
-            "manual label Shopee dari dashboard Ginee (bisa massal) -> simpan PDF -> klik "
-            "'Upload PDF Label Manual' di halaman ini. Halaman label dicocokkan otomatis "
-            "lalu ikut digabung saat 'Proses & Buat Batch'."
+            "Instant, SiCepat, Anteraja), sedangkan TikTok & Lazada normal. Solusinya: isi "
+            "GINEE_DASHBOARD_TOKEN di .env.ginee supaya order Shopee otomatis dicetak lewat "
+            "sesi dashboard Ginee (dipakai 'Ambil Label AWB' maupun tombol 'Cetak Label "
+            "Shopee (Dashboard)'). Selama token belum diset: cetak manual label Shopee dari "
+            "dashboard Ginee (bisa massal) -> simpan PDF -> klik 'Upload PDF Label Manual' di "
+            "halaman ini. Halaman label dicocokkan otomatis lalu ikut digabung saat 'Proses & "
+            "Buat Batch'."
         )
     return (
         "Template label shop tersebut masih 'Custom Template' di Ginee. Cetak lewat API "
@@ -2621,6 +2667,9 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
     details: List[dict] = []
     total_urls = 0
     failed_all: Dict[str, str] = {}
+    dash_ids: List[str] = []          # order Shopee yang dialihkan ke sesi dashboard
+    dash_result: Optional[dict] = None
+    api_error = ""                    # error Open API (bila satu chunk gagal total)
 
     if mode == "mock":
         for idx, ids in enumerate(chunks):
@@ -2640,10 +2689,32 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
         cfg = get_config()
         if not is_configured(cfg):
             raise HTTPException(400, "Kredensial Ginee belum diset — tidak bisa mencetak label.")
+        # Open API Ginee menolak cetak label Shopee -> bila token sesi dashboard
+        # sudah diset, order Shopee langsung dialihkan ke jalur dashboard supaya
+        # pemanggil tidak perlu klik "Cetak Label Shopee (Dashboard)" terpisah.
+        if is_dashboard_configured(cfg):
+            api_ids, dash_ids = _shopee_route_split(session.get("orders") or {}, order_ids)
+            if dash_ids:
+                _job_log(
+                    job,
+                    f"{len(dash_ids):,} order Shopee dialihkan ke sesi dashboard Ginee "
+                    f"(Open API Ginee menolak label Shopee)"
+                    + (f"; {len(api_ids):,} order channel lain lewat Open API." if api_ids else "."),
+                    "info",
+                )
+                chunks = [api_ids[i:i + chunk_size] for i in range(0, len(api_ids), chunk_size)]
         for idx, ids in enumerate(chunks):
             _job_progress(job, 5 + (idx / len(chunks)) * 90, f"Mencetak label {idx + 1}/{len(chunks)}")
             _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: minta label {len(ids)} order ...")
-            urls, source, labeled, failed = await _request_labels(cfg, ids, job)
+            try:
+                urls, source, labeled, failed = await _request_labels(cfg, ids, job)
+            except HTTPException as exc:
+                # Chunk gagal total (mis. semua order ditolak). Jangan hentikan job:
+                # order Shopee yang dialihkan ke dashboard tetap harus dicetak.
+                api_error = api_error or str(exc.detail)
+                failed_all.update({oid: str(exc.detail) for oid in ids})
+                _job_log(job, f"  Chunk {idx + 1} gagal total: {str(exc.detail)[:300]}", "warn")
+                continue
             key = f"{ids[0]}:{len(ids)}"
             chunk_store[key] = {
                 "index": idx + 1, "order_ids": ids, "pdf_urls": urls, "mock": False, "source": source,
@@ -2662,6 +2733,38 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
             await asyncio.sleep(0.05)
 
     session["label_chunks"] = chunk_store
+
+    # Order Shopee (dialihkan di atas) dicetak lewat sesi dashboard Ginee.
+    # Chunk-nya (source="ginee-dashboard") masuk ke sesi yang sama sehingga
+    # "Proses & Buat Batch" menggabungkan order Shopee + channel lain.
+    dash_error = ""
+    if dash_ids:
+        try:
+            dash_result = await _dashboard_labels_runner(
+                job,
+                DashboardLabelsRequest(
+                    session_id=req.session_id, order_ids=dash_ids, mode=mode,
+                ),
+            )
+        except HTTPException as exc:
+            dash_error = str(exc.detail)
+            _job_log(job, f"Cetak label Shopee lewat dashboard Ginee gagal: {dash_error[:300]}", "warn")
+            failed_all.update({oid: dash_error for oid in dash_ids})
+        else:
+            total_urls += int(dash_result.get("total_pdf_urls") or 0)
+            details.extend(dash_result.get("details") or [])
+            for item in dash_result.get("failed_orders") or []:
+                oid = str(item.get("orderId") or "")
+                if oid:
+                    failed_all.setdefault(oid, str(item.get("reason") or ""))
+
+    # Tidak ada satu pun PDF (Open API maupun dashboard) -> job gagal dengan
+    # pesan asli Ginee; bila sebagian dapat label, kegagalan sisanya dilaporkan
+    # lewat failed_orders + hint.
+    if mode != "mock" and not total_urls:
+        detail = api_error or dash_error
+        raise HTTPException(502, detail or "Gagal ambil label AWB. Tidak ada PDF yang dihasilkan Ginee.")
+
     if mode == "live":
         # Label yang sudah diminta dari Ginee -> tandai PRINTED di index lokal.
         # Hanya order yang BENAR-BENAR dapat label (bukan seluruh chunk).
@@ -2689,9 +2792,10 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
     return {
         "session_id": req.session_id,
         "mode": mode,
-        "chunks": len(chunks),
+        "chunks": len(chunks) + int((dash_result or {}).get("chunks") or 0),
         "chunk_size": chunk_size,
         "orders_covered": len(order_ids),
+        "dashboard_orders": len(dash_ids),
         "total_pdf_urls": total_urls,
         "failed_count": len(failed_all),
         "failed_orders": [

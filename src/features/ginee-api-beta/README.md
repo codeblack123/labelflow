@@ -23,13 +23,14 @@ Menu: **Ginee API Sync (Beta)** (`?menu=gineeApiBeta`).
    sekaligus mencetak label dan membuat batch PDF + ZIP. Hasilnya membuat sesi baru, jadi tombol
    **Ambil Label AWB** / **Proses & Buat Batch** tetap bisa dipakai seperti biasa.
 6. Pilih/centang pesanan (cari, filter mapping, pilih semua yang tampil).
-7. **Ambil Label AWB** → job `fetch-labels` (opsional di mode mock).
-8. **Cetak Label Shopee (Dashboard)** → job `dashboard-labels`: cetak label lewat sesi login dashboard
-   Ginee memakai token `GINEE_DASHBOARD_TOKEN` — jalur untuk order Shopee yang ditolak Open API,
-   ribuan order sekaligus (lihat 2.6).
-9. **Upload PDF Label Manual** (opsional, untuk order yang ditolak Ginee — mis. Shopee): cetak
-   labelnya dari dashboard Ginee, simpan PDF, lalu upload di sini — halaman dicocokkan otomatis ke
-   pesanan sesi (lihat 2.5).
+7. **Ambil Label AWB** → job `fetch-labels` (opsional di mode mock). Order ber-channel `SHOPEE*`
+   otomatis dialihkan ke sesi dashboard Ginee (bila `GINEE_DASHBOARD_TOKEN` diset), channel lain
+   lewat Open API — lihat 2.6.
+8. **Cetak Label Shopee (Dashboard)** → job `dashboard-labels`: cetak khusus order Shopee lewat sesi
+   login dashboard Ginee (token `GINEE_DASHBOARD_TOKEN`), ribuan order sekaligus (lihat 2.6).
+9. **Upload PDF Label Manual** (cadangan): bila token dashboard belum diset/kedaluwarsa atau label
+   dicetak dari luar — cetak labelnya dari dashboard Ginee, simpan PDF, lalu upload di sini; halaman
+   dicocokkan otomatis ke pesanan sesi (lihat 2.5).
 10. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
 
 Urutan resi di dalam batch mengikuti **Zona/Nomor Rak** (natural sort), lalu ID Internal, lalu Order SN.
@@ -220,10 +221,10 @@ mencocokkan lokal**:
   Ginee (Pengaturan Pesanan > Template Label). Dua channel lain **berhasil** dapat `pdfUrl`:
   TikTok (SiCepat — pakai template custom karena TikTok per ekspedisi) dan Lazada.
   Kesimpulan: cetak label Shopee lewat API sedang tidak didukung Ginee untuk akun ini. Jalan
-  keluarnya **tidak perlu menunggu Ginee**: cetak manual label Shopee dari dashboard Ginee lalu
-  upload PDF-nya lewat tombol **Upload PDF Label Manual** (lihat bagian "Jalur cadangan: upload
-  PDF label manual" di bawah). Hint untuk channel Shopee karena itu mengarahkan ke tombol
-  tersebut, bukan ke setelan template.
+  keluarnya **tidak perlu menunggu Ginee**: pakai sesi dashboard Ginee (bagian 2.6) — order Shopee
+  dialihkan otomatis saat "Ambil Label AWB" / "Cari & Ambil Label" (atau lewat tombol **Cetak Label
+  Shopee (Dashboard)**), jadi satu klik cetak semua channel. Selama token dashboard belum diset,
+  hint mengarahkan ke **Upload PDF Label Manual** (bagian 2.5) — bukan ke setelan template.
 * Mode `mock` membuat satu pesanan dummy per nomor (semua dianggap ketemu) supaya alurnya bisa
   diuji tanpa kredensial — lihat tahap `[11]`–`[13]` di `routes/_selftest_ginee_beta.py`.
 
@@ -315,10 +316,12 @@ Batasan: tanpa webhook Ginee, “real time” = umur data index (≤ 2 menit unt
 `READY_TO_SHIP` / `PENDING_PAYMENT`, ≤ 15 menit untuk sisiran penuh); index hanya mencakup
 jendela 30 jam; SQLite lokal hanya di PC operator (tidak sinkron antar-PC).
 
-### 2.5 Jalur cadangan: upload PDF label manual (order yang ditolak Ginee, mis. Shopee)
+### 2.5 Jalur cadangan: upload PDF label manual (bila token dashboard belum diset/kadaluarsa)
 
-Karena cetak label Shopee lewat API ditolak Ginee di level channel (lihat catatan 28-12-2026 di
-atas), label Shopee **tidak perlu menunggu Ginee Support**:
+Sejak 2.6 ada, jalur ini **tidak wajib lagi**: order Shopee dicetak otomatis lewat sesi dashboard
+Ginee oleh "Ambil Label AWB" / "Cari & Ambil Label". Upload manual tetap disediakan untuk keadaan
+darurat — token `GINEE_DASHBOARD_TOKEN` belum diset atau sudah kedaluwarsa, order tetap ditolak
+dashboard, atau label datang dari luar aplikasi:
 
 1. Di dashboard Ginee: filter order Shopee → pilih semua → **Print** label (bisa massal) → simpan
    sebagai PDF (kalau hasilnya ZIP, ekstrak dulu — boleh juga upload ZIP-nya satu per satu PDF-nya).
@@ -384,7 +387,12 @@ Cara pakai:
    lalu **restart backend**. Token kedaluwarsa → jawaban `TOKEN_INVALID` (pesan di UI menyuruh ulangi
    langkah ini).
 2. Di halaman *Ginee API Sync (Beta)*: sinkronkan/lookup pesanan → pilih order → klik
-   **Cetak Label Shopee (Dashboard)** (tombol biru muda, di sebelah "Ambil Label AWB").
+   **Ambil Label AWB** seperti biasa. Order ber-channel `SHOPEE*` **otomatis dialihkan** ke sesi
+   dashboard (`_shopee_route_split`), order channel lain tetap lewat Open API — jadi satu klik
+   mencetak semua channel dan tidak ada lagi pesan "Printing does not support custom templates".
+   Tombol terpisah **Cetak Label Shopee (Dashboard)** (biru muda, di sebelah "Ambil Label AWB")
+   tetap ada untuk mencetak khusus order Shopee (mis. bila "Proses & Buat Batch" ingin dijalankan
+   terpisah).
 3. Klik **Proses & Buat Batch** seperti biasa — halaman PDF gabungan dicocokkan ke pesanan lewat
    `_match_label_pages()` (No. Resi → No. Pesanan → Order ID), lalu diurutkan per Zona/Nomor Rak dan
    dipotong per N resi.
@@ -394,6 +402,17 @@ Backend (`_dashboard_labels_runner`):
 * Chunk disimpan di sesi sebagai `label_chunks` dengan `source="ginee-dashboard"` + `pdf_urls`
   (presigned URL CDN Ginee, tanpa login). `process-batches` mengunduh URL itu lalu mencocokkan
   halaman seperti label dari API — tidak ada kode baru di jalur batch.
+* **Routing otomatis** (`_shopee_route_split`, dipakai `_fetch_labels_runner`): saat "Ambil Label
+  AWB" / `lookup-orders` + `auto_labels` dijalankan dan token dashboard diset, order ber-channel
+  `SHOPEE*` dicetak lewat `_dashboard_labels_runner`, sisanya lewat Open API. Jadi operator tidak
+  lagi melihat error `Printing does not support custom templates`; hasil `fetch-labels` menambah
+  field `dashboard_orders` (jumlah order Shopee yang dialihkan). Bila jalur dashboard gagal padahal
+  channel lain dapat label, order Shopee masuk `failed_orders` + `hint` (TOKEN_INVALID → perbarui
+  `GINEE_DASHBOARD_TOKEN`; "jumlah order terlalu banyak" → kecilkan `GINEE_DASHBOARD_CHUNK_SIZE`).
+  Chunk Open API yang gagal total tidak menghentikan jalur dashboard: job tetap `done` dengan
+  `failed_orders` berisi order yang ditolak (mis. 28-12-2026 TikTok `Label pengiriman Channel belum
+  tergenerate` → hint "Sinkronkan Pesanan" lalu ulangi). Job hanya gagal (HTTP 502) bila **tidak ada
+  satu pun** PDF dari kedua jalur.
 * `labelPrintStatus` di index lokal ditandai `PRINTED` (order memang tercetak di Ginee).
 * Respons job sama bentuknya dengan `fetch-labels`: `chunks`, `chunk_size`, `orders_covered`,
   `total_pdf_urls`, `failed_count`, `failed_orders[]`, `details[]`.
@@ -481,8 +500,10 @@ python routes/_selftest_ginee_beta.py
 ```
 
 Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/50/20 resi, 120 halaman) → ZIP + PDF,
+`[0]` hint error (termasuk hint Shopee + hint kegagalan dashboard) & `[0a]` routing channel
+(`_shopee_route_split`: `SHOPEE*` → dashboard, channel lain → Open API),
 `[0b]` helper jalur dashboard Ginee (body `order-print/create` + `_strip_bearer`) dan `[1b]` blok `status.dashboard`
-(configured == token_set, chunk_size, print_path) — keduanya tanpa memanggil Ginee,
+(configured == token_set, chunk_size, print_path) — semuanya tanpa memanggil Ginee,
 `[3b]`/`[3c]` upload PDF label manual di sesi mock terpisah (4 order) → 1 batch / 1 resi dari halaman upload,
 lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap),
 lalu `[11]`–`[13]` job `lookup-orders`: 3 nomor dari teks tempelan → ketemu 3/3 → `auto_labels` → 1 batch 3 halaman
