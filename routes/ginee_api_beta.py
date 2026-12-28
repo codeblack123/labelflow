@@ -53,6 +53,8 @@ jalan normal walau folder `routes/` dihapus.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import math
 import os
 import random
@@ -68,7 +70,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import fitz  # PyMuPDF
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -2313,26 +2315,94 @@ def _session_chunks(session: dict) -> List[dict]:
     return list(chunks.values()) if isinstance(chunks, dict) else list(chunks)
 
 
-def _label_error_hint(reasons: Iterable[str]) -> str:
+def _label_error_hint(reasons: Iterable[str], channels: Iterable[str] = ()) -> str:
     """Saran perbaikan bila Ginee menolak cetak label (dibaca dari pesan Ginee).
 
-    Dipakai supaya UI bisa menjelaskan SEBAB-nya, bukan hanya daftar nomor yang
-    tidak mendapat halaman label.
+    `channels` = channelId order yang ditolak (mis. SHOPEE_ID). Dipakai untuk
+    membedakan dua kasus yang gejalanya sama ("custom template"):
+      * Shopee — teruji 28-12-2026: SEMUA shop & ekspedisi Shopee ditolak walau
+        Channel Template Label untuk Shopee sudah aktif, sementara TikTok dan
+        Lazada normal. Jadi ini batasan Ginee untuk channel Shopee: cetak manual
+        dari dashboard Ginee lalu upload PDF-nya lewat POST /manual-labels, bukan
+        setelan app.
+      * Channel lain — benar setelan template belum channel: tunjuk menu
+        Ginee > Pengaturan Pesanan > Template Label.
     """
     text = " ".join(str(r or "") for r in reasons).lower()
-    if "custom template" in text:
+    chans = {str(c or "").strip().upper() for c in channels if str(c or "").strip()}
+    looks_template = "custom template" in text or (
+        "does not support" in text and "template" in text
+    )
+    if not looks_template:
+        return ""
+    if "SHOPEE_ID" in chans:
         return (
-            "Template cetak di dashboard Ginee masih 'Custom Template' untuk pesanan "
-            "tersebut. Cetak lewat API hanya mendukung template channel: buka Ginee > "
-            "Pengaturan > Template Cetak, pilih template channel (bukan custom) untuk "
-            "shop terkait, lalu ulangi 'Ambil Label AWB'."
+            "Ginee menolak cetak label Shopee lewat API: order Shopee masih diproses "
+            "dengan template custom di sisi Ginee. Walau Channel Template Label untuk "
+            "Shopee sudah aktif (Pengaturan Pesanan > Template Label), cetak via API "
+            "teruji tetap menolak untuk semua shop & ekspedisi Shopee (SPX Hemat/Standard/"
+            "Instant, SiCepat, Anteraja), sedangkan TikTok & Lazada normal. Jalan pintas "
+            "tanpa menunggu Ginee: cetak manual label Shopee dari dashboard Ginee (bisa "
+            "massal) -> simpan PDF -> klik 'Upload PDF Label Manual' di halaman ini, halaman "
+            "label dicocokkan otomatis lalu ikut digabung saat 'Proses & Buat Batch'."
         )
-    if "does not support" in text and "template" in text:
-        return (
-            "Ginee menolak cetak label karena template cetak shop tersebut tidak didukung "
-            "API. Ganti ke template channel di Ginee > Pengaturan > Template Cetak."
-        )
-    return ""
+    return (
+        "Template label shop tersebut masih 'Custom Template' di Ginee. Cetak lewat API "
+        "hanya mendukung template channel: buka Ginee > Pengaturan Pesanan > Template "
+        "Label (tombol 'Ubah'), aktifkan channel template untuk channel tersebut, lalu "
+        "ulangi 'Ambil Label AWB'."
+    )
+
+
+async def _failed_shop_info(cfg: dict, order_ids: List[str]) -> dict:
+    """Info channel + shop dari order yang ditolak saat cetak label.
+
+    API cetak Ginee tidak menyebut channel/shop, jadi detail order ditarik lewat
+    batch-get: `channelId` (SHOPEE_ID/TIKTOK_ID/...), `shopId` (id shop di
+    Ginee), `externalShopId` (id shop di marketplace). Return:
+    `{"note": "Order yang ditolak milik: SHOPEE_ID / shop Ginee SH… / ID shop 146….",
+       "channels": ["SHOPEE_ID"]}`
+    Gagal/kosong -> note kosong (tidak pernah menggagalkan job).
+    """
+    ids = [str(x) for x in order_ids if x]
+    empty = {"note": "", "channels": []}
+    if not ids or (cfg.get("api_style") or "").strip().lower() != "oms_v3":
+        return empty
+    chunk_size = max(1, min(int(cfg.get("batch_get_chunk") or 100), 100))
+    shops: Dict[Tuple[str, str], str] = {}   # (channelId, shopId) -> externalShopId
+    for i in range(0, len(ids), chunk_size):
+        payload = build_oms_batch_get_payload(cfg, ids[i:i + chunk_size])
+        try:
+            status_code, parsed, _raw = await ginee_request(cfg, cfg["batch_get_path"], payload)
+        except Exception:
+            continue
+        if not looks_like_success(status_code, parsed):
+            continue
+        data = parsed.get("data") if isinstance(parsed, dict) else None
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, dict):
+                continue
+            chan = str(item.get("channelId") or "").strip().upper()
+            sid = str(item.get("shopId") or "").strip()
+            ext = str(item.get("externalShopId") or "").strip()
+            if chan or sid or ext:
+                shops.setdefault((chan, sid), ext)
+        if len(ids) > chunk_size:
+            await asyncio.sleep(0.25)   # QPS batch-get = 5
+    if not shops:
+        return empty
+    channels = sorted({chan for (chan, _sid) in shops if chan})
+    parts: List[str] = []
+    for (chan, sid), ext in list(shops.items())[:4]:
+        bits = []
+        if chan:
+            bits.append(chan)
+        if sid:
+            bits.append(f"shop Ginee {sid}")
+        if ext:
+            bits.append(f"ID shop marketplace {ext}")
+        parts.append(" / ".join(bits))
+    return {"note": "Order yang ditolak milik: " + "; ".join(parts) + ".", "channels": channels}
 
 
 def _short_label_reason(detail: str) -> str:
@@ -2473,7 +2543,10 @@ async def _request_labels_oms(
         await asyncio.sleep(0.25)   # QPS PrintAWB = 5
 
     if not urls:
-        hint = _label_error_hint([first_error])
+        info = await _failed_shop_info(cfg, list(failed.keys())) if failed else {"note": "", "channels": []}
+        hint = _label_error_hint([first_error], info["channels"])
+        if hint and info["note"]:
+            hint = f"{hint} {info['note']}"
         raise HTTPException(
             502,
             f"Gagal ambil label AWB. {first_error or 'tidak ada PDF yang dihasilkan Ginee'}"
@@ -2598,6 +2671,12 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
                 print(f"[GINEE BETA] Index lokal gagal ditandai PRINTED: {exc}")
 
     hint = _label_error_hint(failed_all.values()) if failed_all else ""
+    if hint and mode == "live":
+        # Sebutkan channel + shop yang ditolak; channel menentukan jenis sarannya.
+        info = await _failed_shop_info(get_config(), list(failed_all.keys()))
+        hint = _label_error_hint(failed_all.values(), info["channels"])
+        if info["note"]:
+            hint = f"{hint} {info['note']}"
     if hint:
         _job_log(job, hint, "warn")
     await _state_mark(job, req.session_id, "labeled")
@@ -2690,6 +2769,21 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
             for oid, page_list in pages.items():
                 if oid in selected_ids:
                     pages_by_order.setdefault(oid, []).extend(page_list)
+
+        # Halaman dari upload PDF manual (label yang dicetak dari dashboard Ginee)
+        local_pages = chunk.get("local_pages") or {}
+        got_local = 0
+        for oid, b64_pages in local_pages.items():
+            if oid not in selected_ids:
+                continue
+            for b64 in b64_pages or []:
+                try:
+                    pages_by_order.setdefault(oid, []).append(base64.b64decode(b64))
+                    got_local += 1
+                except Exception:
+                    continue
+        if got_local:
+            _job_log(job, f"  {got_local} halaman label dari upload manual (dashboard Ginee).")
         await asyncio.sleep(0)
 
     if not pages_by_order:
@@ -2719,7 +2813,15 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
 
     if missing:
         _job_log(job, f"{len(missing):,} pesanan tanpa halaman label — dilewati.", "warn")
-    missing_hint = _label_error_hint(reason_by_order.get(o["orderId"], "") for o in missing)
+    missing_reasons = [reason_by_order.get(o["orderId"], "") for o in missing]
+    missing_hint = _label_error_hint(missing_reasons)
+    if missing_hint and mode == "live":
+        cfg_missing = get_config()
+        if is_configured(cfg_missing):
+            info = await _failed_shop_info(cfg_missing, [o["orderId"] for o in missing])
+            missing_hint = _label_error_hint(missing_reasons, info["channels"])
+            if info["note"]:
+                missing_hint = f"{missing_hint} {info['note']}"
     if missing_hint:
         _job_log(job, missing_hint, "warn")
     total_pages = sum(int(b["pages"]) for b in batches)
@@ -2751,6 +2853,120 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
         "batches": batches,
         "zip_url": zip_url,
         "zip_name": f"Ginee_Resi_{len(batches)}_Batch.zip",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Jalur cadangan: upload PDF label yang dicetak MANUAL dari dashboard Ginee
+#   Dipakai saat Ginee menolak cetak lewat API (mis. semua order SHOPEE_ID:
+#   "Printing does not support custom templates"). Operator cetak label Shopee
+#   dari dashboard Ginee -> simpan PDF -> upload di sini; tiap halaman dicocokkan
+#   ke pesanan sesi lewat teks halaman (No. Resi / No. Pesanan) lalu ikut
+#   digabung saat 'Proses & Buat Batch' — tanpa memanggil API cetak Ginee.
+# ---------------------------------------------------------------------------
+def _parse_id_list(value: str) -> List[str]:
+    """Terima JSON array (`["SO.."]`) atau daftar dipisah baris/koma."""
+    text = str(value or "").strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        parsed = None
+    if isinstance(parsed, list):
+        raw_ids = [str(x).strip() for x in parsed]
+    elif isinstance(parsed, str):
+        raw_ids = [parsed.strip()]
+    else:
+        raw_ids = [p.strip().strip('"').strip("'") for p in re.split(r"[\s,;]+", text)]
+    out: List[str] = []
+    for oid in raw_ids:
+        if oid and oid not in out:
+            out.append(oid)
+    return out
+
+
+@router.post("/manual-labels")
+async def ginee_beta_manual_labels(
+    session_id: str = Form(...),
+    file: UploadFile = File(...),
+    order_ids: str = Form(""),
+    mode: str = Form(""),
+) -> dict:
+    """Simpan halaman label dari PDF yang dicetak manual (dashboard Ginee).
+
+    `order_ids` (opsional, JSON array / dipisah koma) membatasi kandidat
+    pencocokan; kosong = semua pesanan sesi. Halaman yang cocok disimpan di
+    chunk `upload-manual` pada sesi (in-memory) dan dipakai oleh
+    `POST /process-batches`.
+    """
+    _prune_state()
+    session = _require_session(session_id)
+    pdf_bytes = await file.read()
+    if not pdf_bytes:
+        raise HTTPException(400, "File PDF kosong.")
+    if not pdf_bytes[:5].startswith(b"%PDF"):
+        raise HTTPException(400, "File bukan PDF. Ekspor label dari dashboard Ginee dalam format PDF.")
+
+    wanted = _parse_id_list(order_ids)
+    candidates = [session["orders"][oid] for oid in wanted if oid in session["orders"]]
+    if not candidates:
+        candidates = list(session["orders"].values())
+    if not candidates:
+        raise HTTPException(400, "Sesi ini belum berisi pesanan. Jalankan 'Sinkronkan Pesanan' dulu.")
+
+    pages_by_order, unmatched, notes = await asyncio.to_thread(
+        _match_label_pages, candidates, pdf_bytes
+    )
+    if not pages_by_order:
+        raise HTTPException(
+            400,
+            "Tidak ada halaman PDF yang cocok dengan pesanan di sesi ini. Pastikan PDF berisi label "
+            "pesanan yang sama (No. Resi / No. Pesanan terbaca di halaman). " + " ".join(notes),
+        )
+
+    chunk_store: Dict[str, dict] = dict(session.get("label_chunks") or {})
+    matched_ids = list(pages_by_order.keys())
+    filename = os.path.basename(file.filename or "label-manual.pdf")
+    chunk_store[f"manual:{uuid.uuid4().hex[:8]}"] = {
+        "index": len(chunk_store) + 1,
+        "order_ids": matched_ids,
+        "pdf_urls": [],
+        "mock": False,
+        "source": "upload-manual",
+        "labeled_ids": matched_ids,
+        "failed": {},
+        "filename": filename,
+        "local_pages": {
+            oid: [base64.b64encode(p).decode("ascii") for p in plist]
+            for oid, plist in pages_by_order.items()
+        },
+    }
+    session["label_chunks"] = chunk_store
+
+    if (mode or session.get("mode") or "live").strip().lower() == "live":
+        try:
+            _index_get().mark_printed(matched_ids)
+        except Exception as exc:  # pragma: no cover - index hanya cache
+            print(f"[GINEE BETA] Index lokal gagal ditandai PRINTED: {exc}")
+
+    orders_out = []
+    for oid in matched_ids[:200]:
+        order = session["orders"].get(oid) or {}
+        orders_out.append({
+            "orderId": oid,
+            "orderSn": order.get("orderSn") or "",
+            "trackingNumber": order.get("trackingNumber") or "",
+            "pages": len(pages_by_order.get(oid) or []),
+        })
+    return {
+        "session_id": session_id,
+        "filename": filename,
+        "matched_orders": len(matched_ids),
+        "pages_matched": sum(len(v) for v in pages_by_order.values()),
+        "unmatched_pages": unmatched,
+        "warnings": notes,
+        "orders": orders_out,
     }
 
 

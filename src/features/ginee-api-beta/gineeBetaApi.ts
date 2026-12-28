@@ -13,6 +13,7 @@ import type {
     Job,
     LookupOrdersPayload,
     LookupOrdersResult,
+    ManualLabelsResult,
     ProcessBatchesResult,
     SyncOrdersPayload,
     SyncOrdersResult,
@@ -78,6 +79,36 @@ export const gineeBetaApi = {
         batch_size: number;
         mode?: string;
     }) => post<{ job_id: string }>('/process-batches', body),
+    /**
+     * Upload PDF label yang dicetak manual dari dashboard Ginee (dipakai untuk
+     * order yang ditolak API cetak Ginee, mis. semua order Shopee). Multipart,
+     * jadi tidak memakai helper `request` yang memaksa Content-Type JSON.
+     */
+    uploadManualLabels: async (body: {
+        session_id: string;
+        file: File;
+        order_ids?: string[];
+        mode?: string;
+    }): Promise<ManualLabelsResult> => {
+        const form = new FormData();
+        form.append('session_id', body.session_id);
+        form.append('file', body.file);
+        if (body.mode) form.append('mode', body.mode);
+        if (body.order_ids && body.order_ids.length) {
+            form.append('order_ids', JSON.stringify(body.order_ids));
+        }
+        let resp: Response;
+        try {
+            resp = await fetch(`${gineeBetaBaseUrl()}/manual-labels`, { method: 'POST', body: form });
+        } catch (err: any) {
+            throw new Error(
+                `Tidak bisa menghubungi backend (${API_CONFIG.BASE_URL}). ` +
+                `Pastikan server Python sudah berjalan. Detail: ${err?.message || err}`
+            );
+        }
+        if (!resp.ok) throw new Error(await parseError(resp));
+        return (await resp.json()) as ManualLabelsResult;
+    },
     job: (jobId: string) => request<Job>(`/jobs/${encodeURIComponent(jobId)}`),
     indexStatus: () => request<IndexStatus>('/index/status'),
     indexRefresh: () => post<{ ok: boolean; queued?: boolean; message?: string }>('/index/refresh', {}),

@@ -33,6 +33,7 @@ import {
     FiPrinter,
     FiRefreshCw,
     FiSearch,
+    FiUpload,
     FiWifi,
     FiXCircle,
 } from 'react-icons/fi';
@@ -46,6 +47,7 @@ import type {
     JobLog,
     LookupOrdersResult,
     LookupRow,
+    ManualLabelsResult,
     ProcessBatchesResult,
     SyncOrdersResult,
 } from './types';
@@ -190,6 +192,8 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     const [search, setSearch] = useState('');
     const [mapFilter, setMapFilter] = useState<'all' | 'mapped' | 'unmapped'>('all');
     const [labelNote, setLabelNote] = useState('');
+    const [manualBusy, setManualBusy] = useState(false);
+    const [manualNote, setManualNote] = useState('');
     const [batchResult, setBatchResult] = useState<ProcessBatchesResult | null>(null);
     const cancelledRef = useRef(false);
 
@@ -235,6 +239,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     const handleSync = useCallback(async () => {
         setBatchResult(null);
         setLabelNote('');
+        setManualNote('');
         const finished = await runJob('sync', () =>
             gineeBetaApi.syncOrders({
                 mode: effectiveMode,
@@ -270,6 +275,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
         }
         setBatchResult(null);
         setLabelNote('');
+        setManualNote('');
         setLookupResult(null);
         const finished = await runJob('lookup', () =>
             gineeBetaApi.lookupOrders({
@@ -359,6 +365,37 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
             }
         }
     }, [sessionId, selectedIds, effectiveMode, chunkSize, runJob, notify]);
+
+    /**
+     * Jalur cadangan saat Ginee menolak cetak label lewat API (mis. semua order
+     * Shopee): operator cetak label dari dashboard Ginee -> simpan PDF -> upload
+     * di sini. Halaman dicocokkan ke pesanan sesi (No. Resi / No. Pesanan) oleh
+     * backend, lalu ikut digabung saat "Proses & Buat Batch".
+     */
+    const handleManualUpload = useCallback(async (file: File | null) => {
+        if (!file || !sessionId) return;
+        setManualBusy(true);
+        setManualNote('');
+        try {
+            const res: ManualLabelsResult = await gineeBetaApi.uploadManualLabels({
+                session_id: sessionId,
+                file,
+                order_ids: selectedIds.length ? selectedIds : undefined,
+                mode: effectiveMode,
+            });
+            setManualNote(
+                `${fmt(res.matched_orders)} pesanan dapat halaman label dari ${res.filename}` +
+                ` (${fmt(res.pages_matched)} halaman)` +
+                (res.unmatched_pages ? `, ${fmt(res.unmatched_pages)} halaman tidak cocok.` : '.') +
+                ' Lanjut klik "Proses & Buat Batch".',
+            );
+            notify(`${fmt(res.matched_orders)} pesanan dapat label dari upload manual.`);
+        } catch (err: any) {
+            setManualNote(`Gagal upload label manual: ${String(err?.message || err)}`);
+        } finally {
+            setManualBusy(false);
+        }
+    }, [sessionId, selectedIds, effectiveMode, notify]);
 
     const handleProcessBatches = useCallback(async () => {
         if (!sessionId || selectedIds.length === 0) return;
@@ -1040,7 +1077,38 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                                     Mode simulasi: "Ambil Label AWB" opsional — batch bisa langsung dibuat.
                                 </span>
                             )}
+                            <label
+                                className={`px-4 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-sm font-semibold hover:bg-amber-100 flex items-center gap-2 ${
+                                    busy || !sessionId || manualBusy
+                                        ? 'opacity-50 cursor-not-allowed'
+                                        : 'cursor-pointer'
+                                }`}
+                            >
+                                <FiUpload className="w-4 h-4" />
+                                {manualBusy ? 'Mengunggah...' : 'Upload PDF Label Manual'}
+                                <input
+                                    type="file"
+                                    accept="application/pdf,.pdf"
+                                    className="hidden"
+                                    disabled={busy || !sessionId || manualBusy}
+                                    onChange={(e) => {
+                                        const f = e.target.files?.[0] || null;
+                                        e.target.value = '';
+                                        void handleManualUpload(f);
+                                    }}
+                                />
+                            </label>
                         </div>
+                        <div className="text-[11px] text-gray-500">
+                            Order yang ditolak Ginee (mis. Shopee): cetak labelnya dari dashboard Ginee &rarr; simpan
+                            sebagai PDF &rarr; upload di sini, lalu klik "Proses &amp; Buat Batch". Halaman dicocokkan
+                            otomatis lewat No. Resi / No. Pesanan.
+                        </div>
+                        {manualNote && (
+                            <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 break-words">
+                                {manualNote}
+                            </div>
+                        )}
                         {labelNote && (
                             <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
                                 {labelNote}

@@ -131,6 +131,21 @@ export interface FetchLabelsResult {
     }>;
 }
 
+/**
+ * Hasil upload PDF label manual (dicetak dari dashboard Ginee) untuk order yang
+ * ditolak API cetak Ginee (mis. semua order Shopee). Halaman label dicocokkan
+ * ke pesanan sesi lewat teks halaman lalu ikut digabung di "Proses & Buat Batch".
+ */
+export interface ManualLabelsResult {
+    session_id: string;
+    filename: string;
+    matched_orders: number;
+    pages_matched: number;
+    unmatched_pages: number;
+    warnings: string[];
+    orders: Array<{ orderId: string; orderSn: string; trackingNumber: string; pages: number }>;
+}
+
 export interface BatchFile {
     index: number;
     filename: string;

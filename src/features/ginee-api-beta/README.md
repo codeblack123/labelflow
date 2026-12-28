@@ -24,7 +24,10 @@ Menu: **Ginee API Sync (Beta)** (`?menu=gineeApiBeta`).
    **Ambil Label AWB** / **Proses & Buat Batch** tetap bisa dipakai seperti biasa.
 6. Pilih/centang pesanan (cari, filter mapping, pilih semua yang tampil).
 7. **Ambil Label AWB** → job `fetch-labels` (opsional di mode mock).
-8. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
+8. **Upload PDF Label Manual** (opsional, untuk order yang ditolak Ginee — mis. Shopee): cetak
+   labelnya dari dashboard Ginee, simpan PDF, lalu upload di sini — halaman dicocokkan otomatis ke
+   pesanan sesi (lihat 2.5).
+9. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
 
 Urutan resi di dalam batch mengikuti **Zona/Nomor Rak** (natural sort), lalu ID Internal, lalu Order SN.
 Batch kosong (pesanan tanpa halaman label) dilaporkan di panel “tidak mendapat halaman label” —
@@ -196,6 +199,24 @@ mencocokkan lokal**:
   order yang benar-benar dapat PDF (sebelumnya seluruh isi chunk ikut ditandai).
   Kasus 27-12-2026: 5 order Shopee "SPX Hemat" (`SPXID…`) gagal karena template custom shop
   Shopee-nya, bukan karena SKU banyak / label lebih dari 1 halaman.
+* **Hint menyebut channel + shop yang menolak**: `_failed_shop_info()` menarik `channelId` +
+  `shopId` + `externalShopId` order gagal lewat batch-get lalu menambahkannya ke `hint`
+  (`fetch-labels`) dan `missing_label_hint` (`process-batches`), dan channel-nya dipakai
+  `_label_error_hint()` untuk memilih saran yang tepat.
+  Kasus 27-12-2026: kelima order gagal milik `SHOPEE_ID` / `shop Ginee SH67A5DB694CEDFD0001C3C7DE`
+  (ID shop Shopee `1468895646`), sedangkan 4 order yang berhasil milik
+  `SH5FEA972ACFF47E0001959D67` (order Lazada).
+* **Hasil uji 28-12-2026 — masalah template itu level CHANNEL Shopee, bukan per-shop/ekspedisi**:
+  `printFastAWB` ditolak untuk **semua** order Shopee yang diuji, lintas shop dan ekspedisi
+  (3 shop Shopee: `SH67A5…`, `SH5FEA976F…`, `SH6A7316…`; SPX Hemat, SPX Standard, SPX Instant,
+  SiCepat REG, Anteraja Economy) padahal *Channel Template Label* untuk Shopee sudah aktif di
+  Ginee (Pengaturan Pesanan > Template Label). Dua channel lain **berhasil** dapat `pdfUrl`:
+  TikTok (SiCepat — pakai template custom karena TikTok per ekspedisi) dan Lazada.
+  Kesimpulan: cetak label Shopee lewat API sedang tidak didukung Ginee untuk akun ini. Jalan
+  keluarnya **tidak perlu menunggu Ginee**: cetak manual label Shopee dari dashboard Ginee lalu
+  upload PDF-nya lewat tombol **Upload PDF Label Manual** (lihat bagian "Jalur cadangan: upload
+  PDF label manual" di bawah). Hint untuk channel Shopee karena itu mengarahkan ke tombol
+  tersebut, bukan ke setelan template.
 * Mode `mock` membuat satu pesanan dummy per nomor (semua dianggap ketemu) supaya alurnya bisa
   diuji tanpa kredensial — lihat tahap `[11]`–`[13]` di `routes/_selftest_ginee_beta.py`.
 
@@ -287,6 +308,37 @@ Batasan: tanpa webhook Ginee, “real time” = umur data index (≤ 2 menit unt
 `READY_TO_SHIP` / `PENDING_PAYMENT`, ≤ 15 menit untuk sisiran penuh); index hanya mencakup
 jendela 30 jam; SQLite lokal hanya di PC operator (tidak sinkron antar-PC).
 
+### 2.5 Jalur cadangan: upload PDF label manual (order yang ditolak Ginee, mis. Shopee)
+
+Karena cetak label Shopee lewat API ditolak Ginee di level channel (lihat catatan 28-12-2026 di
+atas), label Shopee **tidak perlu menunggu Ginee Support**:
+
+1. Di dashboard Ginee: filter order Shopee → pilih semua → **Print** label (bisa massal) → simpan
+   sebagai PDF (kalau hasilnya ZIP, ekstrak dulu — boleh juga upload ZIP-nya satu per satu PDF-nya).
+2. Di halaman *Ginee API Sync (Beta)*: setelah **Ambil Label AWB** (order non-Shopee dapat label
+   dari API, order Shopee masuk daftar "ditolak"), klik **Upload PDF Label Manual** dan pilih PDF
+   tadi. Klik ulang tombol ini untuk beberapa file PDF.
+3. Klik **Proses & Buat Batch** seperti biasa — halaman hasil upload ikut diurutkan per Zona/Nomor
+   Rak dan dipotong per N resi bersama label dari API.
+
+Cara kerjanya (`POST /api/ginee-v3/manual-labels`, multipart: `session_id`, `file`,
+`order_ids` opsional, `mode`):
+
+* PDF tidak dikirim ke Ginee sama sekali — backend hanya membaca teks tiap halaman (PyMuPDF) lalu
+  mencocokkannya ke pesanan sesi dengan `_match_label_pages()` (kunci: No. Resi → No. Pesanan →
+  Order ID, sama seperti pencocokan label dari API).
+* Halaman yang cocok disimpan sebagai chunk sesi `source="upload-manual"` (`local_pages` berisi
+  halaman PDF dalam base64, in-memory, ikut terhapus saat sesi kedaluwarsa 3 jam) dan dipakai oleh
+  `POST /process-batches` tanpa mengunduh apa pun.
+* Respons: `matched_orders`, `pages_matched`, `unmatched_pages`, `orders[]`
+  (`orderId`/`orderSn`/`trackingNumber`/`pages`). Halaman yang tidak cocok dilaporkan sebagai
+  `unmatched_pages` (biasanya label order di luar sesi/daftar terpilih).
+* Penanda `labelPrintStatus = PRINTED` di index lokal ikut diisi untuk order yang cocok (mode live).
+
+Self-test tahap `[3b]`/`[3c]` menguji jalur ini: sesi mock 4 order → upload PDF label 1 halaman →
+`matched_orders=1`, `unmatched_pages=0` → `process-batches` menghasilkan 1 batch / 1 resi /
+1 halaman dari halaman upload tadi.
+
 ### 2.1 Riwayat sinkronisasi di Supabase VPS
 
 Sesi Ginee tetap hidup di memori (`_SESSIONS`, TTL 3 jam) supaya cepat, tapi **ringkasannya
@@ -343,6 +395,7 @@ job sinkronisasi **tetap sukses** dan hanya menulis peringatan di log
 | POST | `/sync-orders` | Mulai job tarik pesanan → `{ job_id }` |
 | POST | `/lookup-orders` | Mulai job cari dari daftar No. Pesanan / No. Resi (opsional `auto_labels` → langsung label + batch PDF) → `{ job_id }` |
 | POST | `/fetch-labels` | Mulai job ambil PDF label per chunk → `{ job_id }` |
+| POST | `/manual-labels` | Upload PDF label hasil cetak manual dari dashboard Ginee (multipart `session_id`, `file`, opsional `order_ids`) → `{ matched_orders, pages_matched, unmatched_pages, orders }`; dipakai untuk order yang ditolak API cetak (mis. Shopee) |
 | POST | `/process-batches` | Mulai job potong PDF jadi N resi/file + ZIP → `{ job_id }` |
 | GET | `/jobs/{job_id}` | Polling status/progress/log/hasil |
 | GET | `/index/status` | Ringkasan index pesanan aktif + status worker (`by_status`, `moved_by_status`, `last_run_ago`, `next_run_in`, `intervals`) |
@@ -364,6 +417,7 @@ python routes/_selftest_ginee_beta.py
 ```
 
 Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/50/20 resi, 120 halaman) → ZIP + PDF,
+`[3b]`/`[3c]` upload PDF label manual di sesi mock terpisah (4 order) → 1 batch / 1 resi dari halaman upload,
 lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap),
 lalu `[11]`–`[13]` job `lookup-orders`: 3 nomor dari teks tempelan → ketemu 3/3 → `auto_labels` → 1 batch 3 halaman
 → ZIP, dan daftar kosong ditolak. Self-test memaksa `GINEE_INDEX_ENABLED=0` + `GINEE_INDEX_PATH` di folder temp

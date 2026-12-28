@@ -11,6 +11,7 @@ sync-orders (mock) -> process-batches (mock) -> unduh ZIP + 1 file batch.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 
@@ -27,7 +28,12 @@ os.environ["GINEE_INDEX_PATH"] = os.path.join(
 import httpx  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 
-from routes.ginee_api_beta import router  # noqa: E402
+from routes.ginee_api_beta import (  # noqa: E402
+    _build_mock_label_pdf,
+    _label_error_hint,
+    _short_label_reason,
+    router,
+)
 
 app = FastAPI()
 app.include_router(router)
@@ -49,6 +55,22 @@ async def _wait_job(client: httpx.AsyncClient, job_id: str, timeout: float = 120
 async def main() -> int:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://selftest", timeout=120.0) as client:
+        # [0] Helper teks alasan + hint (tanpa memanggil Ginee)
+        sample = (
+            "SO1 -> printFastAWB: HTTP 200: PARAMETER_ERROR:Printing does not support custom "
+            "templates. Please switch to the channel template | printAWB: HTTP 200: {}"
+        )
+        assert _short_label_reason(sample).startswith("PARAMETER_ERROR:Printing does not support")
+        assert "manual" in _label_error_hint([sample], ["SHOPEE_ID"]), \
+            "hint untuk channel Shopee harus menyebut cetak manual dari dashboard Ginee"
+        assert "Upload PDF Label Manual" in _label_error_hint([sample], ["SHOPEE_ID"]), \
+            "hint Shopee harus menunjuk tombol 'Upload PDF Label Manual' di halaman ini"
+        assert "Template Label" in _label_error_hint([sample], ["TIKTOK_ID"]), \
+            "hint non-Shopee harus menunjuk Ginee > Pengaturan Pesanan > Template Label"
+        assert _label_error_hint(["printX: HTTP 500: boom"], ["SHOPEE_ID"]) == "", \
+            "alasan non-template tidak boleh menghasilkan hint"
+        print("[0] helper _short_label_reason/_label_error_hint -> OK")
+
         status = (await client.get("/api/ginee-v3/status")).json()
         print(f"[1] GET /status -> configured={status['configured']} auth_mode={status['auth_mode']}")
 
@@ -81,6 +103,55 @@ async def main() -> int:
         assert job["status"] == "done", f"fetch-labels gagal: {job.get('error')}"
         print(f"[3] fetch-labels -> chunks={job['result']['chunks']}, "
               f"covered={job['result']['orders_covered']}")
+
+        # [3b] Jalur cadangan: upload PDF label manual (mis. label Shopee yang
+        # dicetak dari dashboard Ginee karena API cetak menolak template custom).
+        # Sesi terpisah supaya tidak mengubah hitungan batch di tahap [4].
+        resp = await client.post("/api/ginee-v3/sync-orders", json={
+            "mode": "mock",
+            "mock_count": 4,
+            "status": "READY_TO_SHIP",
+            "max_orders": 5000,
+            "gudang_id": "",
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"sync-orders (manual) gagal: {job.get('error')}"
+        session_manual = job["result"]["session_id"]
+        order_manual = job["result"]["orders"][0]
+        manual_pdf = _build_mock_label_pdf([order_manual])
+        resp = await client.post(
+            "/api/ginee-v3/manual-labels",
+            data={
+                "session_id": session_manual,
+                "order_ids": json.dumps([order_manual["orderId"]]),
+                "mode": "mock",
+            },
+            files={"file": ("label-manual.pdf", manual_pdf, "application/pdf")},
+        )
+        resp.raise_for_status()
+        uploaded = resp.json()
+        assert uploaded["matched_orders"] == 1, f"upload manual tidak cocok: {uploaded}"
+        assert uploaded["pages_matched"] == 1 and uploaded["unmatched_pages"] == 0, uploaded
+        print(f"[3b] upload manual -> {uploaded['matched_orders']} order, "
+              f"{uploaded['pages_matched']} halaman, tak cocok={uploaded['unmatched_pages']}")
+
+        resp = await client.post("/api/ginee-v3/process-batches", json={
+            "session_id": session_manual,
+            "order_ids": [order_manual["orderId"]],
+            "batch_size": 50,
+            "mode": "mock",
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"process-batches (manual) gagal: {job.get('error')}"
+        res_manual = job["result"]
+        assert res_manual["total_orders_in_batches"] == 1, (
+            "halaman hasil upload manual tidak dipakai di 'Proses & Buat Batch': "
+            f"{res_manual['total_orders_in_batches']} resi"
+        )
+        print(f"[3c] batch dari upload manual -> batches={res_manual['total_batches']}, "
+              f"resi={res_manual['total_orders_in_batches']}, halaman={res_manual['total_pages']}")
 
         resp = await client.post("/api/ginee-v3/process-batches", json={
             "session_id": session_id,
