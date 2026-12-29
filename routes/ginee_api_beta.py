@@ -930,19 +930,44 @@ def _build_zip(files: List[str], zip_path: str) -> str:
     return zip_path
 
 
-async def _download_bytes(url: str, timeout: float = 180.0) -> bytes:
-    try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            resp = await client.get(url)
-            if resp.status_code >= 400:
-                raise HTTPException(502, f"Unduh PDF gagal (HTTP {resp.status_code}) dari {url[:80]}")
-            if not resp.content:
-                raise HTTPException(502, f"PDF kosong dari {url[:80]}")
-            return resp.content
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(502, f"Gagal unduh PDF label: {exc}")
+# Unduhan label dibuat paralel: untuk 1.765 order (1 PDF per order di OMS V3)
+# unduhan berurutan + 1 koneksi baru per URL memakan beberapa menit. Satu
+# httpx.AsyncClient dipakai bersama (keep-alive) + 6 unduhan sekaligus.
+DOWNLOAD_CONCURRENCY = 6
+
+
+async def _download_pdfs(
+    urls: List[str],
+    concurrency: int = DOWNLOAD_CONCURRENCY,
+) -> Tuple[List[bytes], List[str]]:
+    """Unduh banyak PDF label sekaligus; urutan hasil ikut urutan `urls`.
+
+    Return: (daftar bytes yang berhasil, daftar pesan gagal).
+    """
+    if not urls:
+        return [], []
+    sem = asyncio.Semaphore(max(1, int(concurrency)))
+    out: List[Optional[bytes]] = [None] * len(urls)
+    errors: List[str] = []
+    async with httpx.AsyncClient(timeout=180.0, follow_redirects=True) as client:
+        async def _one(idx: int, url: str) -> None:
+            async with sem:
+                try:
+                    resp = await client.get(url)
+                    if resp.status_code >= 400:
+                        raise HTTPException(
+                            502, f"Unduh PDF gagal (HTTP {resp.status_code}) dari {url[:80]}"
+                        )
+                    if not resp.content:
+                        raise HTTPException(502, f"PDF kosong dari {url[:80]}")
+                    out[idx] = resp.content
+                except HTTPException as exc:
+                    errors.append(str(exc.detail))
+                except Exception as exc:
+                    errors.append(f"Gagal unduh PDF label: {exc}")
+
+        await asyncio.gather(*[_one(i, u) for i, u in enumerate(urls)])
+    return [b for b in out if b], errors
 
 
 # ---------------------------------------------------------------------------
@@ -2943,6 +2968,54 @@ async def _request_labels_doc(
     return urls, "printOrder", labeled, failed
 
 
+# ---------------------------------------------------------------------------
+# Laju cetak label: QPS Ginee + berapa order dicetak PARALEL.
+#   QPS daftar izin: PrintFastAWB 20, PrintAWB 5.
+# Dulu tiap order dicetak BERURUTAN dengan jeda 0,25 dtk → 1.765 order ± 18
+# menit (log live 29-12-2026: 50 order ≈ 46–48 dtk/chunk, 3/23 chunk di 83%).
+# Padahal waktu itu habis untuk MENUNGGU balasan Ginee (±0,9 dtk/order), bukan
+# di CPU: jadi beberapa order dicetak sekaligus (default 4, maks 8) dan QPS
+# tetap dijaga `_RateGate` supaya tidak melanggar daftar izin.
+# ---------------------------------------------------------------------------
+PRINT_CONCURRENCY_DEFAULT = 4
+PRINT_CONCURRENCY_MAX = 8
+PRINT_FAST_QPS = 20
+PRINT_AWB_QPS = 5
+
+
+class _RateGate:
+    """Pembatas laju (QPS) yang dipakai bersama banyak task asyncio."""
+
+    def __init__(self, qps: float) -> None:
+        self.interval = (1.0 / qps) if qps and qps > 0 else 0.0
+        self._lock: Optional[asyncio.Lock] = None
+        self._next = 0.0
+
+    async def wait(self) -> None:
+        if self.interval <= 0:
+            return
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            now = asyncio.get_running_loop().time()
+            delay = self._next - now
+            self._next = max(now, self._next) + self.interval
+        if delay > 0:
+            await asyncio.sleep(delay)
+
+
+_PRINT_FAST_GATE = _RateGate(PRINT_FAST_QPS)
+_PRINT_AWB_GATE = _RateGate(PRINT_AWB_QPS)
+
+
+def _print_concurrency(cfg: dict) -> int:
+    try:
+        value = int(cfg.get("print_concurrency") or PRINT_CONCURRENCY_DEFAULT)
+    except (TypeError, ValueError):
+        value = PRINT_CONCURRENCY_DEFAULT
+    return max(1, min(value, PRINT_CONCURRENCY_MAX))
+
+
 async def _request_labels_oms(
     cfg: dict,
     order_ids: List[str],
@@ -2956,15 +3029,17 @@ async def _request_labels_oms(
     Urutan ini hasil uji live 27-12-2026: `print` membalas BUSINESS_ERROR dengan
     message null untuk order yang justru sukses di `fast-print`, jadi fast-print
     didahulukan supaya tidak ada panggilan sia-sia.
-    QPS PrintAWB = 5, jadi tiap order diberi jeda ±0,25 detik. Order yang gagal
-    dilewati supaya order lain tetap dapat label.
+
+    Order dicetak PARALEL (`print_concurrency`, default 4, maks 8) karena
+    waktunya habis untuk menunggu balasan Ginee (±0,9 dtk/order). Laju panggilan
+    tetap dibatasi `_RateGate` (PrintFastAWB 20 QPS, PrintAWB 5 QPS). Urutan
+    hasil (`urls`, `labeled`) tetap mengikuti urutan `order_ids`. Order yang
+    gagal dilewati supaya order lain tetap dapat label.
     """
-    urls: List[str] = []
-    labeled: List[str] = []
-    failed: Dict[str, str] = {}
-    first_error = ""
-    source = "printAWB(oms_v3)"
-    for order_id in order_ids:
+    concurrency = _print_concurrency(cfg)
+    sem = asyncio.Semaphore(concurrency)
+
+    async def _print_one(order_id: str) -> dict:
         attempts = (
             (
                 "printFastAWB",
@@ -2975,33 +3050,51 @@ async def _request_labels_oms(
         )
         errors: List[str] = []
         got: List[str] = []
-        for label, path, payload in attempts:
-            try:
-                status_code, parsed, raw_text = await ginee_request(cfg, path, payload)
-            except Exception as exc:
-                errors.append(f"{label}: {exc}")
-                continue
-            if not looks_like_success(status_code, parsed):
-                # PrintAWB V3 membalas BUSINESS_ERROR dengan message null; pesan
-                # aslinya biasanya baru muncul di PrintFastAWB V3 di bawah.
-                errors.append(f"{label}: {describe_error(status_code, parsed, raw_text)}")
-                continue
-            found = collect_pdf_urls(parsed)
-            if found:
-                got = found
-                source = f"{label}(oms_v3)"
-                break
-            errors.append(f"{label}: response sukses tapi tanpa pdfUrl")
-        if got:
-            urls.extend(u for u in got if u not in urls)
-            labeled.append(order_id)
-        else:
-            detail = f"{order_id} -> " + " | ".join(errors or ["tidak ada PDF"])
-            first_error = first_error or detail
-            failed[order_id] = detail
-            if job is not None:
-                _job_log(job, f"  {detail}", "warn")
-        await asyncio.sleep(0.25)   # QPS PrintAWB = 5
+        source_used = ""
+        async with sem:
+            for label, path, payload in attempts:
+                gate = _PRINT_FAST_GATE if label == "printFastAWB" else _PRINT_AWB_GATE
+                await gate.wait()
+                try:
+                    status_code, parsed, raw_text = await ginee_request(cfg, path, payload)
+                except Exception as exc:
+                    errors.append(f"{label}: {exc}")
+                    continue
+                if not looks_like_success(status_code, parsed):
+                    # PrintAWB V3 membalas BUSINESS_ERROR dengan message null; pesan
+                    # aslinya biasanya baru muncul di PrintFastAWB V3 di bawah.
+                    errors.append(f"{label}: {describe_error(status_code, parsed, raw_text)}")
+                    continue
+                found = collect_pdf_urls(parsed)
+                if found:
+                    got.extend(found)
+                    source_used = label
+                    break
+                errors.append(f"{label}: response sukses tapi tanpa pdfUrl")
+        return {"order_id": order_id, "got": got, "source": source_used, "errors": errors}
+
+    if concurrency > 1 and len(order_ids) > 1:
+        results = list(await asyncio.gather(*[_print_one(oid) for oid in order_ids]))
+    else:
+        results = [await _print_one(oid) for oid in order_ids]
+
+    urls: List[str] = []
+    labeled: List[str] = []
+    failed: Dict[str, str] = {}
+    first_error = ""
+    source = "printAWB(oms_v3)"
+    for res in results:
+        if res["got"]:
+            urls.extend(u for u in res["got"] if u not in urls)
+            labeled.append(res["order_id"])
+            if res["source"]:
+                source = f"{res['source']}(oms_v3)"
+            continue
+        detail = f"{res['order_id']} -> " + " | ".join(res["errors"] or ["tidak ada PDF"])
+        first_error = first_error or detail
+        failed[res["order_id"]] = detail
+        if job is not None:
+            _job_log(job, f"  {detail}", "warn")
 
     if not urls:
         info = await _failed_shop_info(cfg, list(failed.keys())) if failed else {"note": "", "channels": []}
@@ -3112,6 +3205,14 @@ async def _fetch_labels_runner(job: dict, req: "FetchLabelsRequest") -> dict:
                     "info",
                 )
                 chunks = [api_ids[i:i + chunk_size] for i in range(0, len(api_ids), chunk_size)]
+        par = _print_concurrency(cfg)
+        if par > 1:
+            _job_log(
+                job,
+                f"Mencetak {par} order sekaligus (paralel; QPS dijaga PrintFastAWB {PRINT_FAST_QPS} / "
+                f"PrintAWB {PRINT_AWB_QPS}). Ubah lewat GINEE_PRINT_CONCURRENCY bila perlu.",
+                "info",
+            )
         for idx, ids in enumerate(chunks):
             _job_progress(job, 5 + (idx / len(chunks)) * 90, f"Mencetak label {idx + 1}/{len(chunks)}")
             _job_log(job, f"Chunk {idx + 1}/{len(chunks)}: minta label {len(ids)} order ...")
@@ -3429,12 +3530,16 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
             if mock_orders:
                 pdfs.append(await asyncio.to_thread(_build_mock_label_pdf, mock_orders))
         else:
-            for url in chunk.get("pdf_urls") or []:
-                try:
-                    pdfs.append(await _download_bytes(url))
-                except HTTPException as exc:
-                    warnings.append(str(exc.detail))
-                    _job_log(job, f"  Gagal unduh PDF: {exc.detail}", "warn")
+            urls = list(chunk.get("pdf_urls") or [])
+            if urls:
+                # Unduh paralel (satu koneksi keep-alive) — urutan halaman tetap
+                # mengikuti urutan URL, jadi pencocokan halaman tidak berubah.
+                got_pdfs, dl_errors = await _download_pdfs(urls)
+                pdfs.extend(got_pdfs)
+                for err in dl_errors:
+                    if err not in warnings:
+                        warnings.append(err)
+                    _job_log(job, f"  Gagal unduh PDF: {err}", "warn")
 
         for pdf_bytes in pdfs:
             pages, unmatched, notes = await asyncio.to_thread(_match_label_pages, chunk_orders, pdf_bytes)
@@ -3776,6 +3881,7 @@ async def ginee_beta_status() -> dict:
         "page_size": cfg["page_size"],
         "batch_get_chunk": cfg["batch_get_chunk"],
         "label_chunk_size": cfg["label_chunk_size"],
+        "print_concurrency": _print_concurrency(cfg),
         # Sesi dashboard Ginee (erp.ginee.com) untuk cetak label Shopee.
         "dashboard": {
             "configured": is_dashboard_configured(cfg),

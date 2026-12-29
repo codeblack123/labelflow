@@ -82,6 +82,7 @@ GINEE_SECRET_KEY=xxxxxxxxxxxxxxxx
 | `GINEE_PAGE_SIZE` | tidak | `100` | Order per halaman (`size`, maks 100 di GetOrders V3 & ListOrder v2) |
 | `GINEE_BATCH_GET_CHUNK` | tidak | `100` | Jumlah `orderIds` per panggilan batch-get (maks 100) |
 | `GINEE_LABEL_CHUNK_SIZE` | tidak | `50` | Order per chunk job label |
+| `GINEE_PRINT_CONCURRENCY` | tidak | `4` | Order yang dicetak **paralel** saat job label (maks 8). QPS tetap dijaga `_RateGate` (PrintFastAWB 20 / PrintAWB 5) — lihat 2.2 |
 | `GINEE_DASHBOARD_TOKEN` | untuk Shopee | – | Token sesi dashboard Ginee (`authorization: Bearer ...` dari request `order-print` di erp.ginee.com). Dipakai job `dashboard-labels` — lihat 2.6 |
 | `GINEE_DASHBOARD_BASE_URL` | tidak | `https://erp.ginee.com` | Host dashboard Ginee |
 | `GINEE_DASHBOARD_PRINT_PATH` | tidak | `/saas/order-print/create` | Path cetak label internal dashboard |
@@ -141,12 +142,22 @@ Temuan penting saat uji live (27-12-2026):
   job `sync-orders` melakukan dua tahap: list (cursor) lalu `batch-get` per 100 orderId.
   Progres di UI memakai jumlah halaman/panggilan.
 * QPS dari daftar izin: GetOrders 5, GetOrder (batch-get) 5, PrintAWB 5, PrintFastAWB 20.
-  Backend memberi jeda ±0,25 detik tiap panggilan list/batch-get/print; kalau muncul
-  `SERVICE_BUSY`, ulangi beberapa detik lagi.
+  Panggilan list/batch-get tetap berurutan dengan jeda ±0,25 detik; laju **cetak label** dijaga
+  `_RateGate` (PrintFastAWB 20 QPS, PrintAWB 5 QPS). Kalau muncul `SERVICE_BUSY`, ulangi
+  beberapa detik lagi.
 * `fetch-labels` mencoba **PrintFastAWB V3** dulu (QPS 20, `documentType` `SHIPPING_LABEL`),
   lalu **PrintAWB V3** sebagai fallback. Urutan ini dipilih dari hasil uji live: PrintAWB V3
   membalas `BUSINESS_ERROR` dengan `message: null` untuk order yang justru sukses di
   PrintFastAWB V3 (`data.pdfUrl` → PDF 67 KB terunduh, label 2 halaman cocok resi `JY2721808650`).
+* **Kenapa cetak label lama (dan sekarang dipercepat):** PrintFastAWB hanya menerima **1
+  `orderId`/request** dan tiap panggilan ±0,9 dtk. Dulu order dicetak berurutan dengan jeda
+  0,25 dtk → log live 29-12-2026: 50 order ≈ 46–48 dtk/chunk, 1.765 order (23 chunk Open API +
+  2 chunk dashboard) ± **18 menit** hanya untuk tahap ini (chunk 3/23 sudah di 83%).
+  Sekarang `print_concurrency` order dicetak **paralel** (default 4, maks 8 lewat
+  `GINEE_PRINT_CONCURRENCY`) → ±4x lebih cepat (±4–5 menit), urutan `urls`/`labeled` tetap
+  ikut urutan order, dan QPS tidak dilanggar karena tiap panggilan lewat `_RateGate`.
+  Bonus: unduhan PDF di `process-batches` kini paralel 6 URL dengan satu koneksi keep-alive
+  (`_download_pdfs`), bukan 1 koneksi baru per URL seperti sebelumnya.
 
 > **Batasan per shop (sisi dashboard Ginee, bukan kode):**
 > sebagian shop membalas `BUSINESS_ERROR: PARAMETER_ERROR:Printing does not support custom
@@ -574,7 +585,9 @@ jumlah resi `[3, 2, 4]` (batch Excel, `batch_mode=excel`, `batch_size=50` diabai
 `batch`; `[13b]` `_group_orders_for_import_batches` (urutan kolom A + grup "Tanpa Batch");
 `[16a]`–`[16c]` job lookup **live** dengan Ginee palsu (tanpa jaringan): berhenti di halaman 1 saat semua nomor
 ketemu, No. Resi dicocokkan lewat batch-get yang berhenti di chunk yang cocok, dan nomor yang tidak ada dengan
-`time_budget_seconds` kecil → `unverified` (bukan `not_found`) tanpa batch-get. Self-test memaksa
+`time_budget_seconds` kecil → `unverified` (bukan `not_found`) tanpa batch-get; `[17]` cetak label OMS V3
+**paralel** (`_request_labels_oms` dengan Ginee palsu: 8 order, panggilan bersamaan maks ≥ 2 — bukan
+satu-persatu seperti dulu). Self-test memaksa
 `GINEE_INDEX_ENABLED=0` + `GINEE_INDEX_PATH` di folder temp supaya tidak memanggil Ginee; `[14]`
 `GET /index/status` (harus `enabled: false`) dan `[15]` `POST /index/reset` tetap diuji.
 
@@ -621,8 +634,11 @@ Backend yang dipakai aplikasi online bukan folder ini, melainkan folder operator
 1. Copy 5 file dari `routes\` ke `<folder operator>\routes\`:
    `__init__.py`, `ginee_api_beta.py`, `ginee_v3_client.py`, `ginee_index.py`, `_selftest_ginee_beta.py`.
    Minimal setelah perubahan gaya `oms_v3`: `ginee_v3_client.py` + `ginee_api_beta.py`.
-   Minimal untuk perubahan 29-12-2026 (import Excel batch + batas waktu cari + `unverified`):
-   `ginee_api_beta.py` saja (plus `_selftest_ginee_beta.py` bila ingin menjalankan self-test di operator).
+   Minimal untuk perubahan 29-12-2026 (import Excel batch + batas waktu cari + `unverified` +
+   cetak label paralel): `ginee_api_beta.py` saja (plus `_selftest_ginee_beta.py` bila ingin
+   menjalankan self-test di operator). Cetak paralel default 4 langsung aktif tanpanya;
+   `ginee_v3_client.py` perlu disalin hanya bila ingin mengubah `GINEE_PRINT_CONCURRENCY`
+   lewat `.env.ginee` (file lama membuat kunci itu diabaikan → tetap default 4).
    Fitur index pesanan aktif butuh **`ginee_index.py`** juga (kalau tidak ada: `ImportError`
    saat modul dimuat → seluruh router `/api/ginee-v3` mati).
    **Cek wajib setelah deploy index:** `GET /api/ginee-v3/index/status` → `enabled: true`,

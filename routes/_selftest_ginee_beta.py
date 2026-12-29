@@ -186,6 +186,52 @@ async def _selftest_live_fake(client: httpx.AsyncClient) -> None:
             setattr(beta, name, value)
 
 
+async def _selftest_parallel_print() -> None:
+    """[17] Cetak label OMS V3 paralel: beberapa order dicetak bersamaan.
+
+    Dulu tiap order ditunggu bergantian (50 order ≈ 46–48 dtk/chunk → 1.765
+    order ± 18 menit). Sekarang `print_concurrency` (default 4) order dicetak
+    sekaligus dengan QPS tetap dijaga `_RateGate`. Ginee palsu: balas sukses
+    setelah 0,1 dtk dan catat berapa panggilan yang berjalan bersamaan.
+    """
+    import routes.ginee_api_beta as beta
+
+    fake_cfg = {
+        "api_style": "oms_v3",
+        "print_fast_awb_path": "/openapi/v3/oms/order/fast-print",
+        "print_awb_path": "/openapi/v3/oms/order/print",
+        "print_fast_document_type": "SHIPPING_LABEL",
+        "print_document_type": "LABEL",
+        "print_concurrency": 4,
+    }
+    state = {"in_flight": 0, "max_in_flight": 0, "calls": 0}
+
+    async def fake_ginee_request(cfg, path, payload):
+        state["calls"] += 1
+        state["in_flight"] += 1
+        state["max_in_flight"] = max(state["max_in_flight"], state["in_flight"])
+        await asyncio.sleep(0.1)
+        state["in_flight"] -= 1
+        oid = payload.get("orderId")
+        return 200, {"code": "SUCCESS", "data": {"pdfUrl": f"https://cdn.uji/{oid}.pdf"}}, "{}"
+
+    original = beta.ginee_request
+    beta.ginee_request = fake_ginee_request
+    try:
+        urls, source, labeled, failed = await beta._request_labels_oms(
+            fake_cfg, [f"SO-PAR-{i:02d}" for i in range(8)]
+        )
+    finally:
+        beta.ginee_request = original
+    assert len(urls) == 8 and len(labeled) == 8 and not failed, (urls, labeled, failed)
+    assert state["max_in_flight"] >= 2, (
+        f"cetak label harus paralel, panggilan bersamaan maks {state['max_in_flight']}"
+    )
+    assert source.startswith("printFastAWB"), source
+    print(f"[17] cetak label paralel -> {len(urls)} order, maks {state['max_in_flight']} "
+          f"panggilan bersamaan ({state['calls']} panggilan)")
+
+
 async def main() -> int:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://selftest", timeout=120.0) as client:
@@ -495,6 +541,9 @@ async def main() -> int:
 
         # [16] lookup mode LIVE dengan Ginee palsu: berhenti awal + batas waktu
         await _selftest_live_fake(client)
+
+        # [17] cetak label OMS V3 paralel (bukan satu-persatu)
+        await _selftest_parallel_print()
 
         # ------------------------------------------------------------------
         # Index pesanan aktif (dimatikan di self-test; endpoint tetap diuji)

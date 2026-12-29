@@ -293,6 +293,11 @@ def get_config() -> Dict[str, Any]:
         "page_size": int(os.getenv("GINEE_PAGE_SIZE") or 100),
         "batch_get_chunk": int(os.getenv("GINEE_BATCH_GET_CHUNK") or 100),
         "label_chunk_size": int(os.getenv("GINEE_LABEL_CHUNK_SIZE") or 50),
+        # Jumlah order yang dicetak PARALEL saat job label (PrintFastAWB hanya
+        # menerima 1 orderId/request). QPS izin Ginee: PrintFastAWB 20,
+        # PrintAWB 5 — lajunya dijaga `_RateGate` di ginee_api_beta, jadi
+        # angka ini hanya menentukan berapa panggilan yang menunggu bersamaan.
+        "print_concurrency": int(os.getenv("GINEE_PRINT_CONCURRENCY") or 4),
         # Sesi dashboard Ginee (erp.ginee.com) — dipakai untuk mencetak label
         # Shopee yang ditolak Open API. Token = header `authorization: Bearer ...`
         # dari request dashboard (lihat DASHBOARD_PRINT_PATH di atas).
