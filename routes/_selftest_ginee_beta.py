@@ -30,6 +30,7 @@ from fastapi import FastAPI  # noqa: E402
 
 from routes.ginee_api_beta import (  # noqa: E402
     _build_mock_label_pdf,
+    _group_orders_for_import_batches,
     _label_error_hint,
     _shopee_route_split,
     _short_label_reason,
@@ -55,6 +56,134 @@ async def _wait_job(client: httpx.AsyncClient, job_id: str, timeout: float = 120
         await asyncio.sleep(0.3)
         waited += 0.3
     raise TimeoutError(f"Job {job_id} tidak selesai dalam {timeout} detik")
+
+
+async def _selftest_live_fake(client: httpx.AsyncClient) -> None:
+    """Job lookup mode LIVE dengan Ginee palsu (tanpa jaringan / kredensial).
+
+    Menguji janji "akurat tapi tidak lama":
+      (a) penyisiran berhenti lebih awal begitu semua nomor ketemu;
+      (b) No. Resi dicocokkan lewat batch-get per 100 dan berhenti awal;
+      (c) nomor yang tidak ada tidak dicari sampai habis (batas waktu) dan
+          dilaporkan `unverified` — BUKAN `not_found`.
+    """
+    import routes.ginee_api_beta as beta
+
+    fake_pages = [
+        [{"orderId": f"SO-{p}{i}-0001", "orderSn": f"SN-{p}{i}-0001",
+          "orderStatus": "READY_TO_SHIP"}
+         for i in (1, 2, 3)]
+        for p in ("A", "B", "C")
+    ]
+    fake_tracking = {
+        f"SO-{p}{i}-0001": f"TRK-{p}{i}-0001" for p in ("A", "B", "C") for i in (1, 2, 3)
+    }
+    fake_cfg = {
+        "api_style": "oms_v3", "page_size": 3, "batch_get_chunk": 2,
+        "get_orders_path": "/openapi/v3/oms/order/list",
+        "batch_get_path": "/openapi/v3/oms/order/item/batch-get",
+        "access_key": "uji", "secret_key": "uji",
+    }
+    fake_state = {"list_calls": 0, "batch_calls": 0, "tick": 0.0}
+
+    async def fake_ginee_request(cfg, path, payload):
+        if path == fake_cfg["get_orders_path"]:
+            idx = fake_state["list_calls"]
+            fake_state["list_calls"] += 1
+            fake_state["tick"] += 1.5
+            page = fake_pages[idx] if idx < len(fake_pages) else []
+            nxt = f"cursor-{idx + 1}" if idx + 1 < len(fake_pages) else None
+            return 200, {"code": "SUCCESS", "data": {"orders": page, "nextCursor": nxt}}, "{}"
+        fake_state["batch_calls"] += 1
+        ids = [str(x) for x in (payload.get("orderIds") or [])]
+        rows = [{
+            "orderId": oid,
+            "orderStatus": "READY_TO_SHIP",
+            "logisticsInfos": [{"logisticsTrackingNumber": fake_tracking.get(oid, "")}],
+            "items": [{"sku": "SKU-UJI", "qty": 1}],
+        } for oid in ids]
+        return 200, {"code": "SUCCESS", "data": rows}, "{}"
+
+    async def fake_sku_map(gudang_id):
+        return {}, ""
+
+    async def fake_state_save_sync(*args, **kwargs):
+        return None
+
+    original = {
+        "get_config": beta.get_config,
+        "is_configured": beta.is_configured,
+        "ginee_request": beta.ginee_request,
+        "_fetch_sku_map": beta._fetch_sku_map,
+        "_state_save_sync": beta._state_save_sync,
+        "_now": beta._now,
+    }
+    beta.get_config = lambda: dict(fake_cfg)
+    beta.is_configured = lambda cfg=None: True
+    beta.ginee_request = fake_ginee_request
+    beta._fetch_sku_map = fake_sku_map
+    beta._state_save_sync = fake_state_save_sync
+    beta._now = lambda: fake_state["tick"]
+    try:
+        # (a) ketemu di halaman 1 -> penyisiran berhenti, detail 1x batch-get
+        resp = await client.post("/api/ginee-v3/lookup-orders", json={
+            "mode": "live", "keywords": ["SN-A2-0001"], "status": "READY_TO_SHIP",
+            "use_index": False, "max_orders": 100, "page_size": 3,
+            "time_budget_seconds": 60,
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"lookup live palsu gagal: {job.get('error')}"
+        res = job["result"]
+        assert res["keywords_found"] == 1, res["keywords_found"]
+        assert res["not_found"] == [] and res["unverified"] == []
+        assert res["search_complete"] is True, res["search_complete"]
+        assert fake_state["list_calls"] == 1, \
+            f"harus berhenti setelah halaman 1, terpakai {fake_state['list_calls']} halaman"
+        print(f"[16a] lookup live ketemu di halaman 1 -> list={fake_state['list_calls']} hal, "
+              f"batch-get={fake_state['batch_calls']} panggilan")
+
+        # (b) No. Resi ada di halaman 2 -> cocok lewat batch-get, berhenti awal
+        fake_state.update(list_calls=0, batch_calls=0, tick=0.0)
+        resp = await client.post("/api/ginee-v3/lookup-orders", json={
+            "mode": "live", "keywords": ["TRK-B2-0001"], "status": "READY_TO_SHIP",
+            "use_index": False, "max_orders": 100, "page_size": 3,
+            "time_budget_seconds": 60,
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"lookup live (resi) gagal: {job.get('error')}"
+        res = job["result"]
+        assert res["keywords_found"] == 1, res["keywords_found"]
+        assert res["not_found"] == [] and res["unverified"] == []
+        assert fake_state["batch_calls"] == 3, \
+            f"batch-get harus berhenti di chunk yang memuat TRK-B2: {fake_state['batch_calls']}"
+        print(f"[16b] lookup live No. Resi -> list={fake_state['list_calls']} hal, "
+              f"batch-get={fake_state['batch_calls']} panggilan (berhenti awal)")
+
+        # (c) nomor tidak ada + batas waktu 3 dtk -> unverified, bukan not_found
+        fake_state.update(list_calls=0, batch_calls=0, tick=0.0)
+        resp = await client.post("/api/ginee-v3/lookup-orders", json={
+            "mode": "live", "keywords": ["TIDAK-ADA-999"], "status": "READY_TO_SHIP",
+            "use_index": False, "max_orders": 100, "page_size": 3,
+            "time_budget_seconds": 3,
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"lookup live (budget) gagal: {job.get('error')}"
+        res = job["result"]
+        assert res["not_found"] == [], f"tidak boleh klaim tidak ditemukan: {res['not_found']}"
+        assert res["unverified"] == ["TIDAK-ADA-999"], res["unverified"]
+        assert res["budget_exceeded"] is True and res["search_complete"] is False, res
+        assert fake_state["list_calls"] == 2, \
+            f"penyisiran harus berhenti di batas waktu: {fake_state['list_calls']} halaman"
+        assert fake_state["batch_calls"] == 0, \
+            "batch-get tidak boleh jalan setelah waktu habis"
+        print(f"[16c] lookup live nomor tidak ada -> list={fake_state['list_calls']} hal, "
+              f"unverified={res['unverified']}, not_found={res['not_found']} (akurat & cepat)")
+    finally:
+        for name, value in original.items():
+            setattr(beta, name, value)
 
 
 async def main() -> int:
@@ -300,6 +429,72 @@ async def main() -> int:
         job = await _wait_job(client, resp.json()["job_id"])
         assert job["status"] == "error", "daftar kosong harus ditolak"
         print(f"[13] lookup kosong -> ditolak: {str(job.get('error'))[:60]}")
+
+        # ------------------------------------------------------------------
+        # Import Excel (batch per sheet) + hasil pencarian yang belum
+        # terverifikasi (batas waktu) — diuji di mode simulasi.
+        # ------------------------------------------------------------------
+        excel_batches = [
+            {"name": "Batch 1 (3 Resi - 4 SKU)", "number": 1,
+             "keywords": ["INV/2026/000101", "INV/2026/000102", "INV/2026/000103"]},
+            {"name": "Batch 2 (2 Resi - 3 SKU)", "number": 2,
+             "keywords": ["INV/2026/000104", "INV/2026/000105"]},
+            {"name": "Batch 3 (4 Resi - 6 SKU)", "number": 3,
+             "keywords": ["INV/2026/000106", "INV/2026/000107",
+                          "INV/2026/000108", "INV/2026/000109"]},
+        ]
+        resp = await client.post("/api/ginee-v3/lookup-orders", json={
+            "mode": "mock",
+            "batches": excel_batches,
+            "auto_labels": True,
+            "batch_size": 50,      # harus DIABAIKAN: batch ikut sheet Excel
+            "time_budget_seconds": 90,
+        })
+        resp.raise_for_status()
+        job = await _wait_job(client, resp.json()["job_id"])
+        assert job["status"] == "done", f"lookup excel gagal: {job.get('error')}"
+        result = job["result"]
+        assert result["keywords_total"] == 9, result["keywords_total"]
+        assert result["keywords_found"] == 9, result["keywords_found"]
+        assert result["search_complete"] is True and result["budget_exceeded"] is False
+        assert result["not_found"] == [] and result["unverified"] == []
+        assert all(row["batch"] for row in result["results"]), \
+            "tiap baris hasil harus tahu batch Excel-nya"
+        summary = {s["name"]: s for s in result["batch_summary"]}
+        assert summary["Batch 1 (3 Resi - 4 SKU)"]["total"] == 3, summary
+        assert summary["Batch 2 (2 Resi - 3 SKU)"]["found"] == 2, summary
+        batch_result = result["batch_result"]
+        assert batch_result, "auto_labels dari import Excel harus menghasilkan batch"
+        assert batch_result["batch_mode"] == "excel", batch_result.get("batch_mode")
+        assert batch_result["total_batches"] == 3, batch_result["total_batches"]
+        counts = [b["count"] for b in batch_result["batches"]]
+        assert counts == [3, 2, 4], f"jumlah resi per batch harus ikut Excel: {counts}"
+        names = [b["name"] for b in batch_result["batches"]]
+        assert names == [b["name"] for b in excel_batches], names
+        assert batch_result["total_pages"] == 9, batch_result["total_pages"]
+        print(f"[13a] import excel -> 9 resi / 3 batch {counts}, "
+              f"batch_mode={batch_result['batch_mode']}")
+
+        # Pengelompokan order -> batch Excel: urutan ikut kolom A, dan order di
+        # luar Excel masuk grup "Tanpa Batch" (tidak ada resi yang hilang).
+        grouped = _group_orders_for_import_batches(
+            [
+                {"orderId": "O3", "orderSn": "", "trackingNumber": "INV/2026/000103"},
+                {"orderId": "O1", "orderSn": "", "trackingNumber": "INV/2026/000101"},
+                {"orderId": "O9", "orderSn": "", "trackingNumber": "RESI-DI-LUAR-EXCEL"},
+            ],
+            [
+                {"name": "Batch 1", "number": 1,
+                 "keys": ["INV2026000101", "INV2026000102", "INV2026000103"]},
+            ],
+        )
+        assert [g["name"] for g in grouped] == ["Batch 1", "Tanpa Batch (tidak ada di Excel)"], grouped
+        assert [o["orderId"] for o in grouped[0]["orders"]] == ["O1", "O3"], grouped[0]["orders"]
+        assert grouped[1]["orders"][0]["orderId"] == "O9"
+        print("[13b] _group_orders_for_import_batches -> urutan kolom A + grup Tanpa Batch OK")
+
+        # [16] lookup mode LIVE dengan Ginee palsu: berhenti awal + batas waktu
+        await _selftest_live_fake(client)
 
         # ------------------------------------------------------------------
         # Index pesanan aktif (dimatikan di self-test; endpoint tetap diuji)

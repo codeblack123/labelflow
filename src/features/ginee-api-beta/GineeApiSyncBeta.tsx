@@ -8,7 +8,14 @@
  *
  * Jalur kedua: "Cari & Ambil Label dari Daftar No. Pesanan / No. Resi" (job
  * lookup-orders) — tempel daftar No. Pesanan marketplace dan/atau No. Resi
- * (AWB), satu per baris atau dipisah koma, satuan atau massal. Hasilnya
+ * (AWB), satu per baris atau dipisah koma, satuan atau massal, ATAU import
+ * file Excel: setiap sheet yang namanya mengandung "Batch N" (mis. "Batch 1
+ * (50 Resi - 72 SKU)") dibaca kolom A mulai baris 2 (A1 = judul kolom) menjadi
+ * satu batch pencarian. Batch Excel itu sekaligus jadi pengelompokan file PDF
+ * ("Resi per File Batch" diabaikan) dan dilaporkan per batch di hasil. Pencarian
+ * berhenti lebih awal begitu semua nomor ketemu dan dibatasi "Batas waktu cari"
+ * — nomor yang belum tersisir tuntas ditampilkan "belum terverifikasi" (bukan
+ * "tidak ditemukan") supaya data yang ada tidak pernah diklaim hilang. Hasilnya
  * menampilkan status Ginee + status cetak label (Sudah / Belum dicetak) per
  * nomor, dan dengan centang "Langsung ambil label PDF" sekaligus mencetak label
  * + membuat batch PDF/ZIP lewat sesi baru (tombol Ambil Label / Proses Batch
@@ -23,16 +30,19 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
     FiAlertTriangle,
     FiCheckCircle,
     FiCloud,
     FiDownload,
     FiEye,
+    FiFileText,
     FiPlay,
     FiPrinter,
     FiRefreshCw,
     FiSearch,
+    FiTrash2,
     FiUpload,
     FiWifi,
     FiXCircle,
@@ -59,6 +69,37 @@ export interface GineeApiSyncBetaProps {
 }
 
 const MAX_ROWS_RENDERED = 500;
+
+/**
+ * Satu batch hasil import Excel: nama sheet (mis. "Batch 1 (50 Resi - 72 SKU)")
+ * + nomor yang diambil dari kolom A mulai baris 2 (A1 = judul kolom).
+ */
+interface ImportedBatch {
+    name: string;
+    number: number | null;
+    keywords: string[];
+}
+
+/** Nama sheet yang mengandung "Batch <angka>" (toleran salah ketik "Bacth"). */
+const BATCH_SHEET_RE = /ba[ct]{2}h\s*(\d+)/i;
+
+/** Ambil nomor di kolom A mulai baris 2 dari satu sheet (A1 = judul kolom). */
+const readSheetNumbers = (ws: XLSX.WorkSheet): string[] => {
+    const rows = XLSX.utils.sheet_to_json<any[]>(ws, { header: 1, raw: false, defval: '' });
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (let i = 1; i < rows.length; i += 1) {
+        const row = rows[i];
+        const cell = Array.isArray(row) ? row[0] : '';
+        const value = String(cell ?? '').trim();
+        if (!value) continue;
+        const norm = value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+        if (norm.length < 4 || seen.has(norm)) continue;
+        seen.add(norm);
+        out.push(value);
+    }
+    return out;
+};
 
 const todayStr = (): string => new Date().toLocaleDateString('sv-SE');
 
@@ -135,7 +176,69 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     const [lookupMax, setLookupMax] = useState(7000);
     const [lookupAuto, setLookupAuto] = useState(true);
     const [lookupUseIndex, setLookupUseIndex] = useState(true);
+    /** Batas waktu pencarian live (detik). 0 = tanpa batas. */
+    const [lookupBudget, setLookupBudget] = useState(90);
     const [lookupResult, setLookupResult] = useState<LookupOrdersResult | null>(null);
+    // Import Excel: satu sheet "Batch N (...)" = satu batch (kolom A mulai A2).
+    const [excelBatches, setExcelBatches] = useState<ImportedBatch[] | null>(null);
+    const [excelName, setExcelName] = useState('');
+    const [excelNote, setExcelNote] = useState('');
+
+    const handleExcelImport = useCallback(async (file: File | null) => {
+        if (!file) return;
+        setExcelNote('');
+        try {
+            const data = await file.arrayBuffer();
+            const wb = XLSX.read(data);
+            const found: ImportedBatch[] = [];
+            const skipped: string[] = [];
+            wb.SheetNames.forEach((sheetName) => {
+                const match = BATCH_SHEET_RE.exec(sheetName);
+                if (!match) {
+                    skipped.push(sheetName);
+                    return;
+                }
+                const ws = wb.Sheets[sheetName];
+                const keywords = ws ? readSheetNumbers(ws) : [];
+                if (!keywords.length) {
+                    skipped.push(sheetName);
+                    return;
+                }
+                found.push({ name: sheetName.trim(), number: Number(match[1]), keywords });
+            });
+            if (!found.length) {
+                setExcelBatches(null);
+                setExcelName('');
+                setExcelNote(
+                    'Tidak ada sheet bernama "Batch <angka>" yang berisi nomor di kolom A ' +
+                    `(sheet terbaca: ${wb.SheetNames.join(', ') || '-'}).`,
+                );
+                return;
+            }
+            found.sort((a, b) => (a.number ?? 0) - (b.number ?? 0) || a.name.localeCompare(b.name));
+            const total = found.reduce((n, b) => n + b.keywords.length, 0);
+            setExcelBatches(found);
+            setExcelName(file.name);
+            setLookupText(found.flatMap((b) => b.keywords).join('\n'));
+            setExcelNote(
+                `${found.length} sheet batch terbaca dari ${file.name} — ${total} nomor ` +
+                `(${found.map((b) => `${b.name}: ${b.keywords.length}`).join(' • ')}). ` +
+                'Batch ini juga dipakai untuk mengelompokkan file PDF (Resi per File Batch diabaikan).' +
+                (skipped.length ? ` Sheet dilewati: ${skipped.join(', ')}.` : ''),
+            );
+            notify(`${total} nomor dari ${found.length} batch Excel siap dicari.`);
+        } catch (err: any) {
+            setExcelBatches(null);
+            setExcelName('');
+            setExcelNote(`Gagal membaca file Excel: ${String(err?.message || err)}`);
+        }
+    }, [notify]);
+
+    const clearExcelImport = useCallback(() => {
+        setExcelBatches(null);
+        setExcelName('');
+        setExcelNote('');
+    }, []);
 
     // ------------------------------------------------------------------
     // Index pesanan aktif (backend: GET /index/status, POST /index/refresh)
@@ -270,17 +373,24 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
 
     const handleLookup = useCallback(async () => {
         const text = lookupText.trim();
-        if (!text) {
-            notify('Tempel dulu daftar No. Pesanan / No. Resi.');
+        const batches = excelBatches && excelBatches.length ? excelBatches : null;
+        if (!text && !batches) {
+            notify('Tempel dulu daftar No. Pesanan / No. Resi atau import file Excel batch.');
             return;
         }
+        const budget = Number.isFinite(Number(lookupBudget))
+            ? Math.max(0, Math.round(Number(lookupBudget)))
+            : 90;
         setBatchResult(null);
         setLabelNote('');
         setManualNote('');
         setLookupResult(null);
         const finished = await runJob('lookup', () =>
             gineeBetaApi.lookupOrders({
-                raw_text: text,
+                raw_text: text || undefined,
+                batches: batches
+                    ? batches.map((b) => ({ name: b.name, number: b.number, keywords: b.keywords }))
+                    : undefined,
                 mode: effectiveMode,
                 status: lookupStatus,
                 date_from: dateFrom || undefined,
@@ -288,6 +398,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                 gudang_id: (gudangId || activeWarehouse || '').trim() || undefined,
                 max_orders: Number(lookupMax) || 7000,
                 use_index: lookupUseIndex,
+                time_budget_seconds: budget,
                 auto_labels: lookupAuto,
                 batch_size: Number(batchSize) || 50,
                 chunk_size: Number(chunkSize) || 50,
@@ -306,13 +417,17 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
         setSearch('');
         setMapFilter('all');
         if (result.batch_result) setBatchResult(result.batch_result);
+        const found = result.keywords_found ?? result.results.length;
+        const unverified = result.unverified?.length ?? 0;
         notify(
-            `${fmt(result.keywords_total - result.not_found.length)} dari ` +
-            `${fmt(result.keywords_total)} nomor ketemu.`,
+            `${fmt(found)} dari ${fmt(result.keywords_total)} nomor ketemu.` +
+            (unverified
+                ? ` ${fmt(unverified)} nomor belum terverifikasi (batas waktu cari habis).`
+                : ''),
         );
     }, [
-        lookupText, lookupStatus, lookupMax, lookupUseIndex, lookupAuto, effectiveMode, dateFrom, dateTo,
-        gudangId, activeWarehouse, batchSize, chunkSize, runJob, notify,
+        lookupText, lookupStatus, lookupMax, lookupUseIndex, lookupBudget, lookupAuto, excelBatches,
+        effectiveMode, dateFrom, dateTo, gudangId, activeWarehouse, batchSize, chunkSize, runJob, notify,
     ]);
 
     const handleDiagnose = useCallback(async () => {
@@ -506,6 +621,10 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
     const busy = running !== '';
     const logs = job?.logs || [];
     const progress = job?.progress ?? 0;
+    // Batch dari import Excel: file PDF mengikuti kelompok sheet Excel, bukan
+    // potong "Resi per File Batch".
+    const excelBatchMode =
+        (lookupResult?.batch_summary?.length ?? 0) > 0 || (excelBatches?.length ?? 0) > 0;
 
     return (
         <div className="space-y-5 animate-in fade-in duration-300">
@@ -805,6 +924,74 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                         )}
                     </div>
                 )}
+                {/* Import Excel: 1 sheet "Batch N (...)" = 1 batch, nomor di kolom A mulai A2 */}
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <label
+                            className={`px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-sm font-semibold hover:bg-emerald-100 flex items-center gap-2 cursor-pointer ${
+                                busy ? 'opacity-50 cursor-not-allowed' : ''
+                            }`}
+                            title={
+                                excelName
+                                    ? `File terpasang: ${excelName} — klik untuk mengganti`
+                                    : 'Pilih file Excel berisi sheet "Batch 1 (50 Resi - 72 SKU)", "Batch 2 (...)", dst. Nomor diambil dari kolom A mulai baris 2.'
+                            }
+                        >
+                            <FiFileText className="w-4 h-4" />
+                            {excelName ? `Ganti File Excel (${excelName})` : 'Import Excel Batch'}
+                            <input
+                                type="file"
+                                accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                                className="hidden"
+                                disabled={busy}
+                                onChange={(e) => {
+                                    const f = e.target.files?.[0] || null;
+                                    e.target.value = '';
+                                    void handleExcelImport(f);
+                                }}
+                            />
+                        </label>
+                        {excelBatches && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={clearExcelImport}
+                                    disabled={busy}
+                                    className="px-3 py-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 flex items-center gap-1.5"
+                                >
+                                    <FiTrash2 className="w-3.5 h-3.5" /> Hapus Import
+                                </button>
+                                <span className="text-[11px] text-gray-600">
+                                    Batch Excel aktif — file PDF akan dibuat per batch ini (aturan
+                                    &quot;Resi per File Batch&quot; diabaikan).
+                                </span>
+                            </>
+                        )}
+                    </div>
+                    <div className="text-[11px] text-gray-500 leading-relaxed">
+                        Ambil nomor dari sheet yang namanya mengandung <b>Batch 1, Batch 2, dst</b>{' '}
+                        (mis. <span className="font-mono">Batch 1 (50 Resi - 72 SKU)</span>) — bagian dalam
+                        kurung boleh berubah-ubah. Yang dibaca hanya <b>kolom A mulai baris 2</b> (A1 =
+                        judul kolom). Jumlah resi per batch bebas, tidak harus 50.
+                    </div>
+                    {excelNote && (
+                        <div className="text-[11px] text-gray-700 bg-white border border-gray-200 rounded-lg p-2.5 break-words">
+                            {excelNote}
+                        </div>
+                    )}
+                    {excelBatches && excelBatches.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                            {excelBatches.map((b) => (
+                                <span
+                                    key={b.name}
+                                    className="text-[11px] font-semibold px-2 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                >
+                                    {b.name} • {fmt(b.keywords.length)} nomor
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                </div>
                 <textarea
                     value={lookupText}
                     onChange={(e) => setLookupText(e.target.value)}
@@ -836,6 +1023,16 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             value={lookupMax}
                             onChange={(e) => setLookupMax(Number(e.target.value))}
                             title="Batas jumlah pesanan yang disisir (satu hari sibuk bisa lebih dari 6.000 pesanan untuk semua status)"
+                            className="w-32 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                        />
+                    </Field>
+                    <Field label="Batas waktu cari (dtk)">
+                        <input
+                            type="number"
+                            min={0}
+                            value={lookupBudget}
+                            onChange={(e) => setLookupBudget(Number(e.target.value))}
+                            title="Batas waktu penyisiran live. Nomor yang belum tersisir sampai batas waktu dilaporkan 'belum terverifikasi' (bukan 'tidak ditemukan'). 0 = tanpa batas waktu."
                             className="w-32 rounded-lg border border-gray-200 px-3 py-2 text-sm"
                         />
                     </Field>
@@ -879,7 +1076,7 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                     <div className="space-y-2">
                         <div className="text-xs text-gray-600">
                             <b className="text-gray-900">
-                                {fmt(lookupResult.keywords_total - lookupResult.not_found.length)}
+                                {fmt(lookupResult.keywords_found ?? lookupResult.results.length)}
                             </b>{' '}
                             dari {fmt(lookupResult.keywords_total)} nomor ketemu •{' '}
                             {fmt(lookupResult.matched_count)} pesanan unik • disisir{' '}
@@ -905,6 +1102,53 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             )}{' '}
                             • sesi <span className="font-mono">{lookupResult.session_id}</span>
                         </div>
+                        {lookupResult.batch_summary && lookupResult.batch_summary.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {lookupResult.batch_summary.map((b) => {
+                                    const ok = b.found >= b.total;
+                                    return (
+                                        <span
+                                            key={b.name}
+                                            title={
+                                                b.not_found.length
+                                                    ? `Belum ketemu: ${b.not_found.slice(0, 15).join(', ')}${b.not_found.length > 15 ? ' ...' : ''}`
+                                                    : 'Semua nomor batch ini ketemu'
+                                            }
+                                            className={`text-[11px] font-semibold px-2 py-1 rounded-full border ${
+                                                ok
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                            }`}
+                                        >
+                                            {b.name} • {fmt(b.found)}/{fmt(b.total)} ketemu
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        )}
+                        {(lookupResult.unverified?.length ?? 0) > 0 && (
+                            <div className="text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-lg p-2.5 break-words space-y-1">
+                                <div>
+                                    <b>
+                                        {fmt(lookupResult.unverified!.length)} nomor belum terverifikasi
+                                    </b>{' '}
+                                    — pencarian dihentikan
+                                    {lookupResult.budget_seconds
+                                        ? ` setelah ${fmt(lookupResult.budget_seconds)} dtk`
+                                        : ''}{' '}
+                                    (batas waktu / batas pesanan) sebelum semua pesanan selesai
+                                    disisir, jadi nomor ini <b>belum tentu tidak ada</b> di Ginee.
+                                </div>
+                                <div className="font-mono">
+                                    {lookupResult.unverified!.slice(0, 20).join(', ')}
+                                    {lookupResult.unverified!.length > 20 ? ' ...' : ''}
+                                </div>
+                                <div>
+                                    Persempit <b>Tanggal Dari/Sampai</b>, naikkan{' '}
+                                    <b>Batas waktu cari</b>, atau cari ulang nomor tersebut saja.
+                                </div>
+                            </div>
+                        )}
                         {lookupResult.not_found.length > 0 && (
                             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 break-words">
                                 <b>{fmt(lookupResult.not_found.length)} nomor tidak ditemukan:</b>{' '}
@@ -1122,12 +1366,19 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                                 type="button"
                                 onClick={() => void handleProcessBatches()}
                                 disabled={busy || !sessionId || selected.size === 0}
+                                title={
+                                    excelBatchMode
+                                        ? 'File PDF dibuat per batch sesuai sheet Excel yang diimpor (Resi per File Batch diabaikan)'
+                                        : 'Urutkan per Zona/Nomor Rak lalu potong N resi per file PDF'
+                                }
                                 className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-2"
                             >
                                 <FiDownload className="w-4 h-4" />
                                 {running === 'batches'
                                     ? 'Memecah batch...'
-                                    : `Proses & Buat Batch (${fmt(batchSize)} resi/file)`}
+                                    : excelBatchMode
+                                        ? `Proses & Buat Batch (batch Excel: ${fmt(lookupResult?.batch_summary?.length ?? excelBatches?.length ?? 0)} file)`
+                                        : `Proses & Buat Batch (${fmt(batchSize)} resi/file)`}
                             </button>
                             {mode === 'mock' && (
                                 <span className="text-xs text-gray-500">
@@ -1193,7 +1444,10 @@ export const GineeApiSyncBeta: React.FC<GineeApiSyncBetaProps> = ({
                             <h2 className="text-base font-bold text-gray-900">Hasil Batch Label</h2>
                             <p className="text-xs text-gray-500">
                                 {fmt(batchResult.total_batches)} file • {fmt(batchResult.total_orders_in_batches)} resi •{' '}
-                                {fmt(batchResult.total_pages)} halaman • {fmt(batchResult.batch_size)} resi per file
+                                {fmt(batchResult.total_pages)} halaman •{' '}
+                                {batchResult.batch_mode === 'excel'
+                                    ? 'mengikuti batch Excel (tanpa potong N resi)'
+                                    : `${fmt(batchResult.batch_size)} resi per file`}
                             </p>
                         </div>
                         {batchResult.batches.length > 0 && (
@@ -1293,7 +1547,9 @@ const BatchCard: React.FC<{ batch: BatchFile }> = ({ batch }) => (
     <div className="rounded-lg border border-gray-200 p-3 space-y-2 bg-white">
         <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-                <div className="text-sm font-bold text-gray-900">Batch {batch.index}</div>
+                <div className="text-sm font-bold text-gray-900">
+                    {batch.name || `Batch ${batch.index}`}
+                </div>
                 <div className="text-[11px] text-gray-500 font-mono break-all">{batch.filename}</div>
             </div>
             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 flex-shrink-0">
@@ -1340,12 +1596,15 @@ const MATCH_LABELS: Record<string, string> = {
     mock: 'Simulasi',
 };
 
-const LookupTable: React.FC<{ results: LookupRow[] }> = ({ results }) => (
+const LookupTable: React.FC<{ results: LookupRow[] }> = ({ results }) => {
+    const showBatch = results.some((r) => !!r.batch);
+    return (
     <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-gray-100 rounded-lg">
         <table className="w-full text-sm">
             <thead className="bg-gray-50 sticky top-0 z-10">
                 <tr className="text-left text-xs uppercase tracking-wide text-gray-500">
                     <th className="p-2">Nomor Dicari</th>
+                    {showBatch && <th className="p-2">Batch</th>}
                     <th className="p-2">Cocok via</th>
                     <th className="p-2">No. Pesanan</th>
                     <th className="p-2">No. Resi</th>
@@ -1361,6 +1620,9 @@ const LookupTable: React.FC<{ results: LookupRow[] }> = ({ results }) => (
                     return (
                         <tr key={`${r.keyword}-${idx}`} className="border-t border-gray-100">
                             <td className="p-2 font-mono text-xs text-gray-800">{r.keyword}</td>
+                            {showBatch && (
+                                <td className="p-2 text-xs text-gray-700">{r.batch || '-'}</td>
+                            )}
                             <td className="p-2 text-xs text-gray-600">
                                 {MATCH_LABELS[r.matched_by] || r.matched_by || '-'}
                             </td>
@@ -1400,6 +1662,7 @@ const LookupTable: React.FC<{ results: LookupRow[] }> = ({ results }) => (
             </tbody>
         </table>
     </div>
-);
+    );
+};
 
 export default GineeApiSyncBeta;

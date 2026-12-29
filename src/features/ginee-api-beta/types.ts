@@ -169,6 +169,8 @@ export type DashboardLabelsResult = FetchLabelsResult;
 
 export interface BatchFile {
     index: number;
+    /** Nama batch (mis. nama sheet Excel "Batch 1 (50 Resi - 72 SKU)"). */
+    name?: string;
     filename: string;
     count: number;
     pages: number;
@@ -185,6 +187,9 @@ export interface ProcessBatchesResult {
     session_id: string;
     mode: string;
     batch_size: number;
+    /** "excel" = kelompok batch dari import Excel (tanpa potong N resi);
+     *  "size" = potong N resi per file sesuai "Resi per File Batch". */
+    batch_mode?: string;
     total_selected: number;
     total_orders_in_batches: number;
     total_batches: number;
@@ -215,6 +220,8 @@ export interface SyncOrdersPayload {
 export interface LookupRow {
     keyword: string;
     matched_by: string;
+    /** Nama batch import Excel (kosong bila pencarian dari tempelan manual). */
+    batch?: string;
     orderId: string;
     orderSn: string;
     trackingNumber: string;
@@ -231,9 +238,27 @@ export interface LookupRow {
     mapped: boolean;
 }
 
+/** Satu batch dari import Excel: nama sheet + nomor di kolom A (mulai baris 2). */
+export interface LookupBatchGroup {
+    name: string;
+    number?: number | null;
+    keywords: string[];
+}
+
+/** Ringkasan pencarian per batch import Excel. */
+export interface LookupBatchSummary {
+    name: string;
+    number?: number | null;
+    total: number;
+    found: number;
+    not_found: string[];
+}
+
 export interface LookupOrdersResult extends SyncOrdersResult {
     scanned_orders: number;
     keywords_total: number;
+    /** Jumlah nomor yang ketemu (satu baris hasil per nomor). */
+    keywords_found?: number;
     matched_count: number;
     /** Status yang benar-benar dipakai saat menyisir (mis. ALL setelah fallback). */
     status_used: string;
@@ -247,7 +272,16 @@ export interface LookupOrdersResult extends SyncOrdersResult {
     /** Jumlah nomor yang ketemu lewat index lokal. */
     index_hits?: number;
     results: LookupRow[];
+    /** Nomor yang penyisirannya selesai dan memang tidak ada di Ginee. */
     not_found: string[];
+    /** Nomor yang belum sempat tersisir tuntas (batas waktu / batas pesanan):
+     *  belum tentu tidak ada — jangan ditampilkan sebagai "tidak ditemukan". */
+    unverified?: string[];
+    budget_exceeded?: boolean;
+    budget_seconds?: number;
+    search_complete?: boolean;
+    /** Ringkasan per batch import Excel (bila lookup memakai `batches`). */
+    batch_summary?: LookupBatchSummary[];
     auto_labels: boolean;
     label_error: string;
     label_result: FetchLabelsResult | null;
@@ -257,6 +291,8 @@ export interface LookupOrdersResult extends SyncOrdersResult {
 export interface LookupOrdersPayload {
     keywords?: string[];
     raw_text?: string;
+    /** Batch import Excel: nomornya ikut dicari + jadi kelompok file PDF. */
+    batches?: LookupBatchGroup[];
     mode: 'live' | 'mock';
     status?: string;
     date_from?: string;
@@ -265,6 +301,8 @@ export interface LookupOrdersPayload {
     max_orders?: number;
     /** Cari kandidat di index lokal dulu (instan) lalu verifikasi live. Default true. */
     use_index?: boolean;
+    /** Batas waktu pencarian live (detik). 0 = tanpa batas. */
+    time_budget_seconds?: number;
     auto_labels?: boolean;
     batch_size?: number;
     chunk_size?: number;

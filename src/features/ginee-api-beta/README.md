@@ -24,11 +24,14 @@ Implementasi: `GineeBetaPinGate.tsx` + `GineeApiSyncBetaGated.tsx` (default expo
 4. **Sinkronkan Pesanan** → job `sync-orders` → tabel pesanan (Order SN, Resi, Kurir, SKU, Qty, ID Internal, Nomor Rak, status mapping).
 5. **Cari & Ambil Label dari Daftar No. Pesanan / No. Resi** → job `lookup-orders`
    (lihat 2.3): tempel **No. Pesanan marketplace** dan/atau **No. Resi (AWB)** — satuan atau massal
-   (mis. 50 nomor, satu per baris atau dipisah koma/spasi). Tabel hasil menampilkan status Ginee
-   (mis. `READY_TO_SHIP`) + badge **Sudah dicetak / Belum dicetak**, nomor yang tidak ditemukan
-   dilaporkan terpisah. Bila opsi *"Langsung ambil label PDF setelah ketemu"* dicentang, job ini
-   sekaligus mencetak label dan membuat batch PDF + ZIP. Hasilnya membuat sesi baru, jadi tombol
-   **Ambil Label AWB** / **Proses & Buat Batch** tetap bisa dipakai seperti biasa.
+   (mis. 50 nomor, satu per baris atau dipisah koma/spasi) **atau** klik **Import Excel Batch**
+   (lihat 2.3.2): tiap sheet bernama `Batch N (...)` dibaca kolom A mulai baris 2 menjadi satu batch.
+   Nilai **Batas waktu cari (dtk)** (default 90) membatasi lama pencarian live (lihat 2.3.1).
+   Tabel hasil menampilkan status Ginee (mis. `READY_TO_SHIP`) + badge **Sudah dicetak / Belum
+   dicetak** + kolom **Batch** (bila dari Excel), nomor yang tidak ditemukan dilaporkan terpisah dari
+   nomor yang **belum terverifikasi**. Bila opsi *"Langsung ambil label PDF setelah ketemu"*
+   dicentang, job ini sekaligus mencetak label dan membuat batch PDF + ZIP. Hasilnya membuat sesi
+   baru, jadi tombol **Ambil Label AWB** / **Proses & Buat Batch** tetap bisa dipakai seperti biasa.
 6. Pilih/centang pesanan (cari, filter mapping, pilih semua yang tampil).
 7. **Ambil Label AWB** → job `fetch-labels` (opsional di mode mock). Order ber-channel `SHOPEE*`
    otomatis dialihkan ke sesi dashboard Ginee (bila `GINEE_DASHBOARD_TOKEN` diset), channel lain
@@ -41,6 +44,9 @@ Implementasi: `GineeBetaPinGate.tsx` + `GineeApiSyncBetaGated.tsx` (default expo
 10. **Proses & Buat Batch** → job `process-batches` → kartu per batch (preview inline + download) dan tombol **Download ALL (ZIP)**.
 
 Urutan resi di dalam batch mengikuti **Zona/Nomor Rak** (natural sort), lalu ID Internal, lalu Order SN.
+**Kecuali bila pencarian memakai import Excel** (2.3.2): file PDF dibuat per batch sesuai sheet Excel
+(urutan resi mengikuti urutan nomor di kolom A) dan isian **Resi per File Batch** diabaikan — jumlah
+resi per batch bebas, tidak harus 50. Ringkasan batch hasil job memuat `batch_mode` (`"excel"` / `"size"`).
 Batch kosong (pesanan tanpa halaman label) dilaporkan di panel “tidak mendapat halaman label” —
 lengkap dengan **alasan dari Ginee** per nomor (mis. template cetak shop masih *Custom Template*)
 dan saran perbaikan (`missing_label_hint`).
@@ -258,6 +264,55 @@ Gaya lain masih tersedia lewat env (bila akun diberi izin ke sana):
 
 Mapping SKU dibaca dari tabel Supabase `sku_mappings` (kolom `custom_id, sku, rak, gudang_id`),
 difilter `gudang_id` bila diisi, lalu dinormalisasi (huruf besar, tanpa karakter non-alfanumerik).
+
+### 2.3.1 Cepat tapi tetap akurat: berhenti awal + batas waktu + `unverified`
+
+Nomor yang **tidak ada** di Ginee dulu membuat job menyisir seluruh jendela tanggal (bisa ribuan
+pesanan) + batch-get semuanya → bermenit-menit. Sekarang (permintaan 29-12-2026):
+
+* **Penyisiran berhenti lebih awal.** Tiap halaman hasil `ListOrder` langsung dimasukkan ke
+  `live_index` (kunci: Order ID, No. Pesanan marketplace, No. Resi, No. Paket) dan `stop_check`
+  dipanggil per halaman. Begitu semua nomor yang dicari sudah ketemu, halaman berikutnya tidak
+  diambil (`Semua nomor yang dicari sudah ketemu — penyisiran dihentikan lebih awal.`).
+* **Batch-get hanya untuk yang perlu.** No. Resi yang sudah ada di index lokal
+  (`index_orders.tracking_number`) dipakai lebih dulu, jadi order yang sudah dikenal index tidak
+  di-batch-get ulang. Sisanya diambil per 100 order dan pengambilan **berhenti** begitu semua nomor
+  ketemu (`_enrich_orders_oms(..., stop_check=, deadline=)`).
+* **Batas waktu (`time_budget_seconds`, default `LOOKUP_TIME_BUDGET_DEFAULT = 90` dtk; `0` = tanpa
+  batas).** Dipakai bersama oleh sisiran `ListOrder`, fallback `ALL`, dan batch-get. UI: field
+  **Batas waktu cari (dtk)**.
+* **Tidak pernah mengklaim "tidak ditemukan" untuk yang belum tersisir.** Hasil job memisahkan
+  `not_found` (penyisiran selesai, memang tidak ada) dari `unverified` (berhenti karena batas
+  waktu/pesanan/batch-get gagal) + `search_complete`, `budget_exceeded`, `budget_seconds`. Bila
+  penyisiran terpotong, `not_found` dibiarkan **kosong** dan sisanya masuk `unverified`; UI
+  menampilkannya sebagai panel kuning *"belum terverifikasi — belum tentu tidak ada"* dengan saran
+  mempersempit tanggal / menaikkan batas waktu.
+* Hasil job juga memuat `keywords_found` (jumlah nomor ketemu) supaya hitungan UI tidak lagi
+  menebak dari `not_found`.
+
+### 2.3.2 Import Excel per batch (sheet `Batch N`)
+
+Tombol **Import Excel Batch** di kartu *Cari & Ambil Label*:
+
+* Membaca semua sheet yang namanya mengandung **`Batch <angka>`** — mis. `Batch 1 (50 Resi - 72 SKU)`,
+  `Batch 2 (…), Batch 3 (…)` (toleran salah ketik `Bacth`). Bagian dalam kurung bebas berubah-ubah;
+  yang dipakai hanya angka batch-nya sebagai nomor batch. Sheet lain dilewati (disebut di catatan UI).
+* Nomor diambil dari **kolom A mulai baris 2** (`A2:A…`), karena `A1` biasanya judul kolom. Sel
+  kosong dan duplikat dilewati, urutan dipertahankan. Jumlah resi per batch bebas (tidak harus 50).
+* Semua nomor digabung ke kotak teks (bisa diedit/ditambah) lalu dikirim ke `POST /lookup-orders`
+  sebagai `batches: [{ name, number, keywords }]`; backend menggabungkannya dengan `keywords` /
+  `raw_text` (`_lookup_keywords`).
+* Backend menyimpan batch di sesi (`import_batches`) sehingga **Proses & Buat Batch** (baik lewat
+  `auto_labels` maupun tombol manual) mengelompokkan file PDF per batch Excel
+  (`_group_orders_for_import_batches` → `_write_import_batches` → `_write_batch_files`), bukan
+  memotong N resi per file. Order yang tidak ada di batch mana pun masuk grup terakhir
+  **"Tanpa Batch (tidak ada di Excel)"** supaya tidak ada resi yang hilang. Nama file tetap
+  `Batch_01_50_Resi.pdf` dst. (`index` batch tetap 1..N untuk URL download) dan kartu batch
+  menampilkan nama sheet aslinya.
+* Hasil job memuat `batch_summary[]` (`name`, `total`, `found`, `not_found`) untuk chip per batch
+  (hijau = semua ketemu, kuning = ada yang belum) dan tiap baris `results[]` punya field `batch`.
+* Sheet hasil ekspor lama (`Batch 1 (50 Resi - 72 SKU)` dst.) langsung bisa dipakai ulang — aturan
+  "Resi per File Batch" tidak berlaku lagi untuk sesi yang memakai import Excel.
 
 ### 2.4 Index pesanan aktif (lookup cepat) — `routes/ginee_index.py`
 
@@ -482,11 +537,11 @@ job sinkronisasi **tetap sukses** dan hanya menulis peringatan di log
 | GET | `/status` | Status konfigurasi (tanpa membocorkan secret) |
 | POST | `/diagnose` | Uji semua mode signature, sarankan `GINEE_AUTH_MODE` |
 | POST | `/sync-orders` | Mulai job tarik pesanan → `{ job_id }` |
-| POST | `/lookup-orders` | Mulai job cari dari daftar No. Pesanan / No. Resi (opsional `auto_labels` → langsung label + batch PDF) → `{ job_id }` |
+| POST | `/lookup-orders` | Mulai job cari dari daftar No. Pesanan / No. Resi (opsional `batches` dari import Excel, `time_budget_seconds`, `auto_labels` → langsung label + batch PDF) → `{ job_id }` |
 | POST | `/fetch-labels` | Mulai job ambil PDF label per chunk → `{ job_id }` |
 | POST | `/dashboard-labels` | Mulai job cetak label lewat sesi dashboard Ginee (`GINEE_DASHBOARD_TOKEN`) — jalur Shopee, ribuan order per job → `{ job_id }` |
 | POST | `/manual-labels` | Upload PDF label hasil cetak manual dari dashboard Ginee (multipart `session_id`, `file`, opsional `order_ids`) → `{ matched_orders, pages_matched, unmatched_pages, orders }`; dipakai untuk order yang ditolak API cetak (mis. Shopee) |
-| POST | `/process-batches` | Mulai job potong PDF jadi N resi/file + ZIP → `{ job_id }` |
+| POST | `/process-batches` | Mulai job potong PDF jadi N resi/file + ZIP (atau per batch Excel bila sesi berasal dari `batches`) → `{ job_id }` |
 | GET | `/jobs/{job_id}` | Polling status/progress/log/hasil |
 | GET | `/index/status` | Ringkasan index pesanan aktif + status worker (`by_status`, `moved_by_status`, `last_run_ago`, `next_run_in`, `intervals`) |
 | POST | `/index/refresh` | Minta worker menyegarkan index sekarang (tanpa menunggu jadwal) → `{ ok, queued }` |
@@ -514,9 +569,14 @@ Self-test memakai mode mock: 130 pesanan → 3 chunk label → 3 file batch (50/
 `[3b]`/`[3c]` upload PDF label manual di sesi mock terpisah (4 order) → 1 batch / 1 resi dari halaman upload,
 lalu `[9] GET /history` dan `[10] GET /history/{session_id}` (keduanya otomatis dilewati bila state store belum siap),
 lalu `[11]`–`[13]` job `lookup-orders`: 3 nomor dari teks tempelan → ketemu 3/3 → `auto_labels` → 1 batch 3 halaman
-→ ZIP, dan daftar kosong ditolak. Self-test memaksa `GINEE_INDEX_ENABLED=0` + `GINEE_INDEX_PATH` di folder temp
-supaya tidak memanggil Ginee; `[14]` `GET /index/status` (harus `enabled: false`) dan `[15]` `POST /index/reset`
-tetap diuji.
+→ ZIP, dan daftar kosong ditolak; `[13a]` import Excel (`batches` 3 sheet: 3/2/4 nomor) → 3 file batch dengan
+jumlah resi `[3, 2, 4]` (batch Excel, `batch_mode=excel`, `batch_size=50` diabaikan) + `batch_summary` + kolom
+`batch`; `[13b]` `_group_orders_for_import_batches` (urutan kolom A + grup "Tanpa Batch");
+`[16a]`–`[16c]` job lookup **live** dengan Ginee palsu (tanpa jaringan): berhenti di halaman 1 saat semua nomor
+ketemu, No. Resi dicocokkan lewat batch-get yang berhenti di chunk yang cocok, dan nomor yang tidak ada dengan
+`time_budget_seconds` kecil → `unverified` (bukan `not_found`) tanpa batch-get. Self-test memaksa
+`GINEE_INDEX_ENABLED=0` + `GINEE_INDEX_PATH` di folder temp supaya tidak memanggil Ginee; `[14]`
+`GET /index/status` (harus `enabled: false`) dan `[15]` `POST /index/reset` tetap diuji.
 
 Kalau state store aktif, self-test **menulis sesi `mode='mock'` ke Supabase VPS** — bersihkan dengan:
 
@@ -548,7 +608,7 @@ menu tersebut diabaikan karena `MENU_DEFINITIONS['gineeApiBeta']` tidak ada.
 | `index.ts` | Pintu masuk / re-export untuk `App.tsx` (default = versi ber-PIN) |
 | `GineeBetaPinGate.tsx` | Gerbang PIN halaman (PIN sama dengan menu Admin, sesi 6 jam) + tombol **Kunci halaman** |
 | `GineeApiSyncBetaGated.tsx` | Pembungkus `GineeBetaPinGate` + `GineeApiSyncBeta` (default export `index.ts`) |
-| `GineeApiSyncBeta.tsx` | Seluruh UI fitur (satu komponen + 4 subkomponen lokal: `InfoChip`, `Field`, `BatchCard`, `LookupTable`) |
+| `GineeApiSyncBeta.tsx` | Seluruh UI fitur (satu komponen + 4 subkomponen lokal: `InfoChip`, `Field`, `BatchCard`, `LookupTable`) + import Excel batch (`xlsx`: sheet `Batch N`, kolom A mulai A2) & field **Batas waktu cari** |
 | `gineeBetaApi.ts` | Klien HTTP + `waitForJob` + `absBetaUrl` |
 | `types.ts` | Tipe payload backend |
 
@@ -561,6 +621,8 @@ Backend yang dipakai aplikasi online bukan folder ini, melainkan folder operator
 1. Copy 5 file dari `routes\` ke `<folder operator>\routes\`:
    `__init__.py`, `ginee_api_beta.py`, `ginee_v3_client.py`, `ginee_index.py`, `_selftest_ginee_beta.py`.
    Minimal setelah perubahan gaya `oms_v3`: `ginee_v3_client.py` + `ginee_api_beta.py`.
+   Minimal untuk perubahan 29-12-2026 (import Excel batch + batas waktu cari + `unverified`):
+   `ginee_api_beta.py` saja (plus `_selftest_ginee_beta.py` bila ingin menjalankan self-test di operator).
    Fitur index pesanan aktif butuh **`ginee_index.py`** juga (kalau tidak ada: `ImportError`
    saat modul dimuat → seluruh router `/api/ginee-v3` mati).
    **Cek wajib setelah deploy index:** `GET /api/ginee-v3/index/status` → `enabled: true`,

@@ -775,6 +775,76 @@ def _match_label_pages(
 # ---------------------------------------------------------------------------
 # Pengurutan + pemotongan batch + ZIP
 # ---------------------------------------------------------------------------
+def _write_batch_files(
+    chunks: List[dict],
+    pages_by_order: Dict[str, List[bytes]],
+    out_dir: str,
+    job: Optional[dict] = None,
+) -> dict:
+    """Tulis satu PDF per batch ke `out_dir` (blocking).
+
+    `chunks` = daftar `{"name": str, "number": Optional[int], "orders": [order]}`;
+    urutan chunk dipertahankan. Order tanpa halaman label dilewati di sini dan
+    dilaporkan sebagai `missing` oleh pemanggil.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+    batches: List[dict] = []
+    files: List[str] = []
+    total_chunks = max(1, len(chunks))
+    used_numbers: set = set()
+    order_no = 0
+
+    for pos, chunk in enumerate(chunks, start=1):
+        ready = [
+            o for o in (chunk.get("orders") or []) if pages_by_order.get(o["orderId"])
+        ]
+        if not ready:
+            continue
+        batch_no = int(chunk.get("number") or pos)
+        while batch_no in used_numbers:
+            batch_no += 1
+        used_numbers.add(batch_no)
+
+        out_doc = fitz.open()
+        try:
+            for order in ready:
+                for page_bytes in pages_by_order.get(order["orderId"], []):
+                    src = fitz.open(stream=page_bytes, filetype="pdf")
+                    try:
+                        out_doc.insert_pdf(src)
+                    finally:
+                        src.close()
+            page_total = out_doc.page_count
+            filename = f"Batch_{batch_no:02d}_{len(ready)}_Resi.pdf"
+            path = os.path.join(out_dir, filename)
+            out_doc.save(path)
+        finally:
+            out_doc.close()
+
+        raks = [str(o.get("rak")) for o in ready if o.get("rak")]
+        batches.append({
+            "index": len(batches) + 1,
+            "name": str(chunk.get("name") or f"Batch {batch_no}"),
+            "filename": filename,
+            "count": len(ready),
+            "pages": page_total,
+            "start_no": order_no + 1,
+            "end_no": order_no + len(ready),
+            "rak_from": raks[0] if raks else "",
+            "rak_to": raks[-1] if raks else "",
+            "order_sns": [str(o.get("orderSn") or "") for o in ready],
+            "trackings": [str(o.get("trackingNumber") or "") for o in ready],
+            "order_ids": [str(o.get("orderId") or "") for o in ready],
+        })
+        order_no += len(ready)
+        files.append(path)
+        if job is not None:
+            _job_progress(job, 80 + (pos / total_chunks) * 15, f"Menulis batch {pos}/{total_chunks}")
+            _job_log(job, f"Batch {batch_no:02d} -> {filename} ({len(ready)} resi, {page_total} halaman)")
+
+    return {"batches": batches, "files": files}
+
+
 def _write_batches(
     sorted_orders: List[dict],
     pages_by_order: Dict[str, List[bytes]],
@@ -783,54 +853,74 @@ def _write_batches(
     job: Optional[dict] = None,
 ) -> dict:
     """Tulis file PDF per batch (N resi per file) ke `out_dir` (blocking)."""
-    os.makedirs(out_dir, exist_ok=True)
     ready = [o for o in sorted_orders if pages_by_order.get(o["orderId"])]
     missing = [o for o in sorted_orders if not pages_by_order.get(o["orderId"])]
+    step = max(1, int(batch_size or 1))
+    chunks = [
+        {"name": f"Batch {pos}", "number": pos, "orders": ready[start:start + step]}
+        for pos, start in enumerate(range(0, len(ready), step), start=1)
+    ]
+    result = _write_batch_files(chunks, pages_by_order, out_dir, job)
+    result["missing"] = missing
+    return result
 
-    batches: List[dict] = []
-    files: List[str] = []
-    batch_no = 0
-    total_batches = max(1, math.ceil(len(ready) / max(1, batch_size)))
 
-    for start in range(0, len(ready), batch_size):
-        chunk = ready[start:start + batch_size]
-        batch_no += 1
-        out_doc = fitz.open()
-        try:
-            for order in chunk:
-                for page_bytes in pages_by_order.get(order["orderId"], []):
-                    src = fitz.open(stream=page_bytes, filetype="pdf")
-                    try:
-                        out_doc.insert_pdf(src)
-                    finally:
-                        src.close()
-            page_total = out_doc.page_count
-            filename = f"Batch_{batch_no:02d}_{len(chunk)}_Resi.pdf"
-            path = os.path.join(out_dir, filename)
-            out_doc.save(path)
-        finally:
-            out_doc.close()
+def _write_import_batches(
+    groups: List[dict],
+    pages_by_order: Dict[str, List[bytes]],
+    all_orders: List[dict],
+    out_dir: str,
+    job: Optional[dict] = None,
+) -> dict:
+    """Tulis PDF per batch mengikuti kelompok import Excel (tanpa potong N resi)."""
+    chunks = [
+        {"name": g.get("name") or "", "number": g.get("number"), "orders": g.get("orders") or []}
+        for g in groups
+    ]
+    result = _write_batch_files(chunks, pages_by_order, out_dir, job)
+    result["missing"] = [o for o in all_orders if not pages_by_order.get(o["orderId"])]
+    return result
 
-        raks = [str(o.get("rak")) for o in chunk if o.get("rak")]
-        batches.append({
-            "index": batch_no,
-            "filename": filename,
-            "count": len(chunk),
-            "pages": page_total,
-            "start_no": start + 1,
-            "end_no": start + len(chunk),
-            "rak_from": raks[0] if raks else "",
-            "rak_to": raks[-1] if raks else "",
-            "order_sns": [str(o.get("orderSn") or "") for o in chunk],
-            "trackings": [str(o.get("trackingNumber") or "") for o in chunk],
-            "order_ids": [str(o.get("orderId") or "") for o in chunk],
+
+def _group_orders_for_import_batches(
+    orders: List[dict],
+    import_batches: List[dict],
+) -> List[dict]:
+    """Kelompokkan order sesuai batch hasil import Excel.
+
+    Urutan resi di dalam tiap batch mengikuti urutan nomor di kolom A sheet
+    (bukan urutan Zona/Rak), karena susunan batch sudah ditentukan di Excel.
+    Order yang tidak ada di batch mana pun dikumpulkan di grup terakhir
+    "Tanpa Batch" (urut Zona/Rak) supaya tidak ada resi yang hilang.
+    """
+    key_to_order: Dict[str, dict] = {}
+    for order in orders:
+        for key in _order_match_keys(order):
+            key_to_order.setdefault(key, order)
+    groups: List[dict] = []
+    assigned: set = set()
+    for group in import_batches:
+        members: List[dict] = []
+        for key in group.get("keys") or []:
+            order = key_to_order.get(key)
+            if order is None or order["orderId"] in assigned:
+                continue
+            assigned.add(order["orderId"])
+            members.append(order)
+        if members:
+            groups.append({
+                "name": str(group.get("name") or ""),
+                "number": group.get("number"),
+                "orders": members,
+            })
+    leftover = [o for o in orders if o["orderId"] not in assigned]
+    if leftover:
+        groups.append({
+            "name": "Tanpa Batch (tidak ada di Excel)",
+            "number": None,
+            "orders": sorted(leftover, key=_rak_sort_key),
         })
-        files.append(path)
-        if job is not None:
-            _job_progress(job, 80 + (batch_no / total_batches) * 15, f"Menulis batch {batch_no}/{total_batches}")
-            _job_log(job, f"Batch {batch_no:02d} -> {filename} ({len(chunk)} resi, {page_total} halaman)")
-
-    return {"batches": batches, "files": files, "missing": missing}
+    return groups
 
 
 def _build_zip(files: List[str], zip_path: str) -> str:
@@ -902,6 +992,12 @@ LIST_ORDER_MAX_PAGES = 300
 # ulang dengan status ALL memakai batas LOOKUP_FALLBACK_MAX_ORDERS.
 LOOKUP_MAX_ORDERS_DEFAULT = 7000
 LOOKUP_FALLBACK_MAX_ORDERS = 10000
+# Batas waktu default pencarian live (detik). Nomor yang memang tidak ada di
+# Ginee membuat penyisiran menyisir ribuan pesanan + batch-get; tanpa batas
+# waktu operator menunggu bermenit-menit. 0 = tanpa batas waktu (perilaku lama).
+# Nomor yang belum tersisir sampai batas waktu dilaporkan `unverified` — bukan
+# `not_found` — supaya data yang ada tidak pernah diklaim "tidak ditemukan".
+LOOKUP_TIME_BUDGET_DEFAULT = 90
 # Status yang belum diproses di Ginee sehingga belum punya No. Resi/AWB —
 # label tidak bisa dicetak sebelum pesanan diproses.
 LOOKUP_UNPRINTABLE_STATUSES = ("PENDING_PAYMENT", "PAID")
@@ -995,6 +1091,10 @@ async def _enrich_orders_oms(
     cfg: Dict[str, Any],
     job: dict,
     raw_orders: List[dict],
+    *,
+    meta: Optional[Dict[str, Any]] = None,
+    stop_check: Optional[Any] = None,
+    deadline: Optional[float] = None,
 ) -> List[dict]:
     """Lengkapi order hasil GetOrders V3 dengan detail GetOrder V3 (batch-get).
 
@@ -1002,9 +1102,16 @@ async def _enrich_orders_oms(
     SKU & tanpa nomor resi). Detail diambil per 100 orderId lewat
     `POST /openapi/v3/oms/order/item/batch-get` lalu digabung ke order
     ringkasannya. QPS batch-get = 5, jadi tiap panggilan diberi jeda.
+
+    `stop_check(details)` (opsional) dipanggil tiap selesai satu panggilan
+    batch-get; True = hentikan lebih awal (mis. semua nomor sudah ketemu).
+    `deadline` (epoch detik) membatasi total waktu pengambilan detail.
+    `meta` (opsional) diisi `timed_out`, `stopped_early`, `complete`.
     """
     order_ids = [str(o.get("orderId")) for o in raw_orders if o.get("orderId")]
     if not order_ids:
+        if meta is not None:
+            meta.update({"timed_out": False, "stopped_early": False, "complete": True})
         return raw_orders
     chunk_size = max(1, min(int(cfg.get("batch_get_chunk") or 100), 100))
     chunks = [order_ids[i:i + chunk_size] for i in range(0, len(order_ids), chunk_size)]
@@ -1016,16 +1123,30 @@ async def _enrich_orders_oms(
     )
 
     details: Dict[str, dict] = {}
+    timed_out = False
+    stopped_early = False
+    failed = 0
     for idx, ids in enumerate(chunks):
+        if deadline is not None and _now() >= deadline:
+            timed_out = True
+            _job_log(
+                job,
+                f"Batas waktu pengambilan detail tercapai — {len(chunks) - idx} dari "
+                f"{len(chunks)} panggilan batch-get dilewati.",
+                "warn",
+            )
+            break
         payload = build_oms_batch_get_payload(cfg, ids)
         try:
             status_code, parsed, raw_text = await ginee_request(
                 cfg, cfg["batch_get_path"], payload
             )
         except Exception as exc:
+            failed += 1
             _job_log(job, f"  batch-get {idx + 1}/{len(chunks)} gagal: {exc}", "warn")
             continue
         if not looks_like_success(status_code, parsed):
+            failed += 1
             _job_log(
                 job,
                 f"  batch-get {idx + 1}/{len(chunks)} gagal: "
@@ -1043,7 +1164,27 @@ async def _enrich_orders_oms(
             60 + ((idx + 1) / len(chunks)) * 20,
             f"Detail pesanan {idx + 1}/{len(chunks)}",
         )
+        if stop_check is not None:
+            try:
+                if stop_check(details):
+                    stopped_early = True
+                    _job_log(
+                        job,
+                        "Semua nomor yang dicari sudah ketemu — pengambilan detail dihentikan.",
+                        "ok",
+                    )
+                    break
+            except Exception as exc:  # pragma: no cover - defensif
+                _job_log(job, f"Pemeriksaan detail dilewati: {exc}", "warn")
         await asyncio.sleep(0.25)   # QPS batch-get = 5
+
+    if meta is not None:
+        meta.update({
+            "timed_out": timed_out,
+            "stopped_early": stopped_early,
+            "complete": not timed_out and not stopped_early and failed == 0,
+            "fetched": len(details),
+        })
 
     merged: List[dict] = []
     for order in raw_orders:
@@ -1063,6 +1204,10 @@ async def _fetch_orders_oms(
     date_from_ms: Optional[int],
     date_to_ms: Optional[int],
     enrich: bool = True,
+    *,
+    meta: Optional[Dict[str, Any]] = None,
+    stop_check: Optional[Any] = None,
+    deadline: Optional[float] = None,
 ) -> Tuple[List[dict], Optional[int], int]:
     """Tarik pesanan lewat GetOrders V3 (POST /openapi/v3/oms/order/list).
 
@@ -1072,13 +1217,28 @@ async def _fetch_orders_oms(
 
     `enrich=False` mengembalikan baris ringkas saja (tanpa batch-get) — dipakai
     job lookup yang memilih sendiri pesanan mana yang perlu diambil detailnya.
+
+    Opsional (dipakai job lookup supaya nomor yang tidak ada tidak lama dicari):
+      * `stop_check(raw_orders)` dipanggil tiap selesai satu halaman; True =
+        penyisiran dihentikan lebih awal (semua nomor sudah ketemu).
+      * `deadline` (epoch detik) = batas waktu; halaman berikutnya dilewati bila
+        sudah lewat.
+      * `meta` diisi status penyisiran (`exhausted` = daftar habis alami,
+        `stopped_early` = dihentikan `stop_check`, `timed_out` = batas waktu).
     """
     window = _list_order_time_window(job, date_from_ms, date_to_ms, style="oms_v3")
     raw_orders: List[dict] = []
     cursor: Optional[Any] = None
     pages = 0
+    drained = False
+    stopped_early = False
+    timed_out = False
 
     while True:
+        if deadline is not None and _now() >= deadline:
+            timed_out = True
+            _job_log(job, "Batas waktu penyisiran tercapai — sisiran dihentikan.", "warn")
+            break
         payload = build_oms_list_order_payload(
             cfg,
             create_since=window["create_since"] or "",
@@ -1102,6 +1262,7 @@ async def _fetch_orders_oms(
         cursor = extract_next_cursor(parsed)
         if not page_orders:
             _job_log(job, f"Halaman {pages + 1} kosong — selesai.", "info")
+            drained = True
             break
 
         raw_orders.extend(page_orders)
@@ -1113,10 +1274,23 @@ async def _fetch_orders_oms(
             f"nextCursor={'ada' if cursor else 'tidak ada'})",
         )
 
+        if stop_check is not None:
+            try:
+                if stop_check(raw_orders):
+                    stopped_early = True
+                    _job_log(
+                        job,
+                        "Semua nomor yang dicari sudah ketemu — penyisiran dihentikan lebih awal.",
+                        "ok",
+                    )
+                    break
+            except Exception as exc:  # pragma: no cover - defensif
+                _job_log(job, f"Pemeriksaan hasil sisiran dilewati: {exc}", "warn")
         if len(raw_orders) >= max_orders:
             _job_log(job, f"Batas maksimum {max_orders:,} pesanan tercapai.", "warn")
             break
         if not cursor:
+            drained = True
             break
         if pages >= LIST_ORDER_MAX_PAGES:
             _job_log(job, f"Batas {LIST_ORDER_MAX_PAGES} halaman tercapai — dihentikan.", "warn")
@@ -1124,6 +1298,13 @@ async def _fetch_orders_oms(
         await asyncio.sleep(0.25)   # QPS GetOrders V3 = 5
 
     raw_orders = raw_orders[:max_orders]
+    if meta is not None:
+        meta.update({
+            "exhausted": drained,
+            "stopped_early": stopped_early,
+            "timed_out": timed_out,
+            "pages": pages,
+        })
     if enrich:
         raw_orders = await _enrich_orders_oms(cfg, job, raw_orders)
     return raw_orders, None, pages
@@ -1764,10 +1945,16 @@ _LOOKUP_KEY_FIELDS = (
 
 
 def _lookup_keywords(req: "LookupOrdersRequest") -> List[str]:
-    """Gabungkan `keywords` + `raw_text` menjadi daftar unik (urutan dipertahankan)."""
+    """Gabungkan `keywords` + `raw_text` + `batches` menjadi daftar unik.
+
+    Urutan dipertahankan: nomor dari `batches` (import Excel) ikut jadi kata
+    kunci pencarian sehingga data Excel dan tempelan manual lewat jalur sama.
+    """
     pieces: List[str] = [str(x) for x in (req.keywords or [])]
     if req.raw_text:
         pieces.extend(_LOOKUP_KEYWORD_SPLIT_RE.split(str(req.raw_text)))
+    for group in getattr(req, "batches", None) or []:
+        pieces.extend(str(x) for x in (getattr(group, "keywords", None) or []))
     out: List[str] = []
     seen: set = set()
     for piece in pieces:
@@ -1825,12 +2012,18 @@ def _lookup_resolve(
     return rows, unresolved
 
 
-def _lookup_row(keyword: str, matched_by: str, order: Optional[dict]) -> dict:
+def _lookup_row(
+    keyword: str,
+    matched_by: str,
+    order: Optional[dict],
+    batch: str = "",
+) -> dict:
     """Satu baris laporan hasil pencarian untuk satu kata kunci."""
     order = order or {}
     return {
         "keyword": keyword,
         "matched_by": matched_by,
+        "batch": batch,
         "orderId": str(order.get("orderId") or ""),
         "orderSn": str(order.get("orderSn") or ""),
         "trackingNumber": str(order.get("trackingNumber") or ""),
@@ -1857,20 +2050,32 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
          batch-get. Kata kunci yang tidak ada di index lanjut ke langkah 1,
          dan hasil akhirnya ditandai `lookup_source` (index / index+live /
          live) + `index_age_seconds`.
-      1. Sisir GetOrders V3 pada rentang Tanggal Dari/Sampai (tanpa batch-get).
-      2. Cocokkan kata kunci ke orderId / No. Pesanan marketplace / No. paket.
+      1. Sisir GetOrders V3 pada rentang Tanggal Dari/Sampai (tanpa batch-get),
+         halaman demi halaman ke `live_index` (+ No. Resi dari index lokal).
+         Penyisiran BERHENTI lebih awal begitu semua nomor ketemu.
+      2. Cocokkan kata kunci ke orderId / No. Pesanan marketplace / No. Resi /
+         No. paket.
       3. Bila masih ada yang belum ketemu DAN filter status bukan ALL -> sisir
          ulang otomatis dengan Semua Status (batas LOOKUP_FALLBACK_MAX_ORDERS).
          Contoh nyata 27-12-2026: 10 nomor yang dicari semuanya berstatus PAID
          sehingga 0 ketemu saat menyisir READY_TO_SHIP.
-      4. Bila masih ada yang belum ketemu -> batch-get semua pesanan tersisir
-         lalu cocokkan ke No. Resi (logisticsInfos[].logisticsTrackingNumber).
+      4. Bila masih ada yang belum ketemu -> batch-get HANYA pesanan yang
+         No. Resi-nya belum diketahui (per 100, berhenti begitu semua nomor
+         ketemu) lalu cocokkan ke No. Resi (logisticsInfos[]).
+         `time_budget_seconds` (default LOOKUP_TIME_BUDGET_DEFAULT) membatasi
+         total waktu: bila habis sebelum sisiran selesai, sisa nomor masuk
+         `unverified` dan `not_found` dibiarkan kosong (tidak pernah mengklaim
+         "tidak ditemukan" untuk nomor yang belum tersisir tuntas).
       5. Bila sudah ketemu tanpa batch-get -> ambil detail order yang ketemu
          saja untuk SKU, No. Resi, dan status cetak label (printInfo).
       6. Buat sesi berisi order yang ketemu (bisa dipakai Ambil Label AWB /
          Proses Batch seperti biasa). Dengan `auto_labels` kedua job itu
          dijalankan langsung di sini — kecuali order yang belum diproses
          (PAID / PENDING_PAYMENT) atau belum punya No. Resi.
+      7. `batches` (import Excel: nama sheet + nomor kolom A) ikut jadi kata
+         kunci pencarian, dicatat di sesi sebagai `import_batches` (dipakai
+         "Proses & Buat Batch" untuk mengelompokkan file PDF), dan dilaporkan
+         per batch di `batch_summary`.
     """
     mode = (req.mode or "live").strip().lower()
     keywords = _lookup_keywords(req)
@@ -1896,7 +2101,6 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     scanned: List[dict] = []           # order ternormalisasi hasil sisir
     raw_by_id: Dict[str, dict] = {}    # orderId -> order mentah (sebelum detail)
     scanned_pages = 0
-    enriched = False
     rows: List[dict] = []
     unresolved: List[str] = []
     by_id: Dict[str, dict] = {}
@@ -1907,6 +2111,32 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     index_rows: List[dict] = []        # baris hasil index (sudah diverifikasi live)
     index_by_id: Dict[str, dict] = {}  # detail pesanan hasil verifikasi live
     pending = list(keywords)           # kata kunci yang masih perlu disisir live
+    # "Tidak ditemukan" hanya boleh diklaim bila penyisiran selesai penuh
+    # (`search_complete`); nomor yang belum tersisir tuntas masuk `unverified`.
+    search_complete = True
+    budget_exceeded = False
+    budget_seconds = max(0, int(getattr(req, "time_budget_seconds", 0) or 0))
+
+    # Batch dari import Excel: nama sheet + daftar nomor (kolom A).
+    kw_batch: Dict[str, str] = {}
+    batch_groups: List[dict] = []
+    for _idx, _group in enumerate(getattr(req, "batches", None) or []):
+        _name = str(getattr(_group, "name", "") or f"Batch {_idx + 1}").strip()
+        _keys: List[str] = []
+        _seen_keys: set = set()
+        for _raw_kw in (getattr(_group, "keywords", None) or []):
+            _norm_kw = _norm_text(str(_raw_kw or "").strip())
+            if not _norm_kw or _norm_kw in _seen_keys:
+                continue
+            _seen_keys.add(_norm_kw)
+            _keys.append(_norm_kw)
+            kw_batch.setdefault(_norm_kw, _name)
+        if _keys:
+            batch_groups.append({
+                "name": _name,
+                "number": getattr(_group, "number", None),
+                "keys": _keys,
+            })
 
     if mode == "mock":
         _job_log(
@@ -1998,29 +2228,115 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                     # Status terbaru (mis. sudah pindah ke SHIPPING) ikut disimpan.
                     _index_upsert_orders(verified)
 
+        # ---- Fase 2: sisir Ginee langsung (hemat waktu) ------------------
+        # `live_index` dibangun bertahap dari tiap halaman yang masuk dan
+        # memakai No. Resi yang sudah diketahui index lokal, sehingga:
+        #   * penyisiran berhenti begitu semua nomor ketemu (nomor yang sudah
+        #     dapat tidak membuat operator menunggu sisiran habis);
+        #   * order yang No. Resi-nya sudah ada di index tidak perlu batch-get
+        #     ulang, sisanya diambil per 100 sampai semua nomor ketemu.
+        # `time_budget_seconds` membatasi total waktu. Bila waktu / batas
+        # pesanan habis sebelum sisiran selesai, sisa nomor dilaporkan
+        # `unverified` (BUKAN `not_found`) supaya tidak pernah ada klaim
+        # "tidak ditemukan" yang salah.
+        deadline = (_now() + budget_seconds) if budget_seconds > 0 else None
+        live_index: Dict[str, Tuple[str, str]] = {}
+        absorbed_ids: set = set()
+        enrich_seen: set = set()
+        enrich_pending: List[dict] = []
+        detailed_ids: set = set()
+
+        def _out_of_time() -> bool:
+            return deadline is not None and _now() >= deadline
+
+        def _absorb(items: List[dict], refresh: bool = False) -> None:
+            """Masukkan order ke `live_index` (+ No. Resi yang sudah ada di index).
+
+            `refresh=True` dipakai untuk order yang detailnya baru masuk lewat
+            batch-get supaya kunci No. Resi / No. paketnya ikut terdaftar.
+            """
+            fresh: List[dict] = []
+            seen_here: set = set()
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                oid_raw = str(item.get("orderId") or "").strip()
+                if not oid_raw or oid_raw in seen_here:
+                    continue
+                if not refresh and oid_raw in absorbed_ids:
+                    continue
+                seen_here.add(oid_raw)
+                absorbed_ids.add(oid_raw)
+                fresh.append(item)
+            if not fresh:
+                return
+            known: Dict[str, str] = {}
+            if _index_enabled():
+                try:
+                    known = _index_get().tracking_map([str(x.get("orderId")) for x in fresh])
+                except Exception:
+                    known = {}
+            for item in fresh:
+                order = normalize_order(item)
+                oid = str(order.get("orderId") or "")
+                if not oid:
+                    continue
+                if not str(order.get("trackingNumber") or "").strip():
+                    order["trackingNumber"] = known.get(oid, "") or ""
+                    if not order["trackingNumber"] and oid not in enrich_seen:
+                        enrich_seen.add(oid)
+                        enrich_pending.append(item)
+                for norm_key, kind in _lookup_order_keys(order):
+                    live_index.setdefault(norm_key, (oid, kind))
+
+        def _still_open() -> List[str]:
+            return [kw for kw in pending if _norm_text(kw) not in live_index]
+
         async def _scan(status_value: str, cap: int) -> Tuple[List[dict], int]:
             """Sisir satu jendela tanggal dengan filter status tertentu."""
+            nonlocal budget_exceeded, search_complete
             scan_req = _StatusOverride(req, status_value)
+            meta: Dict[str, Any] = {}
             if api_style == "legacy_v3":
                 r_orders, _t, r_pages = await _fetch_orders_legacy(
                     cfg, job, scan_req, page_size, cap, date_from_ms, date_to_ms
                 )
+                meta["exhausted"] = len(r_orders) < cap
             elif api_style == "oms_v3":
+                state = {"n": 0}
+
+                def _stop_check(acc: List[dict]) -> bool:
+                    fresh = acc[state["n"]:]
+                    state["n"] = len(acc)
+                    _absorb(fresh)
+                    return not _still_open()
+
                 r_orders, _t, r_pages = await _fetch_orders_oms(
                     cfg, job, scan_req, page_size, cap, date_from_ms, date_to_ms,
-                    enrich=False,
+                    enrich=False, meta=meta, stop_check=_stop_check, deadline=deadline,
                 )
             else:
                 r_orders, _t, r_pages = await _fetch_orders_doc(
                     cfg, job, scan_req, page_size, cap, date_from_ms, date_to_ms
                 )
-            return [x for x in r_orders if isinstance(x, dict)], r_pages
+                meta["exhausted"] = len(r_orders) < cap
+            orders = [x for x in r_orders if isinstance(x, dict)]
+            _absorb(orders)
+            if meta.get("timed_out"):
+                budget_exceeded = True
+                search_complete = False
+            elif not meta.get("exhausted") and not meta.get("stopped_early"):
+                # Berhenti di batas pesanan / batas halaman: sisa daftar belum tersisir.
+                search_complete = False
+            return orders, r_pages
 
         if pending:
             _job_log(
                 job,
                 f"Menyisir pesanan Ginee (status={status_used}, maks {max_orders:,}, "
-                f"{page_size}/halaman) untuk dicocokkan dengan daftar nomor ...",
+                f"{page_size}/halaman"
+                + (f", batas waktu {budget_seconds} dtk" if deadline else "")
+                + ") untuk dicocokkan dengan daftar nomor ...",
                 "info",
             )
             raw_orders, scanned_pages = await _scan(status_used, max_orders)
@@ -2046,8 +2362,7 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                 "warn",
             )
 
-        index = _lookup_build_index(scanned)
-        live_rows, unresolved = _lookup_resolve(pending, index)
+        live_rows, unresolved = _lookup_resolve(pending, live_index)
         rows = index_rows + live_rows
         _job_log(
             job,
@@ -2060,7 +2375,16 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         # 10 nomor berstatus PAID (sudah dibayar, belum diproses) tidak masuk
         # filter READY_TO_SHIP sehingga hasilnya 0. Bila masih ada yang belum
         # ketemu, sisir ulang otomatis dengan Semua Status (batas lebih besar).
-        if unresolved and status_used.upper() != "ALL":
+        if unresolved and status_used.upper() != "ALL" and _out_of_time():
+            budget_exceeded = True
+            search_complete = False
+            _job_log(
+                job,
+                f"Batas waktu {budget_seconds} dtk tercapai sebelum menyisir Semua Status — "
+                f"{len(unresolved):,} nomor belum terverifikasi.",
+                "warn",
+            )
+        elif unresolved and status_used.upper() != "ALL":
             fb_cap = max(max_orders, LOOKUP_FALLBACK_MAX_ORDERS)
             _job_log(
                 job,
@@ -2091,8 +2415,7 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
             raw_by_id = dict(merged_scan)
             scanned = [normalize_order(x) for x in raw_orders]
             status_used = "ALL"
-            index = _lookup_build_index(scanned)
-            live_rows, unresolved = _lookup_resolve(pending, index)
+            live_rows, unresolved = _lookup_resolve(pending, live_index)
             rows = index_rows + live_rows
             _job_log(
                 job,
@@ -2101,41 +2424,81 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                 "info",
             )
 
-        # No. Resi & No. paket tidak ada di response ListOrder V3 -> ambil detail
-        # semua pesanan tersisir (batch-get per 100) lalu cocokkan ulang.
-        if unresolved and api_style == "oms_v3" and raw_orders:
-            _job_log(
-                job,
-                f"{len(unresolved):,} kata kunci belum ketemu — mencocokkan No. Resi "
-                f"lewat batch-get ...",
-                "info",
-            )
-            merged = await _enrich_orders_oms(cfg, job, raw_orders)
-            enriched = True
-            scanned = [normalize_order(x) for x in merged if isinstance(x, dict)]
-            raw_by_id = {
-                str(x.get("orderId") or ""): x
-                for x in merged
-                if isinstance(x, dict) and x.get("orderId")
-            }
-            index = _lookup_build_index(scanned)
-            live_rows, unresolved = _lookup_resolve(pending, index)
-            rows = index_rows + live_rows
-            _job_log(
-                job,
-                f"Setelah cocok No. Resi: {len(live_rows):,} kata kunci ketemu, "
-                f"{len(unresolved):,} belum.",
-                "info",
-            )
+        # No. Resi & No. paket tidak ada di response ListOrder V3 -> cocokkan
+        # lewat batch-get. Hanya order yang No. Resi-nya belum diketahui yang
+        # perlu diambil detailnya (yang sudah ada di index ikut dicocokkan di
+        # atas), per 100 order, dan berhenti begitu semua nomor ketemu / waktu
+        # habis supaya nomor yang memang tidak ada tidak lama dicari.
+        if unresolved and api_style == "oms_v3" and enrich_pending:
+            if _out_of_time():
+                budget_exceeded = True
+                search_complete = False
+                _job_log(
+                    job,
+                    f"Batas waktu {budget_seconds} dtk tercapai sebelum mencocokkan No. Resi — "
+                    f"{len(unresolved):,} nomor belum terverifikasi.",
+                    "warn",
+                )
+            else:
+                _job_log(
+                    job,
+                    f"{len(unresolved):,} kata kunci belum ketemu — mencocokkan No. Resi lewat "
+                    f"batch-get untuk {len(enrich_pending):,} pesanan yang No. Resi-nya belum "
+                    f"diketahui ...",
+                    "info",
+                )
+                enrich_meta: Dict[str, Any] = {}
+                detail_state = {"n": 0}
+
+                def _detail_check(details: Dict[str, dict]) -> bool:
+                    values = list(details.values())
+                    fresh = values[detail_state["n"]:]
+                    detail_state["n"] = len(values)
+                    if fresh:
+                        detailed_ids.update(str(x.get("orderId") or "") for x in fresh)
+                        _absorb(fresh, refresh=True)
+                    return not _still_open()
+
+                merged = await _enrich_orders_oms(
+                    cfg, job, list(enrich_pending),
+                    meta=enrich_meta, stop_check=_detail_check, deadline=deadline,
+                )
+                merged_by_id = {
+                    str(x.get("orderId") or ""): x
+                    for x in merged
+                    if isinstance(x, dict) and x.get("orderId")
+                }
+                raw_orders = [
+                    merged_by_id.get(str(x.get("orderId") or ""), x) for x in raw_orders
+                ]
+                raw_by_id = {
+                    str(x.get("orderId") or ""): x for x in raw_orders if x.get("orderId")
+                }
+                scanned = [normalize_order(x) for x in raw_orders]
+                live_rows, unresolved = _lookup_resolve(pending, live_index)
+                rows = index_rows + live_rows
+                _job_log(
+                    job,
+                    f"Setelah cocok No. Resi: {len(live_rows):,} kata kunci ketemu, "
+                    f"{len(unresolved):,} belum.",
+                    "info",
+                )
+                if enrich_meta.get("timed_out"):
+                    budget_exceeded = True
+                    search_complete = False
+                if not enrich_meta.get("complete", False):
+                    search_complete = False
 
         # Semua sudah ketemu dari daftar -> ambil detail hanya untuk order tersebut
         # supaya kolom No. Resi & status cetak label ikut terisi.
-        if live_rows and api_style == "oms_v3" and not enriched:
+        if live_rows and api_style == "oms_v3":
             wanted: List[str] = []
             for row in rows:
-                if row["orderId"] not in wanted:
-                    wanted.append(row["orderId"])
-            need = [raw_by_id[oid] for oid in wanted if oid in raw_by_id]
+                oid = row["orderId"]
+                if oid in detailed_ids or oid in wanted or oid not in raw_by_id:
+                    continue
+                wanted.append(oid)
+            need = [raw_by_id[oid] for oid in wanted]
             if need:
                 _job_log(
                     job,
@@ -2148,11 +2511,12 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
                     for x in merged
                     if isinstance(x, dict) and x.get("orderId")
                 }
+                detailed_ids.update(detail_by_id.keys())
                 scanned = [
                     detail_by_id.get(str(o.get("orderId") or ""), o) for o in scanned
                 ]
-                index = _lookup_build_index(scanned)
-                live_rows, unresolved = _lookup_resolve(pending, index)
+                _absorb(list(detail_by_id.values()), refresh=True)
+                live_rows, unresolved = _lookup_resolve(pending, live_index)
                 rows = index_rows + live_rows
 
         by_id = {**index_by_id, **{str(o.get("orderId") or ""): o for o in scanned}}
@@ -2170,6 +2534,12 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
     _kw_pos = {kw: pos for pos, kw in enumerate(keywords)}
     rows = sorted(rows, key=lambda row: _kw_pos.get(row.get("keyword"), len(keywords)))
 
+    # "Tidak ditemukan" hanya untuk nomor yang penyisirannya benar-benar
+    # selesai. Bila berhenti karena batas waktu / batas pesanan / batch-get
+    # gagal, sisanya masuk `unverified` (bukan berarti tidak ada).
+    verified_not_found = list(unresolved) if search_complete else []
+    unverified = [] if search_complete else list(unresolved)
+
     matched_orders: List[dict] = []
     seen_ids: set = set()
     for row in rows:
@@ -2186,9 +2556,27 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
             row["keyword"],
             row["matched_by"],
             final_by_id.get(str(row["orderId"])) or by_id.get(str(row["orderId"])),
+            batch=kw_batch.get(_norm_text(row["keyword"]), ""),
         )
         for row in rows
     ]
+
+    # Ringkasan per batch import Excel: berapa nomor batch itu yang ketemu.
+    batch_summary: List[dict] = []
+    if batch_groups:
+        found_norms = {_norm_text(row["keyword"]) for row in rows}
+        kw_text_by_norm = {_norm_text(kw): kw for kw in keywords}
+        for group in batch_groups:
+            keys = group["keys"]
+            batch_summary.append({
+                "name": group["name"],
+                "number": group.get("number"),
+                "total": len(keys),
+                "found": sum(1 for key in keys if key in found_norms),
+                "not_found": [
+                    kw_text_by_norm.get(key, key) for key in keys if key not in found_norms
+                ],
+            })
 
     session_id = uuid.uuid4().hex[:12]
     _SESSIONS[session_id] = {
@@ -2199,6 +2587,9 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         "label_chunks": {},
         "output_dir": None,
         "batches": [],
+        # Batch hasil import Excel (bila ada): dipakai "Proses & Buat Batch"
+        # sebagai pengelompokan file PDF — bukan potong N resi per file.
+        "import_batches": batch_groups,
         "sku_map_size": len(sku_map),
     }
 
@@ -2213,14 +2604,26 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         job,
         f"{len(matched_orders):,} pesanan cocok dari {len(keywords):,} kata kunci — "
         f"{printed:,} label sudah dicetak, {len(matched_orders) - printed:,} belum; "
-        f"{len(unresolved):,} kata kunci tidak ditemukan.",
+        f"{len(verified_not_found):,} kata kunci tidak ditemukan"
+        + (f", {len(unverified):,} belum terverifikasi." if unverified else "."),
         "ok" if matched_orders else "warn",
     )
-    if unresolved:
-        preview = ", ".join(unresolved[:20])
+    if verified_not_found:
+        preview = ", ".join(verified_not_found[:20])
         _job_log(
             job,
-            f"Tidak ditemukan: {preview}{' ...' if len(unresolved) > 20 else ''}",
+            f"Tidak ditemukan: {preview}{' ...' if len(verified_not_found) > 20 else ''}",
+            "warn",
+        )
+    if unverified:
+        preview = ", ".join(unverified[:20])
+        _job_log(
+            job,
+            f"Belum terverifikasi ({len(unverified):,} nomor): "
+            f"{preview}{' ...' if len(unverified) > 20 else ''} — penyisiran berhenti "
+            f"sebelum selesai (batas waktu {budget_seconds} dtk / batas pesanan), "
+            f"jadi bukan berarti nomornya tidak ada. Persempit Tanggal Dari/Sampai, "
+            f"naikkan Batas waktu, atau cari ulang.",
             "warn",
         )
 
@@ -2292,6 +2695,7 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         "with_tracking": with_tracking,
         "sku_map_size": len(sku_map),
         "keywords_total": len(keywords),
+        "keywords_found": len(rows),
         "matched_count": len(matched_orders),
         "status_used": status_used,
         "status_fallback": status_fallback,
@@ -2299,7 +2703,12 @@ async def _lookup_orders_runner(job: dict, req: "LookupOrdersRequest") -> dict:
         "index_age_seconds": index_age_seconds,
         "index_hits": len(index_rows),
         "results": results,
-        "not_found": unresolved,
+        "not_found": verified_not_found,
+        "unverified": unverified,
+        "budget_exceeded": budget_exceeded,
+        "budget_seconds": budget_seconds,
+        "search_complete": search_complete,
+        "batch_summary": batch_summary,
         "orders": matched_orders,
         "auto_labels": bool(req.auto_labels),
         "label_error": label_error,
@@ -3056,14 +3465,31 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
     if not pages_by_order:
         raise HTTPException(400, "Tidak ada halaman label yang berhasil dicocokkan dengan pesanan.")
 
-    sorted_orders = sorted(selected, key=_rak_sort_key)
-    _job_log(job, f"Mengurutkan {len(sorted_orders):,} resi berdasarkan Zona/Nomor Rak, "
-                  f"lalu memotong {batch_size} resi per file ...", "info")
-
+    import_batches = list(session.get("import_batches") or [])
     out_dir = os.path.join(_output_root(), f"{req.session_id}_{uuid.uuid4().hex[:6]}")
-    write_result = await asyncio.to_thread(
-        _write_batches, sorted_orders, pages_by_order, batch_size, out_dir, job
-    )
+    batch_mode = "size"
+    if import_batches:
+        # Batch dari import Excel: file PDF mengikuti kelompok sheet Excel
+        # (mis. "Batch 1 (50 Resi - 72 SKU)"), jadi "Resi per File Batch" tidak
+        # berlaku — jumlah resi per batch bebas sesuai isi Excel.
+        groups = _group_orders_for_import_batches(selected, import_batches)
+        batch_mode = "excel"
+        _job_log(
+            job,
+            f"Membagi {len(selected):,} resi sesuai {len(import_batches):,} batch hasil import "
+            f"Excel (tanpa potong {batch_size} resi per file) ...",
+            "info",
+        )
+        write_result = await asyncio.to_thread(
+            _write_import_batches, groups, pages_by_order, selected, out_dir, job
+        )
+    else:
+        sorted_orders = sorted(selected, key=_rak_sort_key)
+        _job_log(job, f"Mengurutkan {len(sorted_orders):,} resi berdasarkan Zona/Nomor Rak, "
+                      f"lalu memotong {batch_size} resi per file ...", "info")
+        write_result = await asyncio.to_thread(
+            _write_batches, sorted_orders, pages_by_order, batch_size, out_dir, job
+        )
     batches: List[dict] = write_result["batches"]
     missing: List[dict] = write_result["missing"]
 
@@ -3100,6 +3526,7 @@ async def _process_batches_runner(job: dict, req: "ProcessBatchesRequest") -> di
         "session_id": req.session_id,
         "mode": mode,
         "batch_size": batch_size,
+        "batch_mode": batch_mode,
         "total_selected": len(selected),
         "total_orders_in_batches": sum(int(b["count"]) for b in batches),
         "total_batches": len(batches),
@@ -3282,10 +3709,20 @@ class DiagnoseRequest(BaseModel):
     probe: bool = True
 
 
+class LookupBatchGroup(BaseModel):
+    """Satu batch dari import Excel: nama sheet + daftar nomor di kolom A."""
+    name: str = ""
+    number: Optional[int] = None           # angka pada nama sheet, mis. "Batch 3 (...)"
+    keywords: Optional[List[str]] = None   # isi kolom A mulai baris 2
+
+
 class LookupOrdersRequest(BaseModel):
     """Daftar No. Pesanan marketplace / No. Resi (AWB) / Order ID Ginee."""
     keywords: Optional[List[str]] = None   # satu nomor per elemen
     raw_text: Optional[str] = None         # alternatif: tempelan bebas (baris/koma/spasi)
+    # Batch hasil import Excel (opsional). Nomornya ikut dicari dan dipakai
+    # sebagai pengelompokan file PDF di "Proses & Buat Batch" (tanpa potong N).
+    batches: Optional[List[LookupBatchGroup]] = None
     mode: str = "live"
     # Filter status saat menyisir. Nilai asli Ginee: PENDING_PAYMENT, PAID,
     # READY_TO_SHIP, SHIPPING, CANCELLED (SHIPPED/DELIVERED -> 0 hasil).
@@ -3302,6 +3739,9 @@ class LookupOrdersRequest(BaseModel):
     # True = cari kandidat di index lokal dulu (instan) lalu verifikasi live
     # ke Ginee; kata kunci yang tidak ada di index tetap disisir langsung.
     use_index: bool = True
+    # Batas waktu pencarian live (detik). 0 = tanpa batas (perilaku lama).
+    # Bila habis sebelum sisiran selesai, sisa nomor dilaporkan `unverified`.
+    time_budget_seconds: int = LOOKUP_TIME_BUDGET_DEFAULT
     auto_labels: bool = False              # True = langsung cetak label + batch PDF
     batch_size: int = 50
     chunk_size: Optional[int] = None
